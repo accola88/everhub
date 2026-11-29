@@ -884,7 +884,9 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
                         changed[rec['key']] = {'orig': initial.get(rec['key'], nxt['value']), 'kind': nxt['kind'], 'rec': rec}
                         order.append(rec['key'])
                     changed[rec['key']]['last'] = rec.get('now')
-                    if nxt['kind'] in VALUE_KINDS and not rec.get('writes') and rec.get('persisted') is None:
+                    # a select that only picks what is edited (LOCAL_OK, e.g. the display of a hub with two LCDs) is no edit that waits for a save
+                    # button: put in again after every redraw it would move the following edits to another display than the one restore checks
+                    if nxt['kind'] in VALUE_KINDS and not rec.get('writes') and rec.get('persisted') is None and not LOCAL_OK.search(rec['key']):
                         pending.append(rec)
             elif nxt['kind'] == 'btn' and not rec.get('writes') and pending and rec.get('toast') and 'warn' in str((await tab.ev('window.__T.toast()') or {}).get('cls', '')):
                 # the page refused the combination of edits itself (client side validation, e.g. "Hold" and "On release" do not work together):
@@ -977,7 +979,8 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
         # selections that only steer the page (channel tile, tab, menu) go back to what they were: after the reload the page starts there
         for key in reversed(order):
             ch = changed[key]
-            if ch['kind'] in ('choice', 'tabs', 'seg', 'menu') and not ch['rec'].get('persisted'):
+            # (also a select that only picks what is edited, e.g. the display of a hub with two LCDs: LOCAL_OK)
+            if (ch['kind'] in ('choice', 'tabs', 'seg', 'menu') and not ch['rec'].get('persisted')) or (ch['kind'] == 'select' and LOCAL_OK.search(key)):
                 await tab.ev(f"window.__T.act({json.dumps(key)}, {json.dumps(ch['orig'])})")
                 await tab.drain(0.3)
         await tab.goto(hash_)
@@ -1018,7 +1021,8 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
                 return True
 
             restorable = [k for k in reversed(order) if changed[k]['kind'] in RESTORE_KINDS and changed[k]['rec'].get('persisted') and not LOCAL_OK.search(k)
-                           and not (changed[k]['kind'] == 'choice' and changed[k]['orig'] == '')]   # a group without a selected member cannot go back to that
+                           and not (changed[k]['kind'] in ('choice', 'select') and changed[k]['orig'] == '')]   # a group without a selected member / a select that showed
+                                                                                                                     # "mixed" (empty, e.g. "all fans to") cannot go back to that
             deferred, immediate = {}, []
             for key in restorable:   # controls that were sent by a save button are put back together, right before that button is pressed again
                 sb = changed[key]['rec'].get('saved_by')
@@ -1027,6 +1031,18 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
                 else:
                     immediate.append(key)
             sb_rec = {r['key']: r for r in page['controls'] if r['kind'] == 'btn' and r.get('writes')}
+            # a value can reach the server through more than one button (LCD: "save as profile", then "apply to the display"): every later button
+            # whose request carried the changed value is pressed again too, or the restore only reaches the first store
+            for key in restorable:
+                rc = changed[key]['rec']
+                if not rc.get('saved_by'):
+                    continue
+                for bk, br in sb_rec.items():
+                    if bk == rc['saved_by'] or key in deferred.get(bk, []):
+                        continue
+                    carried = carries_colour(br['writes'], rc.get('to')) if rc['kind'] == 'color' else carries_value(br['writes'], rc.get('to'))
+                    if carried:
+                        deferred.setdefault(bk, []).append(key)
             for sb, keys in deferred.items():   # first the saved groups (a save may have side effects, e.g. make its layout the active one) ...
                 if any(re.search(r'/(new|add|create)\b', w['url']) for w in sb_rec.get(sb, {}).get('writes', [])):
                     page['notes'].append(f'restore: {sb} creates something, not pressed again')
@@ -1047,7 +1063,7 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
             after2 = {k['key']: k['value'] for k in (await tab.ev('window.__T.keys()') or [])}
             for key in order:
                 ch = changed[key]
-                if ch['rec'].get('persisted') and not LOCAL_OK.search(key) and key in after2 and ch['kind'] in RESTORE_KINDS and after2[key] != ch['orig'] and not (ch['kind'] == 'choice' and ch['orig'] == '') \
+                if ch['rec'].get('persisted') and not LOCAL_OK.search(key) and key in after2 and ch['kind'] in RESTORE_KINDS and after2[key] != ch['orig'] and not (ch['kind'] in ('choice', 'select') and ch['orig'] == '') \
                         and not (ch['kind'] == 'color' and str(after2[key]).lower() == str(ch['orig']).lower()):
                     restored['mismatch'].append({'key': key, 'orig': ch['orig'], 'after': after2[key]})
             if (serial, sec) in NO_RESTORE_CHECK:

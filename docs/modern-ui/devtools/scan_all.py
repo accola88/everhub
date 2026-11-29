@@ -129,6 +129,12 @@ async def main():
                 for t in tabs:
                     await t.call('Page.navigate', url=f'{BASE}/ui/#/')
                 await asyncio.gather(*(t.drain(2.5) for t in tabs))
+                # 12 fresh browsers loading every device at once can take longer than that: wait until each one shows its navigation
+                for t in tabs:
+                    for _ in range(60):
+                        if await t.ev("document.querySelectorAll('#nav [data-dev]').length"):
+                            break
+                        await t.drain(0.5)
                 pairs = await tabs[0].ev(PAIRS) or []
                 pairs = [p for p in pairs if (not only_sec or p[1] in only_sec) and (not only_dev or p[0] in only_dev)]
                 # pages that are not a device section: (None, hash)
@@ -146,6 +152,11 @@ async def main():
                         await t.ev(f"location.hash = '{target}'")
                         await t.drain(1.1)
                         v = await t.ev(CHECK) or {}
+                        for _ in range(8):   # a page that is still loading (empty #main) gets a few more seconds before it counts as empty
+                            if v.get('len', 0) >= 40:
+                                break
+                            await t.drain(0.5)
+                            v = await t.ev(CHECK) or {}
                         await t.drain(0.1)
                         d = devs.get(serial, {})
                         rec = {'view': view, 'serial': serial, 'sec': sec, 'cat': d.get('category'), 'product': d.get('product'),
