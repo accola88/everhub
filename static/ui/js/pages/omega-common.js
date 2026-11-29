@@ -96,20 +96,23 @@ export const findPad = () => {
 // output (raw.sticks, raw.triggers). Without a serial, or when that fails, everything comes from the Gamepad API.
 export function startLive({ stage, svg, ro, onFrame, serial, onPress, analog = false }) {
   stopLive();
-  const self = live = { raf: 0, ro, poll: 0, mask: null, raw: null, paused: false, vis: null };
+  const self = live = { raf: 0, ro, poll: 0, mask: null, raw: null, rawAt: 0, paused: false, vis: null };
   if (serial) {
-    // every 100 ms; nothing is asked while the tab is in the background (it picks up again when shown)
+    // buttons every 100 ms, stick and trigger positions (analog) every 33 ms so a moving stick follows smoothly (the
+    // service only copies the last report it got); nothing is asked while the tab is in the background
+    const every = analog ? 33 : 100;
     const ask = async () => {
       if (live !== self || !stage.isConnected) return;
       if (document.hidden) { self.paused = true; return; }
       try {
         const r = await post('/api/ui/omega/live', { deviceId: serial, analog });
         self.mask = r?.status === 1 ? (r.data?.buttons ?? 0) >>> 0 : null;
-        self.raw = r?.status === 1 && r.data?.sticks ? r.data : null;
-      } catch { self.mask = null; self.raw = null; }
+        if (r?.status === 1 && r.data?.sticks) { self.raw = r.data; self.rawAt = performance.now(); }
+        else if (performance.now() - self.rawAt > 1000) self.raw = null;   // one missed answer keeps the last values (no jump to the browser's gamepad)
+      } catch { self.mask = null; if (performance.now() - self.rawAt > 1000) self.raw = null; }
       if (live !== self) return;
       if (document.hidden) { self.paused = true; return; }
-      self.poll = setTimeout(ask, self.mask !== null ? 100 : 3000);   // not available (receiver gone, test server): retry slowly
+      self.poll = setTimeout(ask, self.mask !== null || self.raw ? every : 3000);   // not available (receiver gone, test server): retry slowly
     };
     self.vis = () => { if (!document.hidden && self.paused) { self.paused = false; clearTimeout(self.poll); ask(); } };
     document.addEventListener('visibilitychange', self.vis);

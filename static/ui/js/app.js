@@ -1,6 +1,6 @@
 // Modern UI entry: loads devices, builds the navigation from what each device can do and
 // routes between pages. Pages live in ./pages/*.js and export render(ctx).
-import { $, $$, esc, ICON, CHEV, battIcon, toast, units } from './core.js';
+import { $, $$, esc, ICON, CHEV, battIcon, toast, units, poll } from './core.js';
 import { initI18n, t, tName } from './i18n.js';
 import { api } from './api.js';
 import { loadSlots, stopEffects, liveExtra } from './effects.js';
@@ -293,6 +293,22 @@ export async function refreshDevice(serial) {
 }
 export const rerenderNav = renderNav;
 
+// wireless devices register when they wake up (a controller behind its receiver, a mouse that was asleep) and leave
+// when they sleep or are unplugged: the list is checked every 5 s (16 KB, paused in a hidden tab) and the navigation is
+// rebuilt only when the set of shown devices changed
+const shownKey = (list) => list.filter(listed).map((d) => d.serial).sort().join('|');
+async function watchDevices() {
+  const list = await api.uiDevices().catch(() => null);
+  if (!list || shownKey(list) === shownKey(store.devices)) return;
+  const before = new Set(store.devices.filter(listed).map((d) => d.serial));
+  store.devices = list;
+  await Promise.all(list.filter((d) => listed(d) && !before.has(d.serial)).map((d) => refreshDevice(d.serial)));
+  const v = store.view;
+  if (v.name === 'device' && !list.some((d) => d.serial === v.serial && listed(d))) return go('#/');   // its page is gone
+  if (v.name === 'overview') return route();   // the overview shows the devices as groups
+  renderNav();
+}
+
 // coolant temperature for the "liquid temperature" effect preview: first AIO / pump channel that reports one
 liveExtra.liquid = () => {
   for (const d of Object.values(store.data)) for (const c of Object.values(d?.devices || {})) {
@@ -322,6 +338,7 @@ liveExtra.liquid = () => {
     renderFoot();
     window.addEventListener('hashchange', route);
     route();
+    poll(watchDevices, 5000);
   } catch (e) {
     console.error(e);
     $('#main').innerHTML = `<p class="empty-note" style="padding:40px 0">${esc(t('common.loadFailed'))}</p>`;
