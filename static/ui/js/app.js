@@ -98,13 +98,10 @@ export function sectionsOf(dev) {
       s.push({ id: 'light', label: t('nav.light') });
       s.push({ id: 'modules', label: t('nav.modules') });
       break;
-    case 'capture': {
-      // capture card (AVerMedia Live Gamer Ultra 2.1): lighting only when the card's lighting was found, then its settings
-      const r = d.Rgb || {};
-      if (r.Available || r.NativeAvailable) s.push({ id: 'light', label: t('nav.light') });
-      s.push({ id: 'settings', label: t('nav.settings') });
+    case 'capture':
+      // capture card (AVerMedia Live Gamer Ultra 2.1): picture, audio, lighting (always: without it the page says why) and info
+      s.push({ id: 'video', label: t('cap.nav.video') }, { id: 'audio', label: t('cap.nav.audio') }, { id: 'rgb', label: t('cap.nav.rgb') }, { id: 'info', label: t('cap.nav.info') });
       break;
-    }
     default:
       s.push({ id: 'generic', label: t('nav.device') });
   }

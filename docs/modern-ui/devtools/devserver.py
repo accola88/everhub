@@ -4,7 +4,7 @@
 - NEVER forwards writes: other POST/PUT/DELETE are answered locally and logged
 - emulates the new /api/ui/* endpoints that the installed OpenLinkHub does not have yet
 """
-import json, sys, os, re, urllib.request, http.server, socketserver, threading
+import json, sys, os, re, urllib.request, urllib.parse, http.server, socketserver, threading
 
 REPO = sys.argv[1]
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 27010
@@ -623,6 +623,8 @@ class H(http.server.SimpleHTTPRequestHandler):
         if p == '/api/ui/lcd/devices' and LSH:   # the fake hub's XD5 LCD modules (the harness has no LCD hardware)
             return self.send_json({'code': 200, 'status': 1, 'data': [{'serial': s, 'product': LSH.LCD_PRODUCT, 'aio': False} for s in LSH.LCD_SERIALS]})
         if p.startswith('/api/ui/lcd/'): return harness(self, 'GET')
+        if FAKES_ON and p == '/api/ui/capture/video':   # fake capture card: capture formats and image controls of the video device (capturefake.py)
+            return self.send_json(CPF.video(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('deviceId', [''])[0]))
         if p.rstrip('/') == '/api/devices':
             data = json.loads(up('/api/devices/'))
             for serial, (prod, _) in FAKES.items(): data['devices'][serial] = {'Serial': serial, 'Product': prod, 'Hidden': False, 'GetDevice': {'product': prod}}  # only checked for presence
@@ -758,7 +760,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             if r is not None:
                 with lock: writes.append(f'{method} {p} {b.decode(errors="replace")[:300]}')
                 return self.send_json(r)
-        if FAKES_ON and p.startswith('/api/ui/capture/'):   # fake capture card: reads, settings, modes and lighting applied in memory (capturefake.py)
+        if FAKES_ON and p.startswith('/api/ui/capture/'):   # fake capture card: reads, settings, modes, lighting and image controls applied in memory (capturefake.py)
             try: creq = json.loads(b or b'{}')
             except Exception: return self.send_json({'code': 200, 'status': 0, 'message': 'Unable to validate request'})
             r = CPF.write(p, creq)
