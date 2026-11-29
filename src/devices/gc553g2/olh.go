@@ -242,17 +242,29 @@ func Init(vendorId, productId uint16, _, path string) *common.Device {
 	transport := NewUsbfsTransport(usbSerial)
 	d := newDevice(deviceSerial(dev, productId), NewCard(transport, transport))
 	d.restoreAutoVrr() // what OpenLinkHub last set for Automatic VRR; nothing is sent to the card
-	if lamp, err := OpenLampArray(dev); err != nil {
-		// the card itself still works without its lighting
-		logEvent("warn", logger.Fields{"error": err, "serial": d.Serial}, "GC553G2: the lighting is not available")
-		d.Rgb.Error = err.Error()
-		_ = dev.Close()
-	} else {
+	lookup, lampPath := hidNativeLookup(), ""
+	if lamp, err := OpenLampArray(dev); err == nil {
 		lamp.lock = realHidNodes.lockFor(path)
 		d.setLamp(lamp, dev)
+		lampPath = path
+	} else {
+		_ = dev.Close()
+		// the interface the devices package picked is another one of the lighting function: look at all of them
+		if errors.Is(err, ErrNotLampArray) {
+			var lampDev nativeDevice
+			if lamp, lampDev, lampPath, err = lookup.findLamp(usbSerial); err == nil {
+				lamp.lock = realHidNodes.lockFor(lampPath)
+				d.setLamp(lamp, lampDev)
+			}
+		}
+		if err != nil {
+			// the card itself still works without its lighting
+			logEvent("warn", logger.Fields{"error": err, "serial": d.Serial}, "GC553G2: the lighting is not available")
+			d.Rgb.Error = err.Error()
+		}
 	}
-	// the card's own lighting presets are on another HID interface of the same device
-	if native, nativeDev, nativePath, err := hidNativeLookup().find(usbSerial, path); err != nil {
+	// the card's own lighting presets are on another HID interface of the same device (not the LampArray's)
+	if native, nativeDev, nativePath, err := lookup.find(usbSerial, lampPath); err != nil {
 		logEvent("warn", logger.Fields{"error": err, "serial": d.Serial}, "GC553G2: the lighting presets are not available")
 		d.Rgb.NativeError = err.Error()
 	} else {
