@@ -61,7 +61,12 @@ The package builds EverHub from this checkout. It replaces an installed `openlin
     cd packaging/arch
     makepkg
     sudo pacman -U everhub-*.pkg.tar.zst
-    sudo systemctl enable --now everhub
+    sudo systemctl enable --now everhub-autostart
+
+`everhub-autostart` starts EverHub now and with every boot. The switch "Start with the system" in the settings
+(Backup, System start) turns the start at boot off and on again without root rights; with it off, start EverHub yourself
+with `sudo systemctl start everhub`. An upgrade from a version that had `everhub.service` enabled moves that enablement
+to `everhub-autostart` by itself.
 
 On the first install the package copies your settings and profiles from `/var/lib/openlinkhub` to `/var/lib/everhub`
 and leaves `/var/lib/openlinkhub` untouched, so you can go back at any time. Details (what is copied, how to switch back,

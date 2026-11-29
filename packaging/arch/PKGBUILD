@@ -26,11 +26,12 @@ conflicts=('openlinkhub' 'openlinkhub-bin' 'openlinkhub-git')
 options=('!debug')
 install=everhub.install
 source=('everhub.service'
+        'everhub-autostart.service'
         'everhub.sysusers'
         'everhub.tmpfiles'
         'migrate-from-openlinkhub.sh')
 # local files of this directory, kept in the same repository as this PKGBUILD
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 # Files of the data directory that come with the package and that a user may have edited: pacman keeps an edited file
 # and writes the new version next to it as .pacnew. Everything the program writes itself (config.json, dashboard.json,
 # database/profiles, rgb, temperatures, macros, key-assignments, led, apps, lcd ...) is not part of the package, so an
@@ -104,6 +105,8 @@ check() {
 	EVERHUB_WEB_DIR="$srcdir/web-pkg" go test -count=1 ./src/templates/ -run TestWebTemplatesStandAlone
 	# the migration of the OpenLinkHub data, against fake directories
 	bash packaging/arch/test-migrate.sh
+	# the move of the autostart to everhub-autostart.service (upgrade and removal steps of the install script)
+	bash packaging/arch/test-install.sh
 }
 
 package() {
@@ -112,6 +115,7 @@ package() {
 
 	install -Dm755 everhub "$pkgdir/usr/bin/everhub"
 	install -Dm644 "$srcdir/everhub.service" "$pkgdir/usr/lib/systemd/system/everhub.service"
+	install -Dm644 "$srcdir/everhub-autostart.service" "$pkgdir/usr/lib/systemd/system/everhub-autostart.service"
 	install -Dm644 "$srcdir/everhub.sysusers" "$pkgdir/usr/lib/sysusers.d/everhub.conf"
 	install -Dm644 "$srcdir/everhub.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/everhub.conf"
 	install -Dm755 "$srcdir/migrate-from-openlinkhub.sh" "$pkgdir/usr/lib/everhub/migrate-from-openlinkhub"
