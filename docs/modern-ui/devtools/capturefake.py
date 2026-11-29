@@ -3,13 +3,23 @@ src/devices/gc553g2 marshals it (generated from the Go code with its emulated ca
 src/server/modernui_capture.go (/api/ui/capture/read, /setting, /mode, /rgb) applied in memory with the same strict checks.
 Nothing reaches any hardware.
 
+Two more endpoints talk to the video device (V4L2) and do NOT interrupt the video, so they need no confirmation:
+GET /api/ui/capture/video?deviceId=<serial> -> {status 1, data: {node, card, formats: [{fourcc, description, compressed, sizes: [{width,
+height, fps: []}]}], controls: [{key, id, type, name, min, max, step, default, value, inactive, readOnly, menu?}]}} (largest size and
+highest frame rate first, [] never null) and POST /api/ui/capture/control {deviceId, control: key, value: int} -> {status 1, message
+"Setting saved", data: {control, value}} (value = what the driver reads back: integers are clamped to min / max / step). Both fail with
+{status 0, message (plain English), data: {reason, node?}}, reason: permission | noCard | noNode | gone | busy | invalid | unsupported |
+readOnly | stopped | unavailable | failed; the page translates by the reason.
+
 Like the backend, the fake starts "never read": Capture, Edid.Table, Edid.Live and Last are null until the page asks, and
 the values only come from an explicit read (/api/ui/capture/read) or from the verified result of a change. Every request
 that talks to the card has to carry "interruptOk": true (and "restartOk": true for /mode), or it is refused. A read takes
 a moment (the fake sleeps) and a restart takes longer, like the real card, so the page can show its waiting state.
 
 /api/ui/capture/fake/state (fake only, the backend has no such endpoint) changes what the "card" reports, to look at the
-other states of the page: {"firmware": "1.0.9.0"}  (settings refused, USB mode not read), {"signal": false}  (no HDMI
+other states of the page: {"video": false}  (the video device cannot be used: image controls and formats are refused, reason
+"permission"; {"videoReason": "noNode"} picks another reason), {"controlsReadOnly": true}  (gamma is read only),
+{"firmware": "1.0.9.0"}  (settings refused, USB mode not read), {"signal": false}  (no HDMI
 signal), {"hdr": true}  (the receiver flags HDR), {"lighting": false}  (no LampArray), {"native": false}  (no lighting
 presets), {"busy": true|false}, {"fail": true|false} (every card command fails), {"autoVrrRemembered": true}  (like after a
 restart of OpenLinkHub that loaded the Automatic VRR memory: Capture holds only AutoVrr, nothing was read; false = null again).
@@ -30,7 +40,44 @@ RESTART_DELAY = 2.5    # seconds a restart / re-enumeration takes in the fake
 EDID_MODES = {'merge': 4, 'copy': 1, 'internal': 0}
 HDMI_PRESETS = {'2.1-144': 0, '2.1-120': 1, '2.0': 2}
 USB_MODES = {'4k60': 0, '4k144': 1}
+VIDEO_NODE = '/dev/video0'
 GAINS = {'hdmi': (-72, 30), 'headphones': (-50, 12), 'microphone': (-18, 52), 'controller': (-10000, 10000)}
+
+# capture formats the card offers (V4L2): fourcc, description and, per size, the frame rates
+def _sizes(table):
+    return [{'width': w, 'height': h, 'fps': list(fps)} for (w, h), fps in table]
+
+
+FORMATS = [
+    {'fourcc': 'NV12', 'description': 'Y/UV 4:2:0', 'compressed': False, 'sizes': _sizes([
+        ((3840, 2160), [60, 59.94, 50, 30, 29.97, 25, 24]), ((2560, 1440), [144, 120, 60, 59.94, 50, 30]),
+        ((1920, 1080), [240, 144, 120, 60, 59.94, 50, 30, 29.97, 25, 24]), ((1280, 720), [120, 60, 59.94, 50, 30]),
+        ((720, 576), [50, 25]), ((720, 480), [59.94, 29.97]), ((640, 480), [60, 30])])},
+    {'fourcc': 'YUYV', 'description': 'YUYV 4:2:2', 'compressed': False, 'sizes': _sizes([
+        ((3840, 2160), [30, 25, 24]), ((2560, 1440), [60, 50, 30]), ((1920, 1080), [120, 60, 50, 30]),
+        ((1280, 720), [120, 60, 50, 30]), ((640, 480), [60, 30])])},
+    {'fourcc': 'MJPG', 'description': 'Motion-JPEG', 'compressed': True, 'sizes': _sizes([
+        ((3840, 2160), [60, 30]), ((2560, 1440), [144, 120, 60, 30]), ((1920, 1080), [240, 144, 120, 60, 30]),
+        ((1280, 720), [120, 60, 30])])},
+    {'fourcc': 'P010', 'description': 'Y/UV 4:2:0 (10 Bit)', 'compressed': False, 'sizes': _sizes([
+        ((3840, 2160), [60, 30]), ((2560, 1440), [60, 30]), ((1920, 1080), [120, 60, 30])])},
+]
+
+# the image controls of the video device (the order of the backend): key, V4L2 id, type, the driver's name, range, default, menu
+CONTROLS = [
+    {'key': 'brightness', 'id': 9963776, 'type': 'integer', 'name': 'Brightness', 'min': -64, 'max': 64, 'step': 1, 'default': 0},
+    {'key': 'contrast', 'id': 9963777, 'type': 'integer', 'name': 'Contrast', 'min': 0, 'max': 64, 'step': 1, 'default': 32},
+    {'key': 'saturation', 'id': 9963778, 'type': 'integer', 'name': 'Saturation', 'min': 0, 'max': 128, 'step': 1, 'default': 64},
+    {'key': 'hue', 'id': 9963779, 'type': 'integer', 'name': 'Hue', 'min': -40, 'max': 40, 'step': 1, 'default': 0},
+    {'key': 'white_balance_automatic', 'id': 9963788, 'type': 'boolean', 'name': 'White Balance, Automatic', 'min': 0, 'max': 1, 'step': 1, 'default': 1},
+    {'key': 'gamma', 'id': 9963792, 'type': 'integer', 'name': 'Gamma', 'min': 72, 'max': 500, 'step': 1, 'default': 100},
+    {'key': 'power_line_frequency', 'id': 9963800, 'type': 'menu', 'name': 'Power Line Frequency', 'min': 0, 'max': 2, 'step': 1, 'default': 2,
+     'menu': [{'value': 0, 'name': 'Disabled'}, {'value': 1, 'name': '50 Hz'}, {'value': 2, 'name': '60 Hz'}]},
+    {'key': 'white_balance_temperature', 'id': 9963802, 'type': 'integer', 'name': 'White Balance Temperature', 'min': 2800, 'max': 6500, 'step': 10, 'default': 4600},
+    {'key': 'sharpness', 'id': 9963803, 'type': 'integer', 'name': 'Sharpness', 'min': 0, 'max': 14, 'step': 1, 'default': 3},
+    {'key': 'backlight_compensation', 'id': 9963804, 'type': 'integer', 'name': 'Backlight Compensation', 'min': 0, 'max': 2, 'step': 1, 'default': 1},
+]
+CONTROL_BY_KEY = {c['key']: c for c in CONTROLS}
 
 NATIVE_EFFECTS = ['static', 'breathing', 'blinking', 'cycle', 'rainbow', 'rainbow-breath', 'comet', 'rainbow-comet', 'dancing-flash',
                   'rainbow-flash', 'wave', 'glowing-yoyo', 'starry-night', 'flashing', 'rainbow-wave']
@@ -46,6 +93,7 @@ CARD0 = {
     'edidMode': 4, 'preset': 0, 'hdrToSdr': False, 'hdcp': True, 'nonPcm': False, 'usbIndex': 1,
     'gains': {'hdmi': 0, 'headphones': -6, 'microphone': 10, 'controller': -100},
     'audioFormat': 2, 'samplingRate': 7, 'address': 5,
+    'video': True, 'videoReason': 'permission', 'controlsReadOnly': False, 'controls': {c['key']: c['default'] for c in CONTROLS},
 }
 _card = {}
 
@@ -137,7 +185,23 @@ MESSAGES = {
     'modefail': 'Unable to change the mode', 'rgbsaved': 'Lighting changed', 'rgbread': 'Lighting read',
     'rgbfail': 'Unable to change the lighting', 'rgbunavailable': 'The lighting of the card is not available',
     'effectunavailable': 'The lighting presets of the card are not available',
+    'controlsaved': 'Setting saved', 'controlfail': 'Unable to change the control',
 }
+# what the video endpoints say when they fail: the driver's plain English; the page translates by the reason
+VIDEO_REASONS = {
+    'permission': 'Unable to open /dev/video0: permission denied', 'noCard': 'The capture card was not found',
+    'noNode': 'The video device of the card is not there', 'gone': 'The video device of the card disappeared',
+    'busy': 'The video device is busy', 'invalid': 'Unable to validate request', 'unsupported': 'The card does not have this control',
+    'readOnly': 'The control is read only', 'stopped': 'The driver of the card is stopped', 'unavailable': 'The video device of the card is not available',
+    'failed': 'Unable to change the control',
+}
+
+
+def _video_fail(reason, node=True):
+    data = {'reason': reason}
+    if node and reason in ('permission', 'noNode', 'gone'):
+        data['node'] = VIDEO_NODE
+    return {'code': 200, 'status': 0, 'message': VIDEO_REASONS[reason], 'data': data}
 
 
 def _answer(status, key, data=True):
@@ -405,11 +469,55 @@ def _rgb(req):
     return _answer(1, 'rgbread' if mode == 'status' else 'rgbsaved')
 
 
+def video(device_id):
+    """GET /api/ui/capture/video?deviceId=: capture formats and image controls of the video device (nothing is sent to the card)"""
+    with _lock:
+        if device_id != SERIAL:
+            return _video_fail('noCard')
+        if not _card['video']:
+            return _video_fail(_card['videoReason'])
+        controls = []
+        for c in CONTROLS:
+            item = copy.deepcopy(c)
+            item['value'] = _card['controls'][c['key']]
+            # the temperature does not apply while the white balance is automatic (V4L2 "inactive"); the fake still takes a value for it
+            item['inactive'] = c['key'] == 'white_balance_temperature' and bool(_card['controls']['white_balance_automatic'])
+            item['readOnly'] = bool(_card['controlsReadOnly'] and c['key'] == 'gamma')
+            controls.append(item)
+        return {'code': 200, 'status': 1, 'data': {'node': VIDEO_NODE, 'card': 'Live Gamer Ultra 2.1', 'formats': copy.deepcopy(FORMATS), 'controls': controls}}
+
+
+def _control(req):
+    """POST /api/ui/capture/control: the value is a whole number (0/1 for a switch, the menu value for a menu); like the backend
+    integers are clamped to min / max / step and the value read back is answered"""
+    if set(req) - {'deviceId', 'control', 'value'} or type(req.get('value')) is not int:
+        return _video_fail('invalid')
+    if req.get('deviceId') != SERIAL:
+        return _video_fail('noCard')
+    if not isinstance(req.get('control'), str) or req['control'] not in CONTROL_BY_KEY:
+        return _video_fail('unsupported')
+    c, v = CONTROL_BY_KEY[req['control']], req['value']
+    if c.get('menu'):
+        if v not in [m['value'] for m in c['menu']]:
+            return _video_fail('invalid')
+    else:
+        v = min(max(v, c['min']), c['max'])
+        v = min(c['min'] + round((v - c['min']) / c['step']) * c['step'], c['max'])
+    if not _card['video']:
+        return _video_fail(_card['videoReason'])
+    if _card['controlsReadOnly'] and c['key'] == 'gamma':
+        return _video_fail('readOnly')
+    if _card['fail']:
+        return _video_fail('failed')
+    _card['controls'][c['key']] = v
+    return {'code': 200, 'status': 1, 'message': MESSAGES['controlsaved'], 'data': {'control': c['key'], 'value': v}}
+
+
 def _fake_state(req):
     """fake only: what the "card" reports"""
-    allowed = {'firmware': str, 'signal': bool, 'hdr': bool, 'lighting': bool, 'native': bool, 'busy': bool, 'fail': bool, 'autoVrrRemembered': bool}
+    allowed = {'firmware': str, 'video': bool, 'videoReason': str, 'controlsReadOnly': bool, 'signal': bool, 'hdr': bool, 'lighting': bool, 'native': bool, 'busy': bool, 'fail': bool, 'autoVrrRemembered': bool}
     for k, v in req.items():
-        if k not in allowed or type(v) is not allowed[k]:
+        if k not in allowed or type(v) is not allowed[k] or (k == 'videoReason' and v not in VIDEO_REASONS):
             return {'code': 200, 'status': 0, 'message': MESSAGES['invalid']}
     _card.update({k: v for k, v in req.items() if k != 'autoVrrRemembered'})
     if 'autoVrrRemembered' in req:
@@ -443,4 +551,5 @@ def write(path, req):
         if path == '/api/ui/capture/setting': return _setting(req)
         if path == '/api/ui/capture/mode': return _mode(req)
         if path == '/api/ui/capture/rgb': return _rgb(req)
+        if path == '/api/ui/capture/control': return _control(req)
     return None
