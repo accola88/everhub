@@ -114,7 +114,7 @@ async function renderKeys({ dev, d, again }) {
   // a button of the drawing the controller does not list as remappable is fixed: greyed, no click, not part of the dock
   const fixedLabel = (b, x, y, s) => {
     const tip = t('om.fixedTip', { name: btnName(b) });
-    return `<span class="om-lab fixed s-${s}" data-box="${b}" style="${pos(x, y)}" role="img" title="${esc(tip)}" aria-label="${esc(tip)}"><span class="om-lab-g">${GLYPH[b] || esc(btnName(b))}</span></span>`;
+    return `<span class="om-lab fixed s-${s}" data-box="${b}" style="${pos(x, y)}" role="img" title="${esc(tip)}" aria-label="${esc(tip)}"><span class="om-lab-g">${b === 17 ? `<span class="om-gt">${esc(t('om.profile'))}</span>` : GLYPH[b] || esc(btnName(b))}</span></span>`;
   };
   const drawn = remap.size ? Object.entries(CALL) : [];   // without any remappable button there is nothing to tell apart
   const fixed = drawn.filter(([b]) => !remap.has(+b)).map(([b]) => +b);
