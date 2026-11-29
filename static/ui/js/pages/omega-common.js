@@ -85,7 +85,7 @@ export const targetName = (v) => (v >= 129 ? t(`om.t.${v}`) : btnName(v));
 // standard gamepad mapping -> driver button ids
 const GP = { 0: 8, 1: 7, 2: 5, 3: 6, 4: 9, 5: 12, 6: 10, 7: 13, 8: 15, 9: 16, 10: 11, 11: 14, 12: 2, 13: 4, 14: 1, 15: 3, 16: 0, 17: 29 };
 let live = null;
-export function stopLive() { if (live) { cancelAnimationFrame(live.raf); clearTimeout(live.poll); live.ro?.disconnect(); if (live.vis) document.removeEventListener('visibilitychange', live.vis); live = null; } }
+export function stopLive() { if (live) { cancelAnimationFrame(live.raf); clearTimeout(live.poll); live.es?.close(); live.ro?.disconnect(); if (live.vis) document.removeEventListener('visibilitychange', live.vis); live = null; } }
 export const findPad = () => {
   const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
   return pads.find((p) => /1b1c/i.test(p.id) && /3a2[89a]/i.test(p.id)) || pads.find((p) => /scuf|omega/i.test(p.id)) || null;
@@ -96,27 +96,49 @@ export const findPad = () => {
 // output (raw.sticks, raw.triggers). Without a serial, or when that fails, everything comes from the Gamepad API.
 export function startLive({ stage, svg, ro, onFrame, serial, onPress, analog = false }) {
   stopLive();
-  const self = live = { raf: 0, ro, poll: 0, mask: null, raw: null, rawAt: 0, paused: false, vis: null };
+  const self = live = { raf: 0, ro, poll: 0, es: null, mask: null, raw: null, rawAt: 0, paused: false, vis: null };
   if (serial) {
-    // buttons every 100 ms, stick and trigger positions (analog) every 33 ms so a moving stick follows smoothly (the
-    // service only copies the last report it got); nothing is asked while the tab is in the background
+    const take = (data) => {   // a state of the controller: buttons, and with analog the stick and trigger positions
+      self.mask = (data?.buttons ?? 0) >>> 0;
+      if (data?.sticks) { self.raw = data; self.rawAt = performance.now(); }
+    };
+    const lost = () => { self.mask = null; if (performance.now() - self.rawAt > 1000) self.raw = null; };   // a short gap keeps the last values
+    // 1. a stream (GET /api/ui/omega/live/stream, Server-Sent Events): the service sends every new state as soon as the
+    //    controller reported it, up to 60 per second – a moving stick follows smoothly. Closed in a background tab.
+    // 2. when the stream cannot be used: asking (POST /api/ui/omega/live) every 33 ms (analog) / 100 ms (buttons)
     const every = analog ? 33 : 100;
+    let streamOk = typeof EventSource === 'function';
     const ask = async () => {
       if (live !== self || !stage.isConnected) return;
       if (document.hidden) { self.paused = true; return; }
       try {
         const r = await post('/api/ui/omega/live', { deviceId: serial, analog });
-        self.mask = r?.status === 1 ? (r.data?.buttons ?? 0) >>> 0 : null;
-        if (r?.status === 1 && r.data?.sticks) { self.raw = r.data; self.rawAt = performance.now(); }
-        else if (performance.now() - self.rawAt > 1000) self.raw = null;   // one missed answer keeps the last values (no jump to the browser's gamepad)
-      } catch { self.mask = null; if (performance.now() - self.rawAt > 1000) self.raw = null; }
+        if (r?.status === 1) take(r.data); else lost();
+      } catch { lost(); }
       if (live !== self) return;
       if (document.hidden) { self.paused = true; return; }
       self.poll = setTimeout(ask, self.mask !== null || self.raw ? every : 3000);   // not available (receiver gone, test server): retry slowly
     };
-    self.vis = () => { if (!document.hidden && self.paused) { self.paused = false; clearTimeout(self.poll); ask(); } };
+    const open = () => {
+      if (live !== self || !stage.isConnected || document.hidden) return;
+      if (!streamOk) return ask();
+      let got = false;
+      const es = self.es = new EventSource(`/api/ui/omega/live/stream?deviceId=${encodeURIComponent(serial)}&analog=${analog ? 1 : 0}`);
+      es.onmessage = (e) => { got = true; if (!stage.isConnected) return stopLive(); try { take(JSON.parse(e.data)); } catch { /* keep the last state */ } };
+      es.addEventListener('off', () => { got = true; lost(); });
+      es.onerror = () => {
+        if (got && es.readyState !== EventSource.CLOSED) { lost(); return; }   // the browser reconnects by itself
+        es.close(); if (self.es === es) self.es = null;
+        if (!got) { streamOk = false; ask(); }   // the stream never worked here (old service, proxy): ask instead
+        else self.poll = setTimeout(open, 1000);
+      };
+    };
+    self.vis = () => {
+      if (document.hidden) { self.es?.close(); self.es = null; self.paused = true; return; }
+      if (self.paused) { self.paused = false; clearTimeout(self.poll); open(); }
+    };
     document.addEventListener('visibilitychange', self.vis);
-    ask();
+    open();
   }
   const state = $('[data-live-state]');
   const caps = svg ? [svg.querySelector('#stickkappe-links'), svg.querySelector('#stickkappe-rechts')] : [];

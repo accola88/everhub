@@ -25,6 +25,7 @@ const (
 func setModernUiPageRoutes(r *http.ServeMux) {
 	handleFunc(r, "/ui", http.MethodGet, uiModern)
 	handleFunc(r, "/ui/", http.MethodGet, uiModern)
+	setModernUiStaticRoutes(r)
 }
 
 // setModernUiApiRoutes registers the helper API endpoints of the modern UI. Like the classic /api endpoints
