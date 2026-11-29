@@ -266,6 +266,68 @@ let dsSel = null;
 const TICKS = [200, 400, 800, 1600, 3200, 6400, 12800, 25600];
 const fmtDpi = (v) => (v >= 10000 ? `${+(v / 1000).toFixed(1)}k` : String(v));
 
+// The markers on the scale can be dragged and moved with the arrow keys. Nothing new is decided here: the value follows the pointer on the
+// logarithmic scale, snaps to the device's DPIStep and stays within MinDPI..MaxDPI, exactly like the slider and the +/- buttons below; the
+// stages stay independent of each other (the editor and the backend know no order and allow equal values). The result is the same unsaved
+// draft the slider makes: nothing is sent, the save icon does that. A stage that is switched off has no marker, so it cannot be dragged.
+let cur = null;      // the page as drawn last (scale, limits, how to set a draft): a drag outlives a redraw, so it reads this and not a closure
+let drag = null;     // { key, id, x0, grab, moved } while a marker is held
+let refocus = null;  // marker that gets the focus after the next drawing (pressing another stage's marker draws the page again)
+const DRAG_MIN = 3;  // pixels the pointer has to travel before a press becomes a drag: a click stays a click
+
+const holdMark = (m) => { try { m.setPointerCapture(drag.id); } catch { /* the pointer is already gone */ } };
+function dragging(on) {
+  document.body.classList.toggle('ds-dragging', on);
+  $(`[data-mark="${drag?.key}"]`)?.classList.toggle('drag', on);
+}
+function stopDrag() {
+  document.removeEventListener('pointermove', dragMove);
+  document.removeEventListener('pointerup', dragEnd);
+  document.removeEventListener('pointercancel', dragEnd);
+  dragging(false);
+  drag = null;
+}
+// Close stages overlap and the selected marker lies on top: the press takes the marker whose centre is nearest to the pointer (the selected
+// one at a tie), so a covered neighbour can be picked at its own centre and not only at the sliver that sticks out
+function markUnder(e) {
+  const hit = $$('[data-mark]').map((m) => {
+    const r = m.getBoundingClientRect();
+    return { m, d: Math.abs(e.clientX - (r.left + r.width / 2)) - (m.dataset.mark === dsSel ? 0.5 : 0), reach: r.width / 2 };
+  }).filter((x) => x.d <= x.reach).sort((x, y) => x.d - y.d);
+  return hit[0]?.m || e.currentTarget;
+}
+function markDown(e) {
+  if (!cur || e.button !== 0) return;   // the primary mouse button, a finger or a pen
+  stopDrag();   // a second finger / a lost release: only the newest press counts
+  const m = markUnder(e), k = m.dataset.mark, r = m.getBoundingClientRect();
+  // grab: where on the marker it was held, so it does not jump to the pointer
+  drag = { key: k, id: e.pointerId, x0: e.clientX, grab: r.left + r.width / 2 - e.clientX, moved: false };
+  document.addEventListener('pointermove', dragMove);
+  document.addEventListener('pointerup', dragEnd);
+  document.addEventListener('pointercancel', dragEnd);
+  // like a click: the pressed marker's stage is selected (the page is drawn again, which takes over the held pointer)
+  if (k !== dsSel) { dsSel = k; refocus = k; cur.again(); } else holdMark(m);
+}
+function dragMove(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const sc = $('[data-scale]');
+  if (!sc || !cur) return stopDrag();   // the page is gone
+  if (!drag.moved) {
+    if (Math.abs(e.clientX - drag.x0) < DRAG_MIN) return;
+    drag.moved = true; dragging(true);
+  }
+  const r = sc.getBoundingClientRect();
+  cur.set(drag.key, cur.snap(cur.fromPos(Math.max(0, Math.min(1, (e.clientX + drag.grab - r.left) / r.width)))));
+}
+function dragEnd(e) { if (drag && e.pointerId === drag.id) stopDrag(); }
+// arrows: one step, with Shift ten (left / down lower, right / up higher, like a slider)
+function markKey(e) {
+  const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+  if (!dir || !cur || e.altKey || e.ctrlKey || e.metaKey) return;
+  e.preventDefault();
+  cur.nudge(e.currentTarget.dataset.mark, dir * (e.shiftKey ? 10 : 1));
+}
+
 export function renderDpiStudio(dev, d, again) {
   const p = d.DeviceProfile || {};
   // SABRE: all six stages, each one on or off (a switched-off stage is not in the profile and has no marker on the scale);
@@ -277,10 +339,12 @@ export function renderDpiStudio(dev, d, again) {
   const canActive = has(dev, 'UpdateActiveDPI');
   const active = String(p.Profile ?? '');
   if (!all.some(([k]) => k === dsSel)) dsSel = stages.some(([k]) => k === active) ? active : stages[0]?.[0];
-  const draft = dpiDraft.get(dev.serial) || {}, cdraft = colDraft.get(dev.serial) || {};
-  const valOf = (k, s) => draft[k] ?? (+s.Value || min);
+  const cdraft = colDraft.get(dev.serial) || {};
+  const draftNow = () => dpiDraft.get(dev.serial) || {};   // read again every time: the markers change it without drawing the page again
+  const valOf = (k, s) => draftNow()[k] ?? (+s.Value || min);
   const colOf = (k, s) => cdraft[k] ?? (s.Color ? rgbToHex(s.Color) : null);
-  const dirty = Object.keys(draft).length + Object.keys(cdraft).length > 0;
+  const nDirty = () => Object.keys(draftNow()).length + Object.keys(colDraft.get(dev.serial) || {}).length;
+  const dirty = nDirty() > 0;
   const lmin = Math.log(min), lmax = Math.log(max);
   const posOf = (v) => ((Math.log(Math.max(min, Math.min(max, v))) - lmin) / (lmax - lmin)) * 100;
   const fromPos = (f) => Math.exp(lmin + f * (lmax - lmin));
@@ -328,19 +392,46 @@ export function renderDpiStudio(dev, d, again) {
     <style>${DPI_CSS}</style>`, 'wide ms-page');
 
   bindViewSwitch(again);
-  const setDraft = (v, redraw) => {
-    const dd = { ...(dpiDraft.get(dev.serial) || {}) };
-    if (v === (+sel.Value || min)) delete dd[dsSel]; else dd[dsSel] = v;
+  const baseOf = (k) => +byKey[k]?.Value || min;
+  // while dragging (slider, marker, key): move the marker and the numbers without drawing the page again
+  const paint = (k, v, fromSlider) => {
+    const m = $(`[data-mark="${k}"]`);
+    if (m) { m.style.left = `${posOf(v)}%`; m.title = `${name(byKey[k], k)}: ${v} DPI`; }
+    const c = $(`[data-chip-val="${k}"]`);
+    if (c) c.textContent = v;
+    if (k === dsSel) {
+      const n = $('[data-ds-num]'), r = $('[data-ds-range]');
+      if (n) n.value = v;
+      if (r && !fromSlider) { r.value = Math.round(posOf(v) * 10); r.style.setProperty('--p', `${r.value / 10}%`); }   // the slider moves itself
+    }
+    const open = nDirty() > 0;
+    const dd = $('.ds-dirty'); if (dd) dd.textContent = open ? t('ms.unsaved') : '';
+    $$('[data-ds-save], [data-ds-reset]').forEach((b) => { b.disabled = !open; });
+  };
+  const setDraft = (v, redraw, k = dsSel, fromSlider = false) => {
+    const dd = { ...draftNow() };
+    if (v === baseOf(k)) delete dd[k]; else dd[k] = v;
     dpiDraft.set(dev.serial, dd);
     if (redraw) return again();
-    // while dragging: move the marker and the numbers without drawing the page again
-    $('[data-ds-num]').value = v;
-    $(`[data-chip-val="${dsSel}"]`).textContent = v;
-    $(`[data-mark="${dsSel}"]`).style.left = `${posOf(v)}%`;
+    paint(k, v, fromSlider);
   };
-  $$('[data-ds]').forEach((b) => b.addEventListener('click', () => { dsSel = b.dataset.ds; again(); }));
+  const nudge = (k, n) => {
+    const v = snap(valOf(k, byKey[k]) + step * n);
+    if (k !== dsSel) { dsSel = k; refocus = k; return setDraft(v, true, k); }   // another stage than the open one: select it, the page is drawn again
+    setDraft(v, false, k);
+  };
+  cur = { again, snap, fromPos, nudge, set: (k, v) => setDraft(v, false, k) };
+  $$('[data-mark]').forEach((m) => {
+    m.addEventListener('pointerdown', markDown);
+    m.addEventListener('keydown', markKey);
+    // a click by keyboard (Enter, Space) selects; a click by pointer was handled by the press already
+    m.addEventListener('click', (e) => { if (!e.detail) { dsSel = m.dataset.mark; refocus = dsSel; again(); } });
+  });
+  if (drag) { const m = $(`[data-mark="${drag.key}"]`); if (m) { holdMark(m); dragging(drag.moved); } }   // drawn while a marker is held: the drag goes on
+  if (refocus) { $(`[data-mark="${refocus}"]`)?.focus({ preventScroll: true }); refocus = null; }
+  $$('.ds-chip[data-ds]').forEach((b) => b.addEventListener('click', () => { dsSel = b.dataset.ds; again(); }));
   const range = $('[data-ds-range]');
-  range.addEventListener('input', () => setDraft(snap(fromPos(range.value / 1000)), false));
+  range.addEventListener('input', () => setDraft(snap(fromPos(range.value / 1000)), false, dsSel, true));
   range.addEventListener('change', () => again());
   const num = $('[data-ds-num]');
   const fromNum = () => setDraft(snap(+num.value || min), true);
@@ -358,7 +449,7 @@ export function renderDpiStudio(dev, d, again) {
   const after = async () => { await refreshDevice(dev.serial); rerenderNav(); again(); };
   $('[data-ds-save]').addEventListener('click', async () => {
     let ok = true;
-    if (Object.keys(draft).length) {
+    if (Object.keys(draftNow()).length) {
       const body = Object.fromEntries(stages.map(([k, s]) => [k, valOf(k, s)]));
       ok = await act(post('/api/mouse/dpi', { deviceId: dev.serial, stages: body }));
       if (ok) dpiDraft.delete(dev.serial);
@@ -383,12 +474,14 @@ const DPI_CSS = `
   .ds-tick { position: absolute; top: 40px; transform: translateX(-50%); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .ds-tick::before { content: ''; position: absolute; left: 50%; top: -14px; width: 1px; height: 6px; background: var(--hairline); }
   .ds-mark { position: absolute; top: 9px; transform: translateX(-50%); width: 28px; height: 28px; padding: 0; border-radius: 50%;
-    border: 1px solid var(--hairline); background: var(--surface); color: var(--text-2); font-family: inherit; font-size: 11px; font-weight: 500; line-height: 1; cursor: pointer;
+    border: 1px solid var(--hairline); background: linear-gradient(var(--surface), var(--surface)), var(--bg-top); color: var(--text-2); font-family: inherit; font-size: 11px; font-weight: 500; line-height: 1; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
     display: grid; place-items: center; transition: border-color .2s, background-color .2s, color .2s, left .12s; }
+  .ds-mark.drag { cursor: grabbing; transition: border-color .2s, background-color .2s, color .2s; }   /* follows the pointer without the glide */
+  body.ds-dragging, body.ds-dragging * { cursor: grabbing !important; user-select: none !important; }
   .ds-mark:hover { border-color: var(--text-2); }
   .ds-mark.act { border-color: var(--text-2); color: var(--text); }
   .ds-mark.sn { border-style: dashed; }
-  .ds-mark.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); z-index: 1; }
+  .ds-mark.sel { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-top); color: var(--accent); z-index: 1; }   /* opaque: markers lie over each other */
   .ds-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .ds-chip { display: grid; grid-template-columns: auto auto; align-items: center; gap: 2px 10px; min-width: 112px; padding: 9px 14px;
     border: 0; border-radius: 5px; background: var(--field); color: var(--text); font: inherit; cursor: pointer; text-align: left; }
