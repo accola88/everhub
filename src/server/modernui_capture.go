@@ -125,7 +125,7 @@ var captureFind = func(id string) (captureBackend, bool) {
 	if len(id) == 0 || !common.AlphanumericDashRegex.MatchString(id) {
 		return nil, false
 	}
-	d, ok := devices.GetDevice(id).(*gc553g2.Device)
+	d, ok := devices.LookupDevice(id).(*gc553g2.Device)
 	if !ok || d == nil {
 		return nil, false
 	}

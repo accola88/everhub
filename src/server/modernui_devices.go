@@ -17,6 +17,7 @@ package server
 // License: GPL-3.0 or later
 
 import (
+	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/devices"
 	"fmt"
 	"net/http"
@@ -241,31 +242,37 @@ func deviceCategory(instance interface{}, template string, methods []string, _ [
 	}
 }
 
-// getUiDevices returns introspection data for all devices (GET /api/ui/devices)
+// buildUiDeviceInfo introspects one device. It reflects over the device's own maps (the channels), so the caller holds
+// the lock of the devices package (devices.WithDevice).
+func buildUiDeviceInfo(serial string, d *common.Device, instance interface{}) uiDeviceInfo {
+	methods := exportedMethods(instance)
+	channels := deviceChannels(instance)
+	template := ""
+	if t, ok := scalarFields(reflect.ValueOf(instance), false)["Template"].(string); ok {
+		template = t
+	}
+	return uiDeviceInfo{
+		Serial:      serial,
+		Product:     d.Product,
+		Hidden:      d.Hidden,
+		Template:    template,
+		Category:    deviceCategory(instance, template, methods, channels),
+		Methods:     methods,
+		Flags:       scalarFields(reflect.ValueOf(instance), true),
+		Channels:    channels,
+		RgbChannels: channelMap(instance, "RgbDevices"),
+	}
+}
+
+// getUiDevices returns introspection data for all devices (GET /api/ui/devices). The device list is a snapshot and
+// each device is read under the lock of the devices package: the drivers register and remove devices at run time,
+// and ranging over the live map while that happens aborts the process.
 func getUiDevices(w http.ResponseWriter, _ *http.Request) {
-	list := devices.GetDevicesEx()
+	list := devices.SnapshotDevices()
 	out := make([]uiDeviceInfo, 0, len(list))
 	for serial, d := range list {
-		instance := devices.GetDevice(serial)
-		if instance == nil {
-			continue
-		}
-		methods := exportedMethods(instance)
-		channels := deviceChannels(instance)
-		template := ""
-		if t, ok := scalarFields(reflect.ValueOf(instance), false)["Template"].(string); ok {
-			template = t
-		}
-		out = append(out, uiDeviceInfo{
-			Serial:      serial,
-			Product:     d.Product,
-			Hidden:      d.Hidden,
-			Template:    template,
-			Category:    deviceCategory(instance, template, methods, channels),
-			Methods:     methods,
-			Flags:       scalarFields(reflect.ValueOf(instance), true),
-			Channels:    channels,
-			RgbChannels: channelMap(instance, "RgbDevices"),
+		devices.WithDevice(serial, func(instance interface{}) {
+			out = append(out, buildUiDeviceInfo(serial, d, instance))
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Product < out[j].Product })

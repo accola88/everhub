@@ -76,7 +76,7 @@ var (
 		if len(id) == 0 || !common.AlphanumericDashRegex.MatchString(id) {
 			return false
 		}
-		_, ok := devices.GetDevice(id).(*sabrev3pro.Device)
+		_, ok := devices.LookupDevice(id).(*sabrev3pro.Device)
 		return ok
 	}
 	sabreCall = func(id, method string, args ...interface{}) (uint8, bool) {

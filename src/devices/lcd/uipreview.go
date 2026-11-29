@@ -14,6 +14,7 @@ import (
 	"image"
 	"math"
 	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -24,6 +25,9 @@ const (
 	// previewDelayFallback is the delay shown for frames without one, the pause the lsh image loop uses
 	previewDelayFallback = 10
 )
+
+// previewFreeMemory hands memory back to the system after the private frames were dropped (tests replace it)
+var previewFreeMemory = debug.FreeOSMemory
 
 var (
 	previewAnimationMutex  sync.Mutex
@@ -161,9 +165,14 @@ func previewAnimationSource(background string) ([]AnimationFrames, error) {
 	return previewAnimationFrames, nil
 }
 
-// dropPreviewAnimation frees the private frames
+// dropPreviewAnimation frees the private frames. A loaded animation is tens of MB of RGBA: like the other janitors
+// (uiSource, uiState) it hands the memory back to the system now, not at some later collection.
 func dropPreviewAnimation() {
 	previewAnimationMutex.Lock()
-	defer previewAnimationMutex.Unlock()
+	dropped := len(previewAnimationFrames) > 0
 	previewAnimationName, previewAnimationStamp, previewAnimationFrames = "", "", nil
+	previewAnimationMutex.Unlock()
+	if dropped {
+		go previewFreeMemory()
+	}
 }

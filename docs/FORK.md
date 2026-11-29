@@ -14,6 +14,11 @@ with few or no conflicts.
   registers is only taken over when it is listed in `forkOverrides` (with the reason);
   `TestForkRegistryOverridesAreDeclared` fails when upstream starts registering one of the fork's ids.
 - Fork product types are in `src/common/fork_products.go`, never in `common.go`.
+- Fork handlers never read the device list with upstream's `devices.GetDevice` / `GetDevices` / `GetDevicesEx` /
+  `GetTemperatureProbes`: those range over the live map without the package lock, and Go aborts the process on a
+  concurrent map iteration and write (the fork's drivers register and remove devices at run time). They use
+  `devices.LookupDevice`, `SnapshotDevices`, `WithDevice` (a read of the device's own maps under the lock) and
+  `SnapshotTemperatureProbes` from `src/devices/fork_snapshot.go`. `devices.go` is not changed for this.
 - Upstream files are only changed with a small, documented hook (list below). Keep such changes minimal and keep
   upstream formatting, so the diff against upstream stays small.
 - The Go module stays `OpenLinkHub`: renaming it would touch every import and conflict with every upstream update.

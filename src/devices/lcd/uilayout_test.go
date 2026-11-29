@@ -125,9 +125,9 @@ func resetUiState() {
 	}
 	uiStateMutex.Unlock()
 
-	uiSensorMutex.Lock()
+	uiCpuMutex.Lock()
 	uiCpuPrevious, uiCpuLast = uiCpuCounters{}, 0
-	uiSensorMutex.Unlock()
+	uiCpuMutex.Unlock()
 
 	uiFontMutex.Lock()
 	uiFontLoaded, uiFontError, uiFontData, uiFontParsed = false, nil, nil, nil
