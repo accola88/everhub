@@ -164,9 +164,21 @@ export async function renderSticks({ dev, d, again }) {
   // without it the browser's Gamepad API (output only)
   const fmt = (n) => { const r = Math.round(n * 100); return r > 0 ? `+${r}` : String(r); };
   const put = (sel, s) => { const el = $(sel); if (el && el.textContent !== s) el.textContent = s; };
-  const pos = (el, x, y, attrX = 'cx', attrY = 'cy') => { if (el) { el.setAttribute(attrX, (x * R).toFixed(1)); el.setAttribute(attrY, (y * R).toFixed(1)); } };
+  const pos = (el, x, y, attrX = 'cx', attrY = 'cy') => { if (el) { el.setAttribute(attrX, (x * R).toFixed(2)); el.setAttribute(attrY, (y * R).toFixed(2)); } };
+  // the controller sends about 26 positions per second: the drawing glides to each new one at every frame (time
+  // constant SMOOTH_MS, about the time between two reports) instead of jumping; the numbers show the exact values
+  const SMOOTH_MS = 35, sm = [{}, {}];
+  let lastFrame = performance.now();
+  const glide = (st, key, v, k) => {
+    if (v === null || v === undefined) { st[key] = null; return v; }
+    const p = st[key];
+    st[key] = p === null || p === undefined ? v : Array.isArray(v) ? v.map((x, i) => p[i] + (x - p[i]) * k) : p + (v - p) * k;
+    return st[key];
+  };
   startLive({
     stage, svg, serial: dev.serial, analog: true, onFrame: (gp, raw) => {
+      const now = performance.now(), k = 1 - Math.exp(-Math.min(100, now - lastFrame) / SMOOTH_MS);
+      lastFrame = now;
       [0, 1].forEach((side) => {
         let out, sens = null, tOut, tSens = null;
         if (raw?.sticks && raw?.triggers) {
@@ -180,12 +192,13 @@ export async function renderSticks({ dev, d, again }) {
           tOut = gp ? gp.buttons[6 + side]?.value || 0 : 0;
         }
         const live = !!(raw || gp);
-        pos($(`[data-dot="${side}"]`), out[0], out[1]); $(`[data-dot="${side}"]`)?.classList.toggle('on', live);
-        pos($(`[data-vec="${side}"]`), out[0], out[1], 'x2', 'y2');
+        const st = sm[side], gOut = glide(st, 'out', out, k), gSens = glide(st, 'sens', sens, k), gT = glide(st, 't', tOut, k), gTs = glide(st, 'ts', tSens, k);
+        pos($(`[data-dot="${side}"]`), gOut[0], gOut[1]); $(`[data-dot="${side}"]`)?.classList.toggle('on', live);
+        pos($(`[data-vec="${side}"]`), gOut[0], gOut[1], 'x2', 'y2');
         const ring = $(`[data-pdot="${side}"]`);
-        if (ring) { ring.style.display = sens ? '' : 'none'; if (sens) pos(ring, sens[0], sens[1]); }
-        const fill = $(`[data-tfill="${side}"]`); if (fill) fill.style.width = `${(tOut * 100).toFixed(1)}%`;
-        const tm = $(`[data-tsens="${side}"]`); if (tm) { tm.style.display = tSens === null ? 'none' : ''; if (tSens !== null) tm.style.left = `${(tSens * 100).toFixed(1)}%`; }
+        if (ring) { ring.style.display = gSens ? '' : 'none'; if (gSens) pos(ring, gSens[0], gSens[1]); }
+        const fill = $(`[data-tfill="${side}"]`); if (fill) fill.style.width = `${(gT * 100).toFixed(2)}%`;
+        const tm = $(`[data-tsens="${side}"]`); if (tm) { tm.style.display = gTs === null ? 'none' : ''; if (gTs !== null) tm.style.left = `${(gTs * 100).toFixed(2)}%`; }
         put(`[data-tval="${side}"]`, `${Math.round(tOut * 100)} %`);
         // numbers: X / Y from -100 to 100 (right and up = +), deflection from the centre in %
         const row = (k, v) => { put(`[data-${k}x="${side}"]`, v ? fmt(v[0]) : '–'); put(`[data-${k}y="${side}"]`, v ? fmt(-v[1]) : '–'); put(`[data-${k}r="${side}"]`, v ? `${Math.min(100, Math.round(Math.hypot(v[0], v[1]) * 100))} %` : '–'); };
