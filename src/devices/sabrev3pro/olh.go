@@ -277,8 +277,9 @@ func (d *Device) refresh() bool {
 	return true
 }
 
-// refreshLive reads what changes on its own from the wired mouse: the active DPI stage
-func (d *Device) refreshLive() bool {
+// refreshLive reads what changes on its own from the wired mouse: the active DPI stage. The first answer after a failure
+// (or the first at all) is followed by a full read, with the UI not active only when there is no data to show yet.
+func (d *Device) refreshLive(active bool) bool {
 	if stopped(d.stopChan) {
 		return false
 	}
@@ -289,10 +290,11 @@ func (d *Device) refreshLive() bool {
 	}
 	d.readOK()
 	d.mutex.Lock()
-	haveFull := d.reads.haveFull
+	d.reads.answered()
+	needFull := !d.reads.haveFull || active && d.reads.stale
 	d.mutex.Unlock()
-	if !haveFull {
-		return d.refresh() // the first answer after a failure: everything is read once
+	if needFull {
+		return d.refresh()
 	}
 	d.applyLive(live)
 	return true
@@ -473,10 +475,25 @@ func (r *Receiver) refresh() {
 	}
 }
 
+// refreshLink asks the receiver whether the mouse is linked, nothing more: nothing goes over the radio. A mouse that
+// went away is shown as gone; one that came back is picked up by the next full read.
+func (r *Receiver) refreshLink() {
+	linked, err := r.driver.ReadLink()
+	if err != nil {
+		r.readFailed(err)
+		return
+	}
+	r.readOK()
+	if !linked {
+		r.setMouseConnected(false)
+	}
+}
+
 // refreshLive reads what changes on its own: whether the mouse is linked and, when it is, its battery and active DPI
 // stage. A receiver without a linked mouse is not asked for more than that (nothing goes over the radio). A mouse that
-// appears is picked up with a full read.
-func (r *Receiver) refreshLive() {
+// appears is picked up with a full read, and so is the first answer after a failure (and, with the UI active, a
+// mouse whose data is stale).
+func (r *Receiver) refreshLive(active bool) {
 	live, err := r.driver.ReadLive()
 	if err != nil {
 		r.readFailed(err)
@@ -484,11 +501,13 @@ func (r *Receiver) refreshLive() {
 	}
 	r.readOK()
 	r.mutex.Lock()
-	mouse, known, haveFull := r.Mouse, r.MouseConnected, r.reads.haveFull
+	r.reads.answered()
+	mouse, known := r.Mouse, r.MouseConnected
+	needFull := !r.reads.haveFull || active && r.reads.stale
 	r.mutex.Unlock()
 	switch {
-	case !haveFull, live.Linked && (mouse == nil || !known):
-		r.refresh() // the first answer after a failure, or a mouse that appeared: everything is read once
+	case needFull, live.Linked && (mouse == nil || !known):
+		r.refresh() // everything is read once
 	case !live.Linked:
 		r.setMouseConnected(false)
 	default:

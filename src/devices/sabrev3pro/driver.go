@@ -52,6 +52,13 @@ func (d *Driver) ReadLive() (Live, error) {
 	return ReadLive(d.transport, d.productID)
 }
 
+// ReadLink tells whether a mouse is linked: for a receiver one session at the receiver itself, nothing over the radio
+func (d *Driver) ReadLink() (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return ReadLink(d.transport, d.productID)
+}
+
 // SetDPI changes the stored value for a stage. Stages 0–4 are regular and
 // stage 5 is sniper. The stage enable mask and colors are preserved.
 func (d *Driver) SetDPI(stage int, dpi uint32) error {

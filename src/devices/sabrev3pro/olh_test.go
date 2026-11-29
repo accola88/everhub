@@ -328,6 +328,7 @@ func TestReceiverRegistersMouseAndWritesThroughIt(t *testing.T) {
 
 func TestMain(m *testing.M) {
 	logEvent = func(string, logger.Fields, string) {} // the service logger is not set up in tests
+	uiActive = func() bool { return true }            // the monitor tests run with somebody looking at the UI (see olh_idle_test.go)
 	m.Run()
 }
 

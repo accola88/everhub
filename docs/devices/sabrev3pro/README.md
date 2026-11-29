@@ -21,6 +21,11 @@ connected. Close the driver when finished.
   A mouse that does not answer (asleep, out of range) is tried every 30 seconds
   with a single exchange. The exact cost per tick is in
   `src/devices/sabrev3pro/olh_poll.go`.
+- `ReadLive()` reads only what changes on its own: the active DPI stage and, over the receiver, the battery and the link
+  state (`ReadLink()` is the receiver's link check alone, nothing goes over the radio). The EverHub monitor polls it every
+  10 s while somebody looks at the modern UI (a request under `/api/ui/` within 30 s) and otherwise only every 5 minutes,
+  with just the receiver's link check in between, so the mouse's radio stays idle and the mouse can sleep; the full
+  `ReadInfo()` runs every minute while the UI is open and once when it is opened again (`src/devices/sabrev3pro/olh_poll.go`).
 - `SetDPI(stage, dpi)` sets a value from 100 to 42,000. Stage indices 0–4 are
   regular stages and index 5 is the sniper stage. `SetActiveDPI(stage)`
   selects a regular stage that is enabled.
