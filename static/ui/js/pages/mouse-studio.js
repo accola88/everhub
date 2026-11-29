@@ -228,7 +228,7 @@ export async function renderStudio(dev, d, again) {
 // lines and labels in the line of the OMEGA drawing: white hairlines, the selected button in the accent colour
 const CSS = `
   .ms-hero { grid-column: 1 / -1; display: grid; justify-items: center; gap: 28px; margin-bottom: 12px; }
-  .ms-stage { position: relative; width: min(100%, 1180px); }
+  .ms-stage { position: relative; width: min(100%, 720px); }   /* about 330 px high: the categories below stay in view */
   .ms-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .ms-stage .ms-part { cursor: pointer; transition: stroke .2s, fill .2s; }
   .ms-stage .ms-part, .ms-stage .ms-part * { pointer-events: visibleFill; }

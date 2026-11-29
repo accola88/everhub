@@ -15,11 +15,11 @@ async function check(p) {
   return p.evaluate(() => {
     const out = []; const vw = document.documentElement.clientWidth;
     if (document.documentElement.scrollWidth > vw + 1) out.push('horizontal scroll');
-    document.querySelectorAll('#main *, #nav *').forEach((el) => {
+    document.querySelectorAll('#main *, #nav *, #nav-tools *').forEach((el) => {
       const r = el.getBoundingClientRect();
       if (r.width && r.right > vw + 1 && getComputedStyle(el).position !== 'fixed' && !el.closest('.kb-host')) out.push('overflow: ' + (el.className || el.tagName) + ' "' + el.textContent.trim().slice(0, 25) + '"');
     });
-    document.querySelectorAll('#main .name, #main .lbl, #main h1, #main h2, #main h3, #main button, #main .mt-label, #main label, #main .tab, #nav .sub-item, #nav .nav-item').forEach((el) => {
+    document.querySelectorAll('#main .name, #main .lbl, #main h1, #main h2, #main h3, #main button, #main .mt-label, #main label, #main .tab, #nav .sub-item, #nav .nav-item, #nav-tools .item, #nav-tools .sub-item').forEach((el) => {
       const cs = getComputedStyle(el);
       if (el.scrollWidth > el.clientWidth + 2 && cs.overflow !== 'visible' && cs.textOverflow !== 'ellipsis' && !el.closest('.kb-host')) out.push('clipped: ' + el.textContent.trim().slice(0, 40));
     });
