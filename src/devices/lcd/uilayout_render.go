@@ -60,6 +60,10 @@ const (
 	uiSensorTtl = time.Second
 )
 
+// uiSensorWait is how long a caller waits for a host sensor reading before it gets the last one (tests lower it).
+// Some readers run a process (GPU load and temperature call nvidia-smi without a timeout), which can hang.
+var uiSensorWait = 2 * time.Second
+
 // uiStateBudget limits the bytes of the finished JPEG frames of one device channel (tests lower it). A layout whose
 // frames do not fit is not played, the display keeps showing the plain image.
 var uiStateBudget = 24 << 20
@@ -138,6 +142,13 @@ type uiSensorSample struct {
 	at    time.Time
 }
 
+// uiSensorFlight is the one reading of a sensor that is in progress. The reader cannot be cancelled, so it runs on a
+// goroutine of its own and the callers only wait for done.
+type uiSensorFlight struct {
+	started time.Time     // real time: how long the reading has been running
+	done    chan struct{} // closed when the reader returned
+}
+
 var (
 	uiSourceMutex   sync.Mutex
 	uiSources       = make(map[string]*uiSource)
@@ -172,9 +183,15 @@ var (
 	// uiIsCelsius reports the temperature unit selected in the dashboard
 	uiIsCelsius = func() bool { return dashboard.GetDashboard().Celsius }
 
+	// uiSensorMutex guards the readings below. It is never held while a reader runs.
 	uiSensorMutex   sync.Mutex
 	uiSensorSamples = make(map[string]uiSensorSample)
+	uiSensorFlights = make(map[string]*uiSensorFlight)
 	uiSensorReader  = defaultUiSensorReader
+	// uiSensorGeneration changes when the reader is replaced: a reading of the former reader is dropped
+	uiSensorGeneration uint64
+	// uiSensorReaders counts the goroutines that run a reader (tests wait for it to reach 0)
+	uiSensorReaders atomic.Int32
 
 	// Font faces are not safe for concurrent use, so all text drawing runs under uiFontMutex
 	uiFontMutex  sync.Mutex
@@ -195,6 +212,8 @@ func SetUiSensorReader(reader func(sensor string) float64) {
 	}
 	uiSensorReader = reader
 	uiSensorSamples = make(map[string]uiSensorSample)
+	uiSensorFlights = make(map[string]*uiSensorFlight)
+	uiSensorGeneration++
 }
 
 // defaultUiSensorReader reads the same host sensors the other LCD modes use
@@ -221,15 +240,20 @@ type uiCpuCounters struct {
 var (
 	// uiProcStat is replaced in tests
 	uiProcStat = "/proc/stat"
-	// uiCpuPrevious and uiCpuLast belong to the overlay and preview readings (uiSensorValue calls under uiSensorMutex)
+	// uiCpuPrevious and uiCpuLast belong to the overlay and preview readings; uiCpuMutex serialises the readings
+	// (the reader runs on a goroutine of its own, outside uiSensorMutex)
+	uiCpuMutex    sync.Mutex
 	uiCpuPrevious uiCpuCounters
 	uiCpuLast     float64
 )
 
 // readUiCpuLoad measures the CPU load in percent since the previous call. It keeps counters of its own: the load of
 // systeminfo.GetCpuUtilization is the difference to ITS previous call, so every extra reader shortens the window of
-// the displays and the dashboard (and a window without a single tick gives NaN). The caller serialises the calls.
+// the displays and the dashboard (and a window without a single tick gives NaN). The calls are serialised here.
 func readUiCpuLoad() float64 {
+	uiCpuMutex.Lock()
+	defer uiCpuMutex.Unlock()
+
 	data, err := os.ReadFile(uiProcStat)
 	if err != nil {
 		return uiCpuLast
@@ -269,20 +293,74 @@ func readUiCpuLoad() float64 {
 
 // uiSensorValue returns a host sensor reading. Readings are reused for a second, overlays are drawn for
 // every frame and some sensors are expensive to read.
+//
+// The reader runs outside the lock, on a goroutine of its own, and only one reading per sensor is in flight: a reader
+// that hangs (nvidia-smi) costs one goroutine, and neither freezes the other sensors nor piles up. A caller waits for
+// the reading for at most uiSensorWait (counted from the start of the reading, so once it has run that long the
+// callers do not wait any more) and gets the last good value while the reading runs, 0 when there never was one.
 func uiSensorValue(sensor string) float64 {
 	uiSensorMutex.Lock()
-	defer uiSensorMutex.Unlock()
-
 	now := uiNow()
 	if sample, ok := uiSensorSamples[sensor]; ok && now.Sub(sample.at) < uiSensorTtl {
+		uiSensorMutex.Unlock()
 		return sample.value
 	}
-	value := uiSensorReader(sensor)
-	if !finiteUi(value) {
+	flight := uiSensorFlights[sensor]
+	if flight == nil {
+		flight = &uiSensorFlight{started: time.Now(), done: make(chan struct{})}
+		uiSensorFlights[sensor] = flight
+		uiSensorReaders.Add(1)
+		go runUiSensorReader(sensor, flight, uiSensorReader, uiSensorGeneration)
+	}
+	wait := uiSensorWait - time.Since(flight.started)
+	uiSensorMutex.Unlock()
+
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		select {
+		case <-flight.done:
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+
+	uiSensorMutex.Lock()
+	defer uiSensorMutex.Unlock()
+	return uiSensorSamples[sensor].value
+}
+
+// runUiSensorReader reads a sensor and stores the reading, unless the reader was replaced meanwhile. A reading that
+// is not a number is 0; a reader that panics keeps the last value (a panic on this goroutine would end the service).
+func runUiSensorReader(sensor string, flight *uiSensorFlight, reader func(string) float64, generation uint64) {
+	defer uiSensorReaders.Add(-1)
+	value, ok := readUiSensorSafely(sensor, reader)
+
+	uiSensorMutex.Lock()
+	defer uiSensorMutex.Unlock()
+	defer close(flight.done)
+	if uiSensorFlights[sensor] == flight {
+		delete(uiSensorFlights, sensor)
+	}
+	if generation != uiSensorGeneration {
+		return
+	}
+	if !ok {
+		value = uiSensorSamples[sensor].value
+	} else if !finiteUi(value) {
 		value = 0
 	}
-	uiSensorSamples[sensor] = uiSensorSample{value: value, at: now}
-	return value
+	uiSensorSamples[sensor] = uiSensorSample{value: value, at: uiNow()}
+}
+
+// readUiSensorSafely calls the reader and reports false when it panicked
+func readUiSensorSafely(sensor string, reader func(string) float64) (value float64, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Log(logger.Fields{"sensor": sensor, "panic": fmt.Sprint(r)}).Error("Host sensor reader failed")
+			value, ok = 0, false
+		}
+	}()
+	return reader(sensor), true
 }
 
 // UiHostSensor returns a host sensor reading for the previews of the modern UI: "cpu", "gpu", "cpuLoad" or "gpuLoad".

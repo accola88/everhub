@@ -53,10 +53,11 @@ func setModernUiTemperatureRoutes(r *http.ServeMux) {
 	handleFunc(r, "/api/ui/temperatures/sensor", http.MethodPost, setUiTemperatureSensor)
 }
 
-// uiTemperatureProbes flattens devices.GetTemperatureProbes(): one list per device driver, read by field name
+// uiTemperatureProbes flattens devices.SnapshotTemperatureProbes() (GetTemperatureProbes over a snapshot of the device
+// list): one list per device driver, read by field name
 // (the drivers use the same field names but their own struct types)
 func uiTemperatureProbes() []uiTemperatureProbe {
-	return flattenTemperatureProbes(devices.GetTemperatureProbes())
+	return flattenTemperatureProbes(devices.SnapshotTemperatureProbes())
 }
 
 // flattenTemperatureProbes walks slices / maps of probe structs (Serial, ChannelId, Product, Name, Label)

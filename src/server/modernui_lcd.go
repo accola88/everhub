@@ -86,6 +86,7 @@ type uiLcdAnimation struct {
 	values  []float32
 	frames  map[int][]byte
 	created time.Time
+	used    time.Time // last request that got these frames; guarded by uiLcdAnimationMutex
 }
 
 type uiLcdLayoutRequest struct {
@@ -132,6 +133,11 @@ var (
 
 	uiLcdAnimationMutex sync.Mutex
 	uiLcdAnimations     = make(map[string]*uiLcdAnimation)
+	// uiLcdAnimationJanitor drops the entries nobody asks for any more; it exists only while there are entries
+	uiLcdAnimationJanitor *time.Timer
+	// uiLcdAnimationIdle is how long an entry is kept after the last request for it (tests lower it). Entries are
+	// also dropped when they expire and a request comes in, but when the previews stop nothing comes in.
+	uiLcdAnimationIdle = 60 * time.Second
 
 	// uiLcdModes lists the LCD mode ids a preview can render
 	uiLcdModes = map[uint8]bool{
@@ -712,6 +718,7 @@ func getUiLcdAnimation(profile lcd.Animation, values []float32) (*uiLcdAnimation
 		}
 	}
 	if entry := uiLcdAnimations[key]; entry != nil {
+		entry.used = now
 		return entry, nil
 	}
 
@@ -722,9 +729,37 @@ func getUiLcdAnimation(profile lcd.Animation, values []float32) (*uiLcdAnimation
 	if len(uiLcdAnimations) >= uiLcdAnimationEntries && len(oldest) > 0 {
 		delete(uiLcdAnimations, oldest)
 	}
-	entry := &uiLcdAnimation{preview: preview, values: values, frames: make(map[int][]byte), created: now}
+	entry := &uiLcdAnimation{preview: preview, values: values, frames: make(map[int][]byte), created: now, used: now}
 	uiLcdAnimations[key] = entry
+	scheduleUiLcdAnimationJanitorLocked()
 	return entry, nil
+}
+
+// scheduleUiLcdAnimationJanitorLocked makes sure entries that nobody asks for any more are dropped (their frames are
+// JPEGs of every frame that was drawn, and the preview holds the loaded background). It fires when the least recently
+// used entry has been idle for uiLcdAnimationIdle and schedules itself again only while entries are left. The caller
+// holds uiLcdAnimationMutex.
+func scheduleUiLcdAnimationJanitorLocked() {
+	if uiLcdAnimationJanitor != nil || len(uiLcdAnimations) == 0 {
+		return
+	}
+	wait := uiLcdAnimationIdle
+	for _, entry := range uiLcdAnimations {
+		if left := uiLcdAnimationIdle - time.Since(entry.used); left < wait {
+			wait = left
+		}
+	}
+	uiLcdAnimationJanitor = time.AfterFunc(max(wait, 10*time.Millisecond), func() {
+		uiLcdAnimationMutex.Lock()
+		defer uiLcdAnimationMutex.Unlock()
+		uiLcdAnimationJanitor = nil
+		for key, entry := range uiLcdAnimations {
+			if time.Since(entry.used) >= uiLcdAnimationIdle {
+				delete(uiLcdAnimations, key)
+			}
+		}
+		scheduleUiLcdAnimationJanitorLocked()
+	})
 }
 
 // frame returns one drawn frame and its index, the number wraps around
@@ -986,12 +1021,21 @@ func renderUiLcdMode(mode uint8, host uiLcdHostSensors, liquid, pump float32, dr
 // devices differ in where they keep them, so it follows the structure instead of knowing every model: a "Devices"
 // map with one entry per channel (the entry of the channel, else the first pump), or fields of the device itself.
 // Everything is read only. Missing values stay empty.
+//
+// A preview asks for this about 20 times a second, and the "Devices" map and the profile maps it reads belong to the
+// driver, which changes them (and the device list changes) while it runs. A concurrent map read and write aborts the
+// process, so the read runs under the lock of the devices package: the drivers write those maps only from their API
+// methods, which hold that lock (devices.CallDeviceMethod), and while they initialise, before the device is listed
+// (see devices.WithDevice). The reader only reflects and takes no other lock.
 func lookupUiLcdDevice(serial string, channel int) uiLcdDeviceInfo {
 	info := uiLcdDeviceInfo{}
 	if len(serial) == 0 {
 		return info
 	}
-	return readUiLcdInstance(devices.GetDevice(serial), channel)
+	devices.WithDevice(serial, func(instance interface{}) {
+		info = readUiLcdInstance(instance, channel)
+	})
+	return info
 }
 
 // readUiLcdInstance reads the LCD values of a device implementation, see lookupUiLcdDevice

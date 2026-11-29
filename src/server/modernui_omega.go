@@ -67,7 +67,7 @@ func omegaDevice(id string) *scufomega.Device {
 	if len(id) == 0 || !common.AlphanumericDashRegex.MatchString(id) {
 		return nil
 	}
-	d, _ := devices.GetDevice(id).(*scufomega.Device)
+	d, _ := devices.LookupDevice(id).(*scufomega.Device)
 	return d
 }
 
@@ -76,7 +76,7 @@ func omegaReceiver(id string) *scufomega.Receiver {
 	if len(id) == 0 || !common.AlphanumericDashRegex.MatchString(id) {
 		return nil
 	}
-	r, _ := devices.GetDevice(id).(*scufomega.Receiver)
+	r, _ := devices.LookupDevice(id).(*scufomega.Receiver)
 	return r
 }
 

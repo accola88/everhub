@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"OpenLinkHub/src/rgb"
 
@@ -395,5 +396,52 @@ func TestAnimationPreviewRejectsBadBackgrounds(t *testing.T) {
 	draft.Background = "anim"
 	if _, err := NewAnimationPreview(draft); err != nil {
 		t.Errorf("a gif should be accepted: %v", err)
+	}
+}
+
+// The idle janitor frees the private frames of the animation preview and hands the memory back, once
+func TestDropPreviewAnimationFreesMemory(t *testing.T) {
+	setupModeTest(t)
+
+	dir := t.TempDir()
+	images = dir + "/"
+	writeGifWithDelays(t, filepath.Join(dir, "dropme.gif"), []int{5, 5})
+	loadLcdImages()
+
+	freed := make(chan struct{}, 4)
+	old := previewFreeMemory
+	previewFreeMemory = func() { freed <- struct{}{} }
+	t.Cleanup(func() { previewFreeMemory = old })
+
+	dropPreviewAnimation() // nothing loaded: nothing to hand back
+	select {
+	case <-freed:
+		t.Fatal("memory handed back although nothing was dropped")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	draft := *GetAnimation()
+	draft.Background = "dropme"
+	if _, err := NewAnimationPreview(draft); err != nil {
+		t.Fatal(err)
+	}
+	previewAnimationMutex.Lock()
+	loaded := len(previewAnimationFrames)
+	previewAnimationMutex.Unlock()
+	if loaded == 0 {
+		t.Fatal("the private frames were not loaded")
+	}
+
+	dropPreviewAnimation()
+	select {
+	case <-freed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("memory was not handed back after the frames were dropped")
+	}
+	previewAnimationMutex.Lock()
+	left := len(previewAnimationFrames) + len(previewAnimationName)
+	previewAnimationMutex.Unlock()
+	if left != 0 {
+		t.Fatal("the private frames are still held")
 	}
 }

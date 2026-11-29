@@ -44,7 +44,7 @@ var uiLcdDeviceImages = collectUiLcdDeviceImages
 // read while a request changes it (the former way, marshalling the whole device to JSON, did). A device that can pick
 // an image but cannot say which one is an error: the image must not be deleted when it cannot be checked.
 func collectUiLcdDeviceImages() ([]uiLcdImageUse, error) {
-	list := devices.GetDevices()
+	list := devices.SnapshotDevices()
 	serials := make([]string, 0, len(list))
 	for serial := range list {
 		serials = append(serials, serial)
@@ -53,7 +53,7 @@ func collectUiLcdDeviceImages() ([]uiLcdImageUse, error) {
 
 	var uses []uiLcdImageUse
 	for _, serial := range serials {
-		instance := reflect.ValueOf(devices.GetDevice(serial))
+		instance := reflect.ValueOf(devices.LookupDevice(serial))
 		if !instance.IsValid() || !instance.MethodByName("UpdateDeviceLcdImage").IsValid() {
 			continue // no LCD image on this device
 		}

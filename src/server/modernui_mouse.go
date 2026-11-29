@@ -28,7 +28,7 @@ func setMouseActiveDpi(w http.ResponseWriter, r *http.Request) {
 		fail("txtUnableToValidateRequest")
 		return
 	}
-	if len(req.DeviceId) == 0 || !common.AlphanumericDashRegex.MatchString(req.DeviceId) || devices.GetDevice(req.DeviceId) == nil {
+	if len(req.DeviceId) == 0 || !common.AlphanumericDashRegex.MatchString(req.DeviceId) || devices.LookupDevice(req.DeviceId) == nil {
 		fail("txtNonExistingDevice")
 		return
 	}
