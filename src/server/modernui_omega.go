@@ -439,6 +439,7 @@ func setModernUiOmegaRoutes(r *http.ServeMux) {
 	handleFunc(r, "/api/ui/omega/receiver/polling", http.MethodPost, setUiOmegaReceiverPolling)
 	handleFunc(r, "/api/ui/omega/pairing", http.MethodPost, setUiOmegaPairing)
 	handleFunc(r, "/api/ui/omega/live", http.MethodPost, setUiOmegaLive)
+	handleFunc(r, "/api/ui/omega/live/stream", http.MethodGet, streamUiOmegaLive)
 	handleFunc(r, "/api/ui/omega/calibration", http.MethodPost, setUiOmegaCalibration)
 	handleFunc(r, "/api/ui/omega/setting", http.MethodPost, setUiOmegaSetting)
 	handleFunc(r, "/api/ui/omega/remap", http.MethodPost, setUiOmegaRemap)
