@@ -71,6 +71,8 @@ button, select, input { font: inherit; color: inherit; }
 .item.open .chev { transform: rotate(90deg); }
 .item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .batt-mini { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+/* battery level as a traffic light (core.js battLevel): green from 50 %, yellow from 20 %, red below */
+.lvl-ok { color: var(--ok) !important; } .lvl-mid { color: var(--warm) !important; } .lvl-low { color: var(--hot) !important; }
 .item .batt-mini + .chev { margin-left: 6px; }
 
 .sub { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s var(--ease); }

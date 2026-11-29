@@ -3,7 +3,7 @@
 // colours, the performance settings, button assignments with text / macro "only while held". Everything is shown only
 // when the device reports it (fields null or absent: hidden). Requests: POST /api/ui/sabre/setting and
 // /api/ui/sabre/assignment (src/server/modernui_sabre.go).
-import { $, $$, esc, ui, mount, act } from '../core.js';
+import { $, $$, esc, ui, mount, act, battText } from '../core.js';
 import { t, tName } from '../i18n.js';
 import { post } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
@@ -198,7 +198,7 @@ export function render({ dev }) {
   if (d.IsReceiver) return renderReceiver(dev, d);
   const rows = [
     row(t('sb.conn'), ro(d.Wired ? t('sb.cable') : t('sb.wireless'))),
-    !d.Wired && d.BatteryLevel >= 0 ? row(t('sb.batt'), ro(`${d.BatteryLevel} %`)) : '',
+    !d.Wired && d.BatteryLevel >= 0 ? row(t('sb.batt'), battText(d.BatteryLevel)) : '',
     d.Firmware ? row(t('dev.firmware'), ro(d.Firmware)) : '',
     !d.Wired && d.ReceiverFirmware ? row(t('sb.rxFw'), ro(d.ReceiverFirmware)) : '',
     d.Wired && d.Serial ? row(t('dev.serial'), ro(d.Serial)) : ''
