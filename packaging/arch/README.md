@@ -83,7 +83,7 @@ not carried back (the copy only goes one way); `/var/lib/everhub` stays and can 
 | --- | --- |
 | `/usr/bin/everhub` | the program (built with the version, the upstream release and the commit) |
 | `/usr/lib/systemd/system/everhub.service` | the service: user `everhub`, working directory `/var/lib/everhub`; like upstream's unit it re-applies the udev rules to the plugged-in devices before it starts (Corsair `1b1c`, AVerMedia `07ca`); no further sandboxing |
-| `/usr/lib/sysusers.d/everhub.conf`, `/usr/lib/tmpfiles.d/everhub.conf` | the system user and the owner of `/var/lib/everhub` |
+| `/usr/lib/sysusers.d/everhub.conf`, `/usr/lib/tmpfiles.d/everhub.conf` | the system user (member of the group `i2c` for the memory modules) and the owner of `/var/lib/everhub` |
 | `/usr/lib/udev/rules.d/99-everhub.rules` | made at build time from `99-openlinkhub.rules` of the repository by replacing the owner `openlinkhub` with `everhub` |
 | `/usr/lib/everhub/migrate-from-openlinkhub` | the one-time copy of the OpenLinkHub data |
 | `/var/lib/everhub/{static,web,database}` | files the program reads at run time; `web/` has only the sign-in page, the XENEON EDGE kiosk page with its widgets and the error page (every other page of the old interface leads to the modern UI) |
