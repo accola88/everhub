@@ -1,48 +1,78 @@
 # EverHub
 
-EverHub is a Linux program that controls Corsair and SCUF hardware (cooling, lighting, keyboards, mice, headsets,
-controllers, memory, power supplies) and the AVerMedia Live Gamer Ultra 2.1 capture card from a web interface on your own
-machine. It runs as a system service and answers on `http://127.0.0.1:27003`.
+Control cooling, lighting and peripherals on Linux from one local web dashboard. EverHub supports compatible
+Corsair and SCUF hardware and the AVerMedia Live Gamer Ultra 2.1. It runs as a system service and serves the dashboard
+at [localhost:27003](http://127.0.0.1:27003).
 
-EverHub is based on [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) by Nikola Jurković and keeps its
-drivers and its REST API. What EverHub changes:
+[Install on Arch Linux](#install-on-arch-linux) · [Supported hardware](#supported-hardware) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
-- a new web interface (the only one; the old interface is not served any more), with one page per device group,
-  device drawings, a live lighting preview and a language choice;
-- more devices: the **SABRE v3 PRO ergo** (cable and wireless receiver), the **SCUF OMEGA** (cable and wireless receiver)
-  and the **AVerMedia Live Gamer Ultra 2.1 (GC553G2)**;
-- a package for Arch Linux that takes over the data of an installed OpenLinkHub.
+![EverHub overview showing cooling channels, temperatures and power supply readings](docs/screenshots/overview.png)
 
-> EverHub is not an official product of Corsair, SCUF or AVerMedia and is not connected to these companies. All product
-> names and trademarks belong to their respective owners. Use it at your own risk.
+EverHub builds on [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) by Nikola Jurković and its contributors.
+It brings the upstream drivers and REST API into a new web interface, with additional device integrations and an Arch Linux package.
 
-![Overview](docs/screenshots/overview.png)
+## What you can control
 
-## Why EverHub
-
-EverHub started out of necessity: after moving my workstations completely to Linux, I needed a way to control fans,
-pumps, lighting and peripherals there. I take no responsibility for this code at all — use it at your own risk.
-Most of the devices are tested on real hardware.
-
-Take care and have fun!
+- **Cooling and lighting.** Set fan and pump profiles, edit temperature curves, group channels and assign RGB effects.
+  Preview lighting in the browser and configure effects per channel.
+- **Keyboards and mice.** Edit key assignments and lighting. Adjust mouse DPI stages, polling rate and other settings
+  exposed by the device. The Studio view uses model drawings and generated layouts where available.
+- **Controllers and headsets.** Adjust button mappings, sticks, triggers, vibration, lighting or equalizer bands,
+  depending on the model.
+- **Monitoring and capture.** See available temperature, speed and power readings. On the GC553G2, check the HDMI
+  signal and adjust EDID, HDR conversion, audio and lighting.
 
 ## Screenshots
 
-All pictures show placeholder devices of the development server, not a real machine.
+Screenshots show the development interface with simulated devices. Some views, including the fan curve editor and generic mouse drawings, preview changes that are still in development.
 
-| | |
+### Cooling and RGB
+
+![Fan curve editor with AIO coolant as the temperature source, editable points and a live reading](docs/screenshots/fan-curve.png)
+
+*Choose the temperature source, adjust the curve and apply it to one fan or all fans.*
+
+| Fan and pump overview | iCUE LINK lighting |
 | --- | --- |
-| ![Fans and pump of an iCUE LINK hub with a fan curve](docs/screenshots/fans.png) <br> Fans and pump with curves | ![Lighting of an iCUE LINK hub](docs/screenshots/lighting.png) <br> Lighting with live preview |
-| ![LCD of an AIO pump head](docs/screenshots/lcd.png) <br> LCD of a pump head | ![K100 keyboard lighting](docs/screenshots/keyboard.png) <br> Keyboard lighting, key by key |
-| ![K100 key assignment](docs/screenshots/keyboard-keys.png) <br> Key assignment | ![SABRE v3 PRO DPI stages](docs/screenshots/mouse.png) <br> Mouse DPI stages |
-| ![SCUF OMEGA sticks and triggers](docs/screenshots/controller.png) <br> Controller sticks and triggers | ![Headset equalizer](docs/screenshots/headset.png) <br> Headset equalizer |
-| ![HX1000i power supply](docs/screenshots/psu.png) <br> Power supply rails | ![AVerMedia Live Gamer Ultra 2.1](docs/screenshots/capture.png) <br> Capture card settings |
-| ![Settings](docs/screenshots/settings.png) <br> Settings | |
+| [![LINK hub fan and pump list with RPM, temperatures and profile curves](docs/screenshots/fans.png)](docs/screenshots/fans.png) | [![LINK hub RGB channels and live lighting preview](docs/screenshots/lighting.png)](docs/screenshots/lighting.png) |
+| See the selected profile and live readings for each channel. | Preview effects and configure lighting per channel. |
 
-## Supported devices
+### Peripherals
 
-Every device OpenLinkHub supports, see [docs/supported-devices.md](docs/supported-devices.md) (the list is upstream's
-and is kept as it is), plus:
+| CORSAIR K100 RGB | CORSAIR SCIMITAR |
+| --- | --- |
+| [![K100 keyboard drawing with individually illuminated keys](docs/screenshots/keyboard.png)](docs/screenshots/keyboard.png) | [![Scimitar button assignments on a generic mouse drawing with twelve side buttons](docs/screenshots/mouse-keys.png)](docs/screenshots/mouse-keys.png) |
+| Preview and edit per-key lighting. | Select a button on the drawing to edit its assignment. |
+
+| CORSAIR SABRE v3 PRO | SCUF OMEGA |
+| --- | --- |
+| [![SABRE v3 PRO Studio view with adjustable DPI stages](docs/screenshots/mouse.png)](docs/screenshots/mouse.png) | [![SCUF OMEGA left and right stick controls](docs/screenshots/controller.png)](docs/screenshots/controller.png) |
+| Adjust the mouse’s DPI stages in Studio view. | Tune stick response, dead zones and calibration. |
+
+| CORSAIR SABRE v3 PRO · Button assignments | SCUF OMEGA · Button assignments |
+| --- | --- |
+| [![SABRE v3 PRO top and side views with labelled mouse buttons](docs/screenshots/sabre-v3-pro.png)](docs/screenshots/sabre-v3-pro.png) | [![SCUF OMEGA front and rear views with selectable controller buttons](docs/screenshots/scuf-omega-keys.png)](docs/screenshots/scuf-omega-keys.png) |
+| Select a button on the model drawing and choose its action. | Select a controller button to see or change its mapping. |
+
+#### Keyboard Studio
+
+![CORSAIR K100 RGB in Studio mode with a selected key and the keyboard assignment palette](docs/screenshots/keyboard-studio.png)
+
+*Select a physical key in Studio and pick an action from the assignment palette.*
+
+### Capture and other views
+
+| AVerMedia Live Gamer Ultra 2.1 | AIO display |
+| --- | --- |
+| [![GC553G2 video page with HDMI signal and EDID controls](docs/screenshots/capture.png)](docs/screenshots/capture.png) | [![LINK AIO LCD settings and preview](docs/screenshots/lcd.png)](docs/screenshots/lcd.png) |
+| Inspect the HDMI signal and configure the capture card. | Choose what the pump display shows. |
+
+More views: [keyboard assignments](docs/screenshots/keyboard-keys.png), [headset equalizer](docs/screenshots/headset.png),
+[power supply readings](docs/screenshots/psu.png), [dashboard settings](docs/screenshots/settings.png).
+
+## Supported hardware
+
+See the [OpenLinkHub compatibility list](docs/supported-devices.md) for the upstream drivers. EverHub also includes these integrations:
 
 | Device | USB id | What EverHub controls |
 | --- | --- | --- |
@@ -53,7 +83,7 @@ and is kept as it is), plus:
 Device notes: [SABRE v3 PRO](docs/devices/sabrev3pro/README.md), [AVerMedia GC553G2](docs/devices/gc553g2/README.md).
 The capture card needs a short interruption of the video capture for some commands; EverHub asks before it does that.
 
-## Install (Arch Linux, local package)
+## Install on Arch Linux
 
 The package builds EverHub from this checkout. It replaces an installed `openlinkhub-bin`, `openlinkhub` or
 `openlinkhub-git`, because both drive the same devices and cannot run side by side.
@@ -81,7 +111,9 @@ shows as a development build. The program reads `static/`, `web/` and `database/
 `config.json` and its data there; the udev rules are in `99-openlinkhub.rules` (the package installs them as
 `99-everhub.rules` with the owner `everhub`).
 
-## Based on OpenLinkHub
+## Project and credits
+
+I started EverHub after moving my workstations to Linux and wanting one place to control my cooling, lighting and peripherals.
 
 EverHub is a modified version of [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub), copyright Nikola Jurković
 and its contributors. The unchanged README of OpenLinkHub, with its installation notes and feature list, is kept in
@@ -98,7 +130,7 @@ published by the Free Software Foundation, either version 3 of the License, or (
 distributed in the hope that it will be useful, but without any warranty; without even the implied warranty of
 merchantability or fitness for a particular purpose. See [LICENSE](LICENSE) for the licence text.
 
-The changes made by the EverHub project are marked by the history of this repository.
+EverHub is an independent project. Corsair, SCUF and AVerMedia product names belong to their respective owners.
 
 Fonts: Barlow (`static/ui/fonts`, licence in `static/ui/fonts/LICENSE`) and Teko (`static/fonts/teko.ttf`, licence in
 `static/fonts/OFL-Teko.txt`) are licensed under the SIL Open Font License 1.1. The EverHub name, logo and device drawings
