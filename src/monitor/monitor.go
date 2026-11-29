@@ -27,6 +27,8 @@ const (
 	sysRoot                   = "/sys"
 	vendorId                  = uint16(6940)  // Corsair
 	scufVendorId              = uint16(11925) // Scuf
+	avermediaVendorId         = uint16(1994)  // AVerMedia
+	avermediaRgbProductId     = uint16(54611) // AVerMedia Live Gamer Ultra 2.1, lighting function (HID LampArray)
 )
 
 // exclude list of device that are not supported via USB mode
@@ -186,9 +188,15 @@ func Init() {
 					basePath := sysRoot + devPath
 					vendor := common.ReadFile(basePath + "/idVendor")
 					vid := common.PidVidToUint16(vendor)
-					if vid == vendorId || vid == scufVendorId {
+					if vid == vendorId || vid == scufVendorId || vid == avermediaVendorId {
 						product := common.ReadFile(basePath + "/idProduct")
 						pid := common.PidVidToUint16(product)
+
+						// of the AVerMedia capture card only the lighting function is a device of OpenLinkHub;
+						// the capture function re-enumerates on its own and needs no initialisation
+						if vid == avermediaVendorId && pid != avermediaRgbProductId {
+							continue
+						}
 
 						if slices.Contains(exclude, pid) {
 							continue
@@ -220,7 +228,7 @@ func Init() {
 							continue
 						}
 
-						if info.VendorID == vendorId || info.VendorID == scufVendorId {
+						if info.VendorID == vendorId || info.VendorID == scufVendorId || info.VendorID == avermediaVendorId {
 							serial := info.Serial
 							if len(serial) < 1 {
 								serial = strconv.Itoa(int(info.ProductID))

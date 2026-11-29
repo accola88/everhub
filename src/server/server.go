@@ -3113,7 +3113,11 @@ func setRoutes() http.Handler {
 		handleFunc(r, "/api/metrics", http.MethodGet, getDeviceMetrics)
 	}
 
+	// Modern UI helper API, registered like the classic /api endpoints whether the frontend is enabled or not
+	setModernUiApiRoutes(r)
+
 	if config.GetConfig().Frontend {
+		setModernUiPageRoutes(r)
 		handleFunc(r, "/", http.MethodGet, uiIndex)
 		handleFunc(r, "/device/", http.MethodGet, uiDeviceOverview)
 		handleFunc(r, "/temperature", http.MethodGet, uiTemperatureOverview)
@@ -3128,7 +3132,7 @@ func setRoutes() http.Handler {
 		handleFunc(r, "/xeneon", http.MethodGet, uiXeneon)
 		handleFunc(r, "/apps", http.MethodGet, uiAppsOverview)
 	}
-	return r
+	return modernUiPagesOnly(r)
 }
 
 // Init will start a new web server used for metrics and fan control

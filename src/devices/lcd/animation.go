@@ -158,7 +158,11 @@ func buildAnimationFrames(fileName string) []AnimationFrames {
 	mutex.Lock()
 	frameDelay := animation.FrameDelay
 	mutex.Unlock()
+	return buildAnimationFramesWithDelay(fileName, frameDelay)
+}
 
+// buildAnimationFramesWithDelay is buildAnimationFrames with the delay of frames that carry none given
+func buildAnimationFramesWithDelay(fileName string, frameDelay int) []AnimationFrames {
 	paletted := decodePalettedFrames(fileName)
 	if paletted == nil {
 		return nil

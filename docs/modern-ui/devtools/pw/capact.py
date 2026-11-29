@@ -1,0 +1,427 @@
+"""Click-through of the capture card pages (static/ui/js/pages/capture.js) against the fake card of a dev server.
+
+usage: python3 capact.py BASE [SHOTDIR]
+  BASE     dev server started with DEVFAKES=1, e.g. http://127.0.0.1:27015 (see ../README.md)
+  SHOTDIR  where the screenshots go (cap-ui-*.png); default: the temp folder
+
+Never point it at the installed service (27003). It resets the fake first (POST /__reset) and changes the state of the
+fake card (/api/ui/capture/fake/state), so use a server of its own. Nothing here touches hardware.
+
+What it checks, with the POST bodies the page really sends (Network.requestWillBeSent):
+  - navigation: exactly the sections "Beleuchtung" and "Einstellungen"; without lighting only "Einstellungen"
+  - drawing: both views, the lamellas in the colour x brightness, exactly the two callouts "HDMI IN" / "HDMI OUT"
+  - lighting: colour, brightness, card effect, the 15 presets (current one marked); no dialog, no interruptOk
+  - settings: empty state, then every control that talks to the card with dialog DISMISSED (nothing is sent, the control
+    goes back) and ACCEPTED (one request with interruptOk, and restartOk for hdmiPreset / usbMode); one dialog per action
+  - other firmware (writes locked), no signal, busy, no lighting, no presets, narrow screens, fonts, overflow, script errors"""
+import asyncio, base64, json, os, subprocess, sys, tempfile, time, urllib.request
+import aiohttp
+
+BASE = sys.argv[1].rstrip('/') if len(sys.argv) > 1 else 'http://127.0.0.1:27015'
+SHOTS = sys.argv[2] if len(sys.argv) > 2 else tempfile.gettempdir()
+if BASE.endswith(':27003'):
+    raise SystemExit('refusing to use the installed service (27003)')
+SERIAL = 'capture-test'
+PORT = 9360
+fails, checks = [], [0]
+
+
+def check(cond, what):
+    checks[0] += 1
+    if not cond:
+        fails.append(what)
+        print('FAIL', what, flush=True)
+
+
+def http(path, body=None):
+    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None, method='POST' if body is not None else 'GET')
+    return json.load(urllib.request.urlopen(req))
+
+
+class Tab:
+    def __init__(self):
+        self.n, self.errors, self.posts, self.dialogs = 0, [], [], []
+        self.accept = True
+
+    async def start(self, session):
+        prof = tempfile.mkdtemp()
+        self.proc = subprocess.Popen(['chromium', '--headless=new', '--disable-gpu', '--no-sandbox', f'--remote-debugging-port={PORT}',
+                                      f'--user-data-dir={prof}', '--window-size=1400,1000', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                page = next(t for t in json.load(urllib.request.urlopen(f'http://127.0.0.1:{PORT}/json')) if t['type'] == 'page')
+                break
+            except Exception:
+                await asyncio.sleep(0.2)
+        self.ws = await session.ws_connect(page['webSocketDebuggerUrl'], max_msg_size=0)
+        for m in ('Runtime.enable', 'Network.enable', 'Page.enable'):
+            await self.call(m)
+
+    async def _note(self, msg):
+        meth, p = msg.get('method'), msg.get('params', {})
+        if meth == 'Runtime.exceptionThrown':
+            d = p['exceptionDetails']
+            self.errors.append('EXC ' + (d.get('exception', {}).get('description') or d.get('text', '?')).split('\n')[0][:160])
+        elif meth == 'Runtime.consoleAPICalled' and p.get('type') == 'error':
+            self.errors.append('CONSOLE ' + ' '.join(str(a.get('value', a.get('description', ''))) for a in p.get('args', []))[:160])
+        elif meth == 'Network.responseReceived':
+            r = p['response']
+            if r['status'] >= 400 and 'favicon' not in r['url']:
+                self.errors.append(f"HTTP {r['status']} {r['url'].replace(BASE, '')[:120]}")
+        elif meth == 'Network.requestWillBeSent' and p['request']['method'] == 'POST':
+            body = p['request'].get('postData') or ''
+            self.posts.append((p['request']['url'].replace(BASE, ''), json.loads(body) if body.startswith('{') else body))
+        elif meth == 'Page.javascriptDialogOpening':
+            self.dialogs.append(p['message'])
+            self.n += 1
+            await self.ws.send_json({'id': self.n, 'method': 'Page.handleJavaScriptDialog', 'params': {'accept': self.accept}})
+
+    async def call(self, method, **params):
+        self.n += 1
+        mine = self.n
+        await self.ws.send_json({'id': mine, 'method': method, 'params': params})
+        while True:
+            msg = await self.ws.receive_json()
+            await self._note(msg)
+            if msg.get('id') == mine:
+                return msg.get('result', {})
+
+    async def drain(self, sec):
+        end = time.time() + sec
+        while time.time() < end:
+            try:
+                await self._note(await asyncio.wait_for(self.ws.receive_json(), timeout=max(0.05, end - time.time())))
+            except asyncio.TimeoutError:
+                pass
+
+    async def ev(self, expr):
+        r = await self.call('Runtime.evaluate', expression=expr, returnByValue=True, awaitPromise=True)
+        if 'exceptionDetails' in r:
+            self.errors.append('EVAL ' + str(r['exceptionDetails'].get('exception', {}).get('description', '?'))[:160])
+        return r.get('result', {}).get('value')
+
+    async def until(self, expr, timeout=20):
+        end = time.time() + timeout
+        while time.time() < end:
+            if await self.ev(expr):
+                return True
+            await self.drain(0.15)
+        return False
+
+    async def size(self, width, height=1000):
+        await self.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=False)
+
+    async def goto(self, hash_):
+        # the same hash gives no hashchange: draw the page again like the app does
+        await self.ev(f"(() => {{ const h = '#/d/{SERIAL}/{hash_}'; if (location.hash === h) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = h; }})()")
+        await self.drain(0.9)
+
+    async def shot(self, name, width=1400, main_only=False):
+        h = await self.ev('document.documentElement.scrollHeight') or 1000
+        await self.size(width, min(h, 4000))
+        await self.drain(0.3)
+        extra = {}
+        if main_only:   # narrow screens stack the navigation above the page: only the page is wanted
+            r = await self.ev("(() => { const b = document.querySelector('#main').getBoundingClientRect(); return [b.left + scrollX, b.top + scrollY, b.width, b.height]; })()")
+            extra = {'clip': {'x': r[0], 'y': r[1], 'width': r[2], 'height': r[3], 'scale': 1}, 'captureBeyondViewport': True}
+        r = await self.call('Page.captureScreenshot', format='png', **extra)
+        path = os.path.join(SHOTS, name)
+        open(path, 'wb').write(base64.b64decode(r['data']))
+        await self.size(width)
+        return path
+
+    async def act(self, js, accept=True, wait=0.8):
+        """run js (which clicks / changes a control); the dialog is answered with accept; returns (posts, dialogs) it caused"""
+        self.accept = accept
+        p0, d0 = len(self.posts), len(self.dialogs)
+        await self.ev(js)
+        await self.drain(wait)
+        return self.posts[p0:], self.dialogs[d0:]
+
+    async def idle(self, timeout=20):
+        """wait until the page shows no working state (a restart takes a few seconds in the fake)"""
+        return await self.until("!document.querySelector('.cap-working')", timeout)
+
+
+def fonts(js_sel):
+    return f"""(() => {{ const e = document.querySelector({json.dumps(js_sel)}); if (!e) return null; const c = getComputedStyle(e);
+      return {{ size: c.fontSize, weight: c.fontWeight, family: c.fontFamily.split(',')[0].replace(/"/g, ''), radius: c.borderRadius }}; }})()"""
+
+
+async def main():
+    http('/__reset', {})
+    http('/api/ui/capture/fake/state', {'firmware': '1.0.10.2', 'signal': True, 'hdr': False, 'lighting': True, 'native': True, 'busy': False, 'fail': False})
+    texts = {}
+    async with aiohttp.ClientSession() as s:
+        tab = Tab()
+        await tab.start(s)
+        try:
+            await tab.size(1400)
+            await tab.call('Page.navigate', url=f'{BASE}/ui/#/')
+            await tab.drain(2.5)
+            lang = await tab.ev('document.documentElement.lang') or 'en'
+            texts = json.load(urllib.request.urlopen(f'{BASE}/static/ui/lang/{lang}.json'))
+            T = lambda k, **v: (texts[k].format(**v) if v else texts[k]) if k in texts else k
+            # str.format would choke on nothing here: keys use {name} placeholders only
+
+            # ---- navigation ------------------------------------------------------------------------------------------------
+            await tab.goto('')
+            tab.errors = []
+            subs = await tab.ev(f"[...document.querySelectorAll('#nav .sub-item[data-dev=\"{SERIAL}\"]')].map(b => [b.dataset.sec, b.textContent.trim()])")
+            check(subs == [['light', T('nav.light')], ['settings', T('nav.settings')]], f'navigation sections: {subs}')
+            check(await tab.ev("location.hash") == f'#/d/{SERIAL}/', 'start without a section stays on the device')
+            check(await tab.ev("!!document.querySelector('.cap-stage svg') && document.querySelectorAll('[data-cap-fx]').length === 15"), 'light page is the first section (15 presets)')
+
+            # ---- drawing -----------------------------------------------------------------------------------------------------
+            geo = await tab.ev("""(() => { const st = document.querySelector('[data-stage]'), svg = st.querySelector('svg');
+              const labs = [...st.querySelectorAll('.cap-lab')].map(l => l.textContent.trim());
+              const ids = ['lueftungsansicht', 'anschlussansicht', 'lamellen', 'usb-c', 'videoanschluss-1', 'videoanschluss-2', 'klinke-1', 'klinke-2'].every(i => svg.getElementById(i));
+              const lam = svg.querySelectorAll('#lamellen path[id^="lamelle-"]').length;
+              const box = (id) => { const r = svg.getElementById(id).getBoundingClientRect(); return [r.left + r.width / 2, r.top]; };
+              const lab = (i) => { const r = st.querySelectorAll('.cap-lab')[i].getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2]; };
+              return { labs, ids, lam, bg: !!svg.getElementById('hintergrund'), title: !!svg.querySelector('title'), hdmi1: box('videoanschluss-1'), hdmi2: box('videoanschluss-2'), l0: lab(0), l1: lab(1) }; })()""")
+            check(geo['labs'] == [T('cap.hdmiIn'), T('cap.hdmiOut')] and geo['labs'] == ['HDMI IN', 'HDMI OUT'], f'callout labels: {geo["labs"]}')
+            check(geo['ids'] and geo['lam'] == 18 and not geo['bg'] and not geo['title'], f'drawing ids / background / title: {geo}')
+            # rear panel left to right: USB-C, HDMI OUT (videoanschluss-1), HDMI IN (videoanschluss-2); l0 = IN, l1 = OUT
+            check(geo['l1'][1] < geo['hdmi1'][0] < geo['hdmi2'][0] < geo['l0'][0], 'HDMI OUT label left of the output port next to USB-C, HDMI IN label right of the input port')
+            check(geo['l1'][2] < geo['hdmi1'][1] and geo['l0'][2] < geo['hdmi2'][1], 'labels above the ports')
+
+            # ---- lighting: nothing interrupts, no dialog ------------------------------------------------------------------------
+            setc = """(() => { const c = document.querySelector('[data-cap-color]'); c.value = '%s'; c.dispatchEvent(new Event('input', {bubbles: true})); c.dispatchEvent(new Event('change', {bubbles: true})); })()"""
+            posts, dlg = await tab.act(setc % '#336699')
+            check(posts == [('/api/ui/capture/rgb', {'deviceId': SERIAL, 'mode': 'static', 'color': '#336699', 'brightness': 100})] and not dlg, f'static colour: {posts} {dlg}')
+            await tab.drain(0.4)
+            posts, dlg = await tab.act("""(() => { const r = document.querySelector('[data-cap-bright]'); r.value = 40; r.dispatchEvent(new Event('input', {bubbles: true})); r.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+            check(posts == [('/api/ui/capture/rgb', {'deviceId': SERIAL, 'mode': 'static', 'color': '#336699', 'brightness': 40})] and not dlg, f'brightness: {posts} {dlg}')
+            await tab.drain(0.4)
+            fill = await tab.ev("getComputedStyle(document.getElementById('lamelle-07')).fill")
+            check(fill == 'rgb(20, 41, 61)', f'lamella colour = colour x brightness: {fill}')
+            check(await tab.ev("document.querySelector('[data-cap-bright]').value") == '40' and await tab.ev("document.querySelector('[data-cap-color]').value") == '#336699', 'controls keep their values')
+            await tab.shot('cap-ui-light-static.png')
+            posts, dlg = await tab.act("document.querySelector('[data-cap-auto]').click()")
+            check(posts == [('/api/ui/capture/rgb', {'deviceId': SERIAL, 'mode': 'autonomous'})] and not dlg, f'card effect: {posts}')
+            await tab.drain(0.4)
+            fill = await tab.ev("getComputedStyle(document.getElementById('lamelle-07')).fill")
+            check(fill.startswith('rgba(214, 220, 232'), f'neutral glow while the card runs its own effect: {fill}')
+            check(await tab.ev("document.querySelector('[data-cap-auto]').getAttribute('aria-pressed')") == 'true', 'card effect button marked')
+            effects = await tab.ev("[...document.querySelectorAll('[data-cap-fx]')].map(b => b.dataset.capFx)")
+            check(effects == ['static', 'breathing', 'blinking', 'cycle', 'rainbow', 'rainbow-breath', 'comet', 'rainbow-comet', 'dancing-flash', 'rainbow-flash', 'wave', 'glowing-yoyo', 'starry-night', 'flashing', 'rainbow-wave'], f'presets: {effects}')
+            for fx in effects:
+                posts, dlg = await tab.act(f"document.querySelector('[data-cap-fx=\"{fx}\"]').click()", wait=0.5)
+                check(posts == [('/api/ui/capture/rgb', {'deviceId': SERIAL, 'mode': 'effect', 'effect': fx})] and not dlg, f'preset {fx}: {posts}')
+                marked = await tab.ev("[...document.querySelectorAll('[data-cap-fx][aria-checked=true]')].map(b => b.dataset.capFx)")
+                check(marked == [fx], f'preset {fx} marked: {marked}')
+            check('interruptOk' not in json.dumps([p for p in tab.posts if p[0] == '/api/ui/capture/rgb']), 'lighting never sends interruptOk')
+            names = await tab.ev("[...document.querySelectorAll('.cap-tl')].map(e => e.textContent.trim())")
+            check(len(names) == 15 and all(n and '.' not in n for n in names), f'preset names translated: {names}')
+            await tab.shot('cap-ui-light.png')
+            check(not tab.errors, f'light page errors: {tab.errors}')
+
+            # ---- settings: empty state, then the first read -------------------------------------------------------------------
+            await tab.goto('settings')
+            check(await tab.ev("!!document.querySelector('.cap-empty [data-cap-read]') && !document.querySelector('.cap-bar') && !document.querySelector('[data-cap-edid]')"), 'empty state: only the read button')
+            await tab.shot('cap-ui-empty.png')
+            posts, dlg = await tab.act("document.querySelector('[data-cap-read]').click()", accept=False)
+            check(not posts and dlg == [T('cap.confirmInterrupt')], f'read dismissed: nothing sent, one dialog: {posts} {dlg}')
+            posts, dlg = await tab.act("document.querySelector('[data-cap-read]').click()", accept=True, wait=1.5)
+            check(posts == [('/api/ui/capture/read', {'deviceId': SERIAL, 'interruptOk': True, 'what': 'status'})] and len(dlg) == 1 and 'restartOk' not in json.dumps(posts), f'read accepted: {posts} {dlg}')
+            check(await tab.until("!!document.querySelector('[data-cap-edid]')", 5), 'settings shown after the read')
+
+            # the values of the read
+            vals = await tab.ev("""(() => ({ fw: document.querySelector('.cap-info b').textContent, edid: document.querySelector('[data-cap-edid]').value, preset: document.querySelector('[data-cap-preset]').value,
+              vrr: document.querySelector('[data-cap-vrr]').checked, gains: Object.fromEntries([...document.querySelectorAll('[data-cap-gain]')].map(s => [s.dataset.capGain, [+s.value, +s.min, +s.max]])),
+              nonpcm: document.querySelector('[data-cap-nonpcm]').checked, hdcp: document.querySelector('[data-cap-hdcp]').checked, usb: [...document.querySelectorAll('[data-cap-usb] button')].map(b => [b.dataset.v, b.getAttribute('aria-pressed')]),
+              input: [...document.querySelectorAll('.cap-body .set-list')[0].querySelectorAll('.set')].map(r => r.textContent.replace(/\\s+/g, ' ').trim()), usbInfo: document.querySelector('[data-cap-usb]').closest('.set').textContent }))()""")
+            check(vals['fw'] == '1.0.10.2' and vals['edid'] == 'merge' and vals['preset'] == '2.1-144' and not vals['vrr'] and vals['hdcp'] and not vals['nonpcm'], f'values: {vals}')
+            check(vals['gains'] == {'hdmi': [0, -72, 30], 'headphones': [-6, -50, 12], 'microphone': [10, -18, 52], 'controller': [-100, -10000, 10000]}, f'gains and ranges: {vals["gains"]}')
+            check(vals['usb'] == [['4k60', 'false'], ['4k144', 'true']] and '10 Gbit/s' in vals['usbInfo'], f'usb mode: {vals["usb"]} {vals["usbInfo"][-60:]}')
+            check(len(vals['input']) == 3 and '3840 × 2160' in vals['input'][2] and vals['input'][0].endswith(T('cap.signalYes')) and vals['input'][1].endswith(T('cap.no')), f'input state: {vals["input"]}')
+            check(list(vals['gains']) == ['hdmi', 'headphones', 'microphone', 'controller'], 'four gain sliders in order')
+            await tab.shot('cap-ui-settings.png')
+
+            # every control: dismissed = nothing sent and the control is back; accepted = one request with the flags
+            INT = T('cap.confirmInterrupt')
+            RESTART = f"{T('cap.confirmInterrupt')}\n\n{T('cap.confirmRestart')}"
+            def change(sel, value):
+                return f"(() => {{ const e = document.querySelector('{sel}'); e.value = {json.dumps(value)}; e.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
+            def slide(ch, value):
+                return f"(() => {{ const e = document.querySelector('[data-cap-gain=\"{ch}\"]'); e.value = {value}; e.dispatchEvent(new Event('input', {{bubbles: true}})); e.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
+            click = lambda sel: f"document.querySelector('{sel}').click()"
+            S = '/api/ui/capture/setting'
+            M = '/api/ui/capture/mode'
+            cases = [
+                # (name, js, dismissed-state check, request, dialog)
+                ('edidMode', change('[data-cap-edid]', 'copy'), "document.querySelector('[data-cap-edid]').value === 'merge'", (S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'edidMode', 'value': 'copy'}), INT),
+                ('autoVrr', click('[data-cap-vrr]'), "!document.querySelector('[data-cap-vrr]').checked", (S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'autoVrr', 'value': True}), INT),
+                ('gain headphones', slide('headphones', 12), "document.querySelector('[data-cap-gain=headphones]').value === '-6'", (S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'audioGain', 'value': {'channel': 'headphones', 'gain': 12}}), INT),
+                ('gain controller', slide('controller', 5000), "document.querySelector('[data-cap-gain=controller]').value === '-100'", (S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'audioGain', 'value': {'channel': 'controller', 'gain': 5000}}), INT),
+                ('gain hdmi', slide('hdmi', -20), "document.querySelector('[data-cap-gain=hdmi]').value === '0'", (S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'audioGain', 'value': {'channel': 'hdmi', 'gain': -20}}), INT),
+                ('gain microphone', slide('microphone', 30), "document.querySelector('[data-cap-gain=microphone]').value === '10'", (S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'audioGain', 'value': {'channel': 'microphone', 'gain': 30}}), INT),
+                ('audioBitstream', click('[data-cap-nonpcm]'), "!document.querySelector('[data-cap-nonpcm]').checked", (S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'audioBitstream', 'value': True}), INT),
+                ('hdcpDetection', click('[data-cap-hdcp]'), "document.querySelector('[data-cap-hdcp]').checked", (S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'hdcpDetection', 'value': False}), INT),
+            ]
+            for name, js, back, req, dialog in cases:
+                posts, dlg = await tab.act(js, accept=False)
+                check(not posts and dlg == [dialog], f'{name} dismissed: {posts} {dlg}')
+                check(await tab.ev(back), f'{name} dismissed: the control is back')
+                posts, dlg = await tab.act(js, accept=True, wait=1.5)
+                check(posts == [req] and dlg == [dialog], f'{name} accepted: {posts} {dlg}')
+                await tab.idle(5)
+            card = http(f'/api/devices/{SERIAL}')['device']['Capture']
+            check(card['AutoVrr']['Value'] is True and card['AutoVrr']['Source'] == 'set' and card['Audio']['Gains']['headphones']['Value'] == 12 and card['EdidMode']['Name'] == 'copy', f'the card has the values: {card["AutoVrr"]}')
+            sub = await tab.ev("document.querySelector('[data-cap-vrr]').closest('.set').textContent")
+            check(T('cap.autoVrrSet', state=T('cap.on'), time='')[:14] in sub, f'Auto-VRR shows what was set: {sub[-60:]}')
+
+            # HDMI preset: restarts the card (restartOk), one dialog with both texts, the page is locked while it runs
+            js = change('[data-cap-preset]', '2.1-120')
+            posts, dlg = await tab.act(js, accept=False)
+            check(not posts and dlg == [RESTART] and await tab.ev("document.querySelector('[data-cap-preset]').value === '2.1-144'"), f'hdmiPreset dismissed: {posts} {dlg}')
+            posts, dlg = await tab.act(js, accept=True, wait=0.6)
+            check(posts == [(M, {'deviceId': SERIAL, 'interruptOk': True, 'restartOk': True, 'key': 'hdmiPreset', 'value': '2.1-120'})] and dlg == [RESTART], f'hdmiPreset accepted: {posts} {dlg}')
+            lock = await tab.ev("""(() => ({ working: document.querySelector('.cap-working')?.textContent.trim(), disabled: [...document.querySelectorAll('.cap-body select, .cap-body input, .cap-body button')].filter(e => !e.disabled && !e.closest('summary') && !e.closest('.seg')).length,
+              seg: document.querySelector('[data-cap-usb]').hasAttribute('data-locked') }))()""")
+            check(lock['working'] == T('cap.restarting') and lock['disabled'] == 0 and lock['seg'], f'locked while the card restarts: {lock}')
+            await tab.shot('cap-ui-restarting.png')
+            check(await tab.idle(), 'restart finished')
+            check(await tab.ev("document.querySelector('[data-cap-preset]').value") == '2.1-120', 'HDMI preset after the restart')
+
+            # USB mode
+            js = click('[data-cap-usb] button[data-v="4k60"]')
+            posts, dlg = await tab.act(js, accept=False)
+            check(not posts and dlg == [RESTART] and await tab.ev("document.querySelector('[data-cap-usb] [aria-pressed=true]').dataset.v === '4k144'"), f'usbMode dismissed: {posts} {dlg}')
+            posts, dlg = await tab.act(js, accept=True, wait=0.6)
+            check(posts == [(M, {'deviceId': SERIAL, 'interruptOk': True, 'restartOk': True, 'key': 'usbMode', 'value': '4k60'})] and dlg == [RESTART], f'usbMode accepted: {posts} {dlg}')
+            check(await tab.idle() and await tab.ev("document.querySelector('[data-cap-usb] [aria-pressed=true]').dataset.v") == '4k60', 'USB mode after re-enumeration')
+            posts, dlg = await tab.act(click('[data-cap-usb] button[data-v="4k60"]'), accept=True)
+            check(not posts and not dlg, 'the mode that is already set sends nothing')
+
+            # Neu lesen
+            posts, dlg = await tab.act(click('[data-cap-read]'), accept=False)
+            check(not posts and dlg == [INT], f'read again dismissed: {posts} {dlg}')
+            posts, dlg = await tab.act(click('[data-cap-read]'), accept=True, wait=1.5)
+            check(posts == [('/api/ui/capture/read', {'deviceId': SERIAL, 'interruptOk': True, 'what': 'status'})] and dlg == [INT], f'read again accepted: {posts}')
+            await tab.idle(5)
+            kept = await tab.ev("(() => ({ vrr: document.querySelector('[data-cap-vrr]').checked, note: document.querySelector('[data-cap-vrr]').closest('.set').textContent }))()")
+            check(kept['vrr'] is True, 'a new read keeps what OpenLinkHub set for Automatic VRR')
+
+            # Erweitert: HDR to SDR, EDID, firmware notice
+            check(await tab.ev("!document.querySelector('[data-cap-adv]').open"), 'Erweitert is closed at first')
+            await tab.ev("document.querySelector('[data-cap-adv] summary').click()")
+            await tab.drain(0.3)
+            check(await tab.ev("document.querySelector('[data-cap-adv]').open") and T('cap.fwNotice') in (await tab.ev("document.querySelector('[data-cap-adv]').textContent")), 'Erweitert open, with the firmware notice')
+            posts, dlg = await tab.act(click('[data-cap-hdrsdr]'), accept=False)
+            check(not posts and dlg == [INT] and await tab.ev("!document.querySelector('[data-cap-hdrsdr]').checked"), f'hdrToSdr dismissed: {posts} {dlg}')
+            posts, dlg = await tab.act(click('[data-cap-hdrsdr]'), accept=True, wait=1.5)
+            check(posts == [(S, {'deviceId': SERIAL, 'interruptOk': True, 'key': 'hdrToSdr', 'value': True})] and dlg == [INT], f'hdrToSdr accepted: {posts}')
+            await tab.idle(5)
+            check(await tab.ev("document.querySelector('[data-cap-adv]').open"), 'Erweitert stays open after a change')
+            for what, btn in (('edidTable', 'table'), ('edidLive', 'live')):
+                posts, dlg = await tab.act(click(f'[data-cap-edidread={btn}]'), accept=False)
+                check(not posts and dlg == [INT], f'{what} dismissed: {posts} {dlg}')
+                posts, dlg = await tab.act(click(f'[data-cap-edidread={btn}]'), accept=True, wait=1.5)
+                check(posts == [('/api/ui/capture/read', {'deviceId': SERIAL, 'interruptOk': True, 'what': what})] and dlg == [INT], f'{what} accepted: {posts}')
+                await tab.idle(5)
+                box = await tab.ev("document.querySelector('.cap-edidbox')?.textContent.replace(/\\s+/g, ' ')")
+                check(box and '3840 × 2160 @ 120 Hz' in box and 'Linear PCM' in box and 'AC-3' in box, f'{what} info shown: {box}')
+            await tab.shot('cap-ui-advanced.png')
+            check('EDID' in (await tab.ev("document.querySelector('.cap-edidhead').textContent")), 'EDID view header')
+            check(not tab.errors, f'settings page errors: {tab.errors}')
+
+            # ---- fonts and radii --------------------------------------------------------------------------------------------
+            for sel, want, what in (('.cap-lab', ('13px', '500'), 'callout label'), ('.cap-body .set-note', ('12.5px', '400'), 'note'), ('.cap-body .set .lbl small', ('12px', '400'), 'hint'),
+                                    ('.cap-info b', ('14px', '500'), 'firmware value'), ('.cap-k', ('13px', '400'), 'bar label'), ('.cap-body .section-title', ('12px', '500'), 'group title'),
+                                    ('.cap-body .btn', ('13px', '400'), 'button'), ('.cap-bar', (None, None), 'bar')):
+                f = await tab.ev(fonts(sel))
+                check(f is not None and f['family'] == 'Barlow' and (want[0] is None or (f['size'], f['weight']) == want), f'font of the {what}: {f}')
+            check((await tab.ev(fonts('.cap-bar')))['radius'] == '7px' and (await tab.ev(fonts('.cap-body .btn')))['radius'] == '6px', 'radii: rows 7px, buttons 6px')
+            await tab.goto('light')
+            for sel, want, what in (('.cap-tl', ('11px', '400'), 'preset tile'), ('.cap-tile', (None, None), 'tile')):
+                f = await tab.ev(fonts(sel))
+                check(f is not None and f['family'] == 'Barlow' and (want[0] is None or (f['size'], f['weight']) == want), f'font of the {what}: {f}')
+            check((await tab.ev(fonts('.cap-tile')))['radius'] == '5px', 'radius: preset tiles 5px')
+
+            # ---- other firmware: reads only ------------------------------------------------------------------------------------
+            http('/api/ui/capture/fake/state', {'firmware': '1.0.9.0'})
+            await tab.goto('settings')
+            await tab.act(click('[data-cap-read]'), accept=True, wait=1.5)
+            await tab.idle(5)
+            lk = await tab.ev("""(() => ({ note: document.querySelector('.set-note.warn')?.textContent, writes: [...document.querySelectorAll('[data-cap-edid],[data-cap-preset],[data-cap-vrr],[data-cap-gain],[data-cap-nonpcm],[data-cap-hdcp]')].map(e => e.disabled),
+              usb: !!document.querySelector('[data-cap-usb]'), read: !document.querySelector('[data-cap-read]').disabled, partial: [...document.querySelectorAll('.set-note')].some(n => n.textContent.includes('USB')) }))()""")
+            check(lk['note'] and '1.0.9.0' in lk['note'] and '1.0.10.2' in lk['note'], f'write lock reason: {lk["note"]}')
+            check(lk['writes'] and all(lk['writes']) and lk['read'], f'writes disabled, reading allowed: {lk}')
+            check(not lk['usb'] and lk['partial'], f'USB mode not read on other firmware: {lk}')
+            await tab.ev("document.querySelector('[data-cap-adv] summary')?.click()")
+            await tab.drain(0.2)
+            check(await tab.ev("[...document.querySelectorAll('[data-cap-hdrsdr]')].every(e => e.disabled)"), 'HDR to SDR locked as well')
+            await tab.shot('cap-ui-firmware.png')
+
+            # ---- no signal / HDR -------------------------------------------------------------------------------------------------
+            http('/api/ui/capture/fake/state', {'firmware': '1.0.10.2', 'signal': False})
+            await tab.act(click('[data-cap-read]'), accept=True, wait=1.5); await tab.idle(5)
+            rows = await tab.ev("[...document.querySelectorAll('.cap-body .set-list')[0].querySelectorAll('.set')].map(r => r.textContent.replace(/\\s+/g, ' ').trim())")
+            check(len(rows) == 2 and rows[0].endswith(T('cap.signalNo')) and rows[1].endswith('–'), f'no signal: {rows}')
+            http('/api/ui/capture/fake/state', {'signal': True, 'hdr': True})
+            await tab.act(click('[data-cap-read]'), accept=True, wait=1.5); await tab.idle(5)
+            rows = await tab.ev("[...document.querySelectorAll('.cap-body .set-list')[0].querySelectorAll('.set')].map(r => r.textContent.replace(/\\s+/g, ' ').trim())")
+            check(len(rows) == 3 and rows[1].endswith(T('cap.yes')), f'HDR signal: {rows}')
+
+            # ---- busy ---------------------------------------------------------------------------------------------------------------
+            http('/api/ui/capture/fake/state', {'busy': True})
+            await tab.goto('light'); await tab.goto('settings')
+            check(await tab.ev("[...document.querySelectorAll('.cap-body select, .cap-body input, .cap-body button[data-cap-read]')].every(e => e.disabled)") and await tab.ev("!!document.querySelector('.cap-working')"), 'busy: controls disabled with a note')
+            http('/api/ui/capture/fake/state', {'busy': False})
+
+            # ---- lighting not available -----------------------------------------------------------------------------------------------
+            http('/api/ui/capture/fake/state', {'native': False})
+            await tab.goto('light'); await tab.drain(0.3)
+            check(await tab.ev("document.querySelectorAll('[data-cap-fx]').length === 0 && !!document.querySelector('[data-cap-color]')"), 'without presets only colour and card effect')
+            http('/api/ui/capture/fake/state', {'native': True, 'lighting': False})
+            await tab.goto('light'); await tab.drain(0.3)
+            check(await tab.ev("document.querySelectorAll('[data-cap-fx]').length === 15 && !document.querySelector('[data-cap-color]')"), 'without the lamp array only the presets')
+            http('/api/ui/capture/fake/state', {'native': False, 'lighting': False})
+            await tab.ev("location.reload()"); await tab.drain(2.5)
+            subs = await tab.ev(f"[...document.querySelectorAll('#nav .sub-item[data-dev=\"{SERIAL}\"]')].map(b => b.dataset.sec)")
+            check(subs == ['settings'], f'no lighting at all: only the settings section: {subs}')
+            await tab.goto('light'); await tab.drain(0.3)
+            check(await tab.ev("!!document.querySelector('.cap-empty, .cap-bar')"), 'a direct link to the lighting falls back to the settings')
+            http('/api/ui/capture/fake/state', {'native': True, 'lighting': True})
+            await tab.ev("location.reload()"); await tab.drain(2.5)
+
+            # ---- Automatic VRR remembered across a restart of OpenLinkHub: the card was not read, the value is there after the read ------
+            http('/api/ui/capture/fake/state', {'autoVrrRemembered': True})
+            await tab.goto('settings'); await tab.drain(0.3)
+            check(await tab.ev("!!document.querySelector('.cap-empty [data-cap-read]') && !document.querySelector('[data-cap-vrr]')"), 'remembered Automatic VRR alone is not a read: empty state')
+            await tab.act(click('[data-cap-read]'), accept=True, wait=1.5); await tab.idle(5)
+            vrr = await tab.ev("(() => { const e = document.querySelector('[data-cap-vrr]'); return [e.checked, e.closest('.set').textContent]; })()")
+            check(vrr[0] is True and T('cap.autoVrrSet', state=T('cap.on'), time='')[:14] in vrr[1], f'remembered Automatic VRR after the first read: {vrr}')
+            http('/api/ui/capture/fake/state', {'autoVrrRemembered': False})
+            await tab.goto('settings'); await tab.drain(0.3)
+            await tab.act(click('[data-cap-read]'), accept=True, wait=1.5); await tab.idle(5)
+            vrr = await tab.ev("(() => { const e = document.querySelector('[data-cap-vrr]'); return [e.checked, e.closest('.set').textContent]; })()")
+            check(vrr[0] is False and T('cap.autoVrrUnknown') in vrr[1], f'never set by OpenLinkHub: {vrr}')
+
+            # ---- narrow screens: no horizontal overflow ---------------------------------------------------------------------------
+            for w in (1400, 1100, 820, 600, 420, 360):
+                await tab.size(w)
+                for sec in ('light', 'settings'):
+                    await tab.goto(sec); await tab.drain(0.3)
+                    over = await tab.ev("""(() => { const de = document.documentElement; const st = document.querySelector('[data-stage]'); const m = document.querySelector('main').getBoundingClientRect();
+                      const labs = [...document.querySelectorAll('.cap-lab')].map(l => l.getBoundingClientRect()); const inside = labs.every(r => r.left >= m.left - 1 && r.right <= m.right + 1);
+                      const a = labs[0], b = labs[1];
+                      return { over: de.scrollWidth - de.clientWidth, inside, apart: a && b ? Math.max(b.left - a.right, a.left - b.right) : 0, stage: st.getBoundingClientRect().width }; })()""")
+                    check(over['over'] <= 1 and over['inside'] and over['apart'] > 8, f'{w}px {sec}: {over}')
+            await tab.size(420)
+            await tab.goto('light'); await tab.drain(0.3)
+            await tab.shot('cap-ui-narrow-light.png', 420, main_only=True)
+            await tab.goto('settings'); await tab.drain(0.3)
+            await tab.shot('cap-ui-narrow.png', 420, main_only=True)
+            check(not tab.errors, f'errors: {tab.errors}')
+        finally:
+            tab.proc.terminate()
+    print(f'{checks[0]} checks, {len(fails)} failed')
+    for f in fails:
+        print('  FAIL', f)
+    sys.exit(1 if fails else 0)
+
+
+asyncio.run(main())

@@ -647,6 +647,7 @@ func (d *Device) GetRgbProfiles() interface{} {
 func (d *Device) Stop() {
 	d.Exit = true
 	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Stopping device...")
+	lcd.ForgetUiDevice(d.Serial) // frees the frames the UI layouts rendered for this device
 	if d.activeRgb != nil {
 		d.activeRgb.Stop()
 	}
@@ -716,6 +717,7 @@ func (d *Device) Stop() {
 func (d *Device) StopDirty() uint8 {
 	d.Exit = true
 	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Stopping device (dirty)...")
+	lcd.ForgetUiDevice(d.Serial) // frees the frames the UI layouts rendered for this device
 	if d.activeRgb != nil {
 		d.activeRgb.Stop()
 	}
@@ -2001,6 +2003,26 @@ func (d *Device) UpdateDeviceLcdImage(channelId int, image string) uint8 {
 	} else {
 		return 0
 	}
+}
+
+// GetLcdImagesInUse returns the names of the uploaded images the LCDs of this device are set to show, for the check
+// before an image is deleted. Called through devices.CallDeviceMethod, which holds the lock that every request that
+// changes the image selection also runs under.
+func (d *Device) GetLcdImagesInUse() []string {
+	var names []string
+	if d.DeviceProfile != nil {
+		for _, name := range d.DeviceProfile.LCDImages {
+			if len(name) > 0 {
+				names = append(names, name)
+			}
+		}
+	}
+	for _, image := range d.LCDImage {
+		if image != nil {
+			names = append(names, image.Name)
+		}
+	}
+	return names
 }
 
 // UpdateDeviceLcdBrightness will update the LCD backlight brightness
@@ -5466,6 +5488,7 @@ func (d *Device) setupLCDImage() {
 													data := d.LCDImage[device.ChannelId].Buffer[i]
 													buffer := data.Buffer
 													delay := data.Delay
+													buffer = lcd.ApplyUiLayout(d.Serial, device.ChannelId, lcdImage.Name, i, buffer, float64(device.Temperature))
 													d.transferToLcd(buffer, lcdDevice.Lcd)
 													if delay > 0 {
 														time.Sleep(time.Duration(delay) * time.Millisecond)
@@ -5478,6 +5501,7 @@ func (d *Device) setupLCDImage() {
 											data := lcdImage.Buffer[0]
 											buffer := data.Buffer
 											delay := data.Delay
+											buffer = lcd.ApplyUiLayout(d.Serial, device.ChannelId, lcdImage.Name, 0, buffer, float64(device.Temperature))
 											d.transferToLcd(buffer, lcdDevice.Lcd)
 											if delay > 0 {
 												time.Sleep(time.Duration(delay) * time.Millisecond)

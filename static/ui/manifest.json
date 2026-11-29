@@ -1,0 +1,14 @@
+{
+  "name": "EverHub",
+  "short_name": "EverHub",
+  "description": "Control for keyboards, mice, headsets, controllers, coolers and capture cards",
+  "start_url": "/ui/",
+  "scope": "/ui/",
+  "display": "standalone",
+  "background_color": "#1c1d20",
+  "theme_color": "#1c1d20",
+  "icons": [
+    { "src": "/static/ui/img/everhub-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/static/ui/img/everhub-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

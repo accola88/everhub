@@ -1,0 +1,120 @@
+# Working with upstream
+
+EverHub is a fork of OpenLinkHub (https://github.com/jurkovic-nikola/OpenLinkHub, remote `origin`) and merges
+every upstream release. The fork's own work lives in its own files wherever possible, so an upstream update merges
+with few or no conflicts.
+
+## Rules
+
+- New code goes into new files: device drivers in their own packages, server endpoints in `src/server/modernui_*.go`,
+  the modern UI in `static/ui/`, development tools in `docs/modern-ui/devtools/`.
+- A fork device needs no classic template: its `Template` value (`sabrev3pro.html`, `scufomega.html`, `gc553g2.html`) is only an
+  identifier the modern UI routes by; there is no such file in `web/`.
+- Fork devices are registered in `src/devices/fork_registry.go`, never in `devices.go`. A product id upstream also
+  registers is only taken over when it is listed in `forkOverrides` (with the reason);
+  `TestForkRegistryOverridesAreDeclared` fails when upstream starts registering one of the fork's ids.
+- Fork product types are in `src/common/fork_products.go`, never in `common.go`.
+- Upstream files are only changed with a small, documented hook (list below). Keep such changes minimal and keep
+  upstream formatting, so the diff against upstream stays small.
+- The Go module stays `OpenLinkHub`: renaming it would touch every import and conflict with every upstream update.
+  Rebranding changes names users see (UI, package, service description, README), not the module path.
+- The texts of the API answers of the fork's devices are in `src/server/fork_messages.go` (German and English, English as the
+  fallback for every other language), not in `database/language/*.json`: those two files stay exactly as upstream has them.
+  `TestForkMessagesAreNotInUpstreamLanguageFiles` fails when a fork key lands there.
+- Version and build information: the EverHub version is upstream's `version.Version` (set by `-ldflags`); `src/version/fork_version.go`
+  adds the name, `UpstreamVersion`, `Commit` and `CommitModified` (also `-ldflags`) and `GetProduct()`, which `/api/systemInfo`
+  returns as `product` for "About" in the settings. The package build sets all of them; a plain `go build` reports a development build.
+
+## Upstream update
+
+    docs/modern-ui/devtools/upstream_check.sh        # trial merge in a temporary worktree, lists conflicts, runs tests
+    git fetch origin --tags
+    git merge origin/main                            # on new-ui
+    # resolve the conflicts (see the list below): README.md stays EverHub's, upstream's new README goes to docs/upstream-README.md
+    # (git show origin/main:README.md > docs/upstream-README.md), then: go build ./..., go vet ./src/..., go test -race ./src/...,
+    # docs/modern-ui/devtools/scan_all.py against the dev server with all fake devices
+    # a new upstream release: tag it as upstream does ("0.9.6"); the package finds the release EverHub is based on from the tags
+
+After the merge check what upstream changed in the backend and whether the modern UI shows it (new devices → fakes in
+`docs/modern-ui/devtools/`, new device methods/fields → the matching page in `static/ui/js/pages/`, new RGB effects →
+`static/ui/js/fxengine.js`, removed routes or modes).
+
+Checks that exist for this (all of them found something or proved nothing was needed in the 0.9.5 update):
+- `git diff -w <old base> origin/main -- src/rgb`: effect changes; if there are any, `sh docs/modern-ui/devtools/fxcheck/setup.sh && go build -o fxgo .
+  && node check.mjs` there compares `static/ui/js/fxengine.js` with the Go code (every effect must stay 100 % exact);
+- `python3 docs/modern-ui/devtools/check_fakes.py`: the hand-written dev fakes against the driver sources (methods, RGB modes); fakes of mice,
+  keyboards, controllers and receivers are generated from the sources and follow new drivers by themselves;
+- validation rules that upstream moves between handlers (`src/server/requests/requests.go`, `src/macro`, `src/temperatures`) are mirrored by the
+  modern pages and by the dev server emulation (`devserver.py`): read the diff of those files, not only the changelog. "Internal" profiles in 0.9.5
+  are *temperature* (fan curve) profiles, not RGB profiles;
+- `99-openlinkhub.rules`: upstream may add ids the fork already lists — then drop the fork line (0.9.5 brought 2b42, the fork keeps only 2b3f).
+
+## Upstream files the fork changes
+
+| File | Why |
+|---|---|
+| `src/devices/devices.go` | AVerMedia vendor id in the enumeration; `LinkedDevices` handling in `StopDirty` (wireless devices leave the list with their receiver) |
+| `src/monitor/monitor.go` | hot-plug for the AVerMedia vendor id |
+| `src/server/server.go` | registers the modern UI routes (`setModernUiApiRoutes`, `setModernUiPageRoutes`); `return modernUiPagesOnly(r)` at the end of `setRoutes` sends every classic page address to the modern UI (see below) |
+| `src/server/requests/requests.go` | arc margin bound typo (`req.Margin > 50`) |
+| `src/devices/lcd/lcd.go`, `animation.go` | hooks for the modern LCD layouts (overlays rendered by the fork's `uilayout*.go`) |
+| `src/devices/lsh/lsh.go`, `cc/cc.go`, `xc7/xc7.go`, `nautilusLcd/nautilusLcd.go` | apply LCD layouts, `GetLcdImagesInUse`, `ForgetUiDevice` on stop |
+| `99-openlinkhub.rules` | udev rules for SABRE v3 PRO, SCUF OMEGA, AVerMedia (narrow rule for 07ca:2553 so OBS keeps /dev/video*). The package makes `99-everhub.rules` from it at build time (owner `everhub`); there is no second copy |
+| `README.md` | the EverHub README. Upstream's README is kept unchanged as `docs/upstream-README.md` (credit and history); on a merge conflict keep ours and refresh that copy |
+| `.gitignore` | development tool output |
+
+`database/language/*.json` are exactly upstream's files (`git diff origin/main -- database/language` is empty).
+
+Everything else of the classic interface is back to exactly upstream (`git diff origin/main -- web static/js static/css src/dashboard` is empty).
+
+## The classic interface
+
+The modern UI is the only interface. The classic one (`web/*.html`, `static/js/*.js`, `static/css/**`, the classic language texts in
+`database/language/`) stays in the repository **unchanged**, so upstream updates merge without conflicts there, but it is not
+reachable: `src/server/modernui_pages.go` sends every `GET` / `HEAD` request for a classic page (`/`, `/device/...`, `/settings`,
+`/temperature`, `/rgb`, `/macros`, `/lcd`, `/apps` ... and every unknown address) to `/ui/` with `302`; the old address of a device
+page, `/device/<serial>` (a bookmark; the serial must match `common.AlphanumericDashRegex`), goes to `/ui/#/d/<serial>`. The rule is
+deny by default: only these paths are not redirected, because the modern UI or a device needs them:
+
+| Path | Why |
+|---|---|
+| `/ui`, `/ui/...` | the modern UI |
+| `/api`, `/api/...` | the REST API (also the Prometheus metrics) |
+| `/static/...` | all files: the modern UI, and the scripts and styles of the two classic pages below |
+| `/login` | sign-in page of the optional authentication (`web/login.html`); the modern UI has none of its own |
+| `/xeneon` | page of the XENEON EDGE kiosk, it runs on the display itself (`web/xeneon.html`); linked from the display page of the modern UI |
+
+The modern UI also reads `static/css/themes/default.css` (upstream's keyboard layout classes, measured by `static/ui/js/pages/kbdraw.js`).
+
+What this means after an upstream update:
+- changes upstream makes to classic pages need no attention, except `login.html` and `xeneon.html` (and `static/css/themes/default.css`
+  for the keyboard drawing);
+- a page upstream adds is hidden without a change. `TestClassicPageRoutesAreRedirected` (`src/server/modernui_pages_test.go`) reads the
+  routes of `setRoutes` and fails when a route outside `/api` appears that `modernui_pages.go` does not know: decide there whether it is
+  a page (redirected) or something the modern UI needs;
+- a new device needs a classic template only if upstream's own code asks for one; the fork's devices have none;
+- `docs/modern-ui/devtools/scan_all.py` reports every link of a modern UI page to a classic address as a problem.
+
+The setting `uiMode` of earlier fork builds is gone; an old `dashboard.json` that still has the key is read without a problem.
+
+## Packaging and the name
+
+The product is called **EverHub**: the modern UI (title, rail, icon `static/ui/img/everhub-icon.svg`, "About EverHub" in the settings),
+the package, the service (`everhub.service`, user `everhub`), the README. The icon of the program is one file: copy the chosen design over
+`static/ui/img/everhub-icon.svg` (proposals: `docs/modern-ui/design/everhub-icon-{a,b,c}.svg`; the file is used by the tab icon, the rail and `static/ui/manifest.json`). The Go module, the config keys, the session cookie and
+the other internal names keep `OpenLinkHub` on purpose, so upstream updates stay mergeable. Names users can still see and that are
+OpenLinkHub's on purpose: the title of the sign-in page (`dashboard.pageTitle`, default "OPENLINKHUB WebUI"; the modern UI ignores that setting), the names of the virtual
+input devices (`src/inputmanager`: "OpenLinkHub Virtual Keyboard" ...), "OpenLinkHub Backend Device" in the device JSON, the
+upstream docs and the file names `99-openlinkhub.rules`, `OpenLinkHub.service`.
+
+`packaging/arch/` builds the local Arch package from the checkout (`makepkg`, see its README): `/usr/bin/everhub`, unit, sysusers,
+tmpfiles, `99-everhub.rules` (made from `99-openlinkhub.rules`), the data in `/var/lib/everhub` (`static/`, the needed `web/` templates, `database/`)
+and `migrate-from-openlinkhub`, which copies the data of an installed OpenLinkHub once (`test-migrate.sh` tests it).
+The package conflicts with `openlinkhub`, `openlinkhub-bin` and `openlinkhub-git`. The version comes from `git describe` and reaches the
+program through `-ldflags` (`src/version/fork_version.go`): tag a release `everhub-<version>`; the upstream release shown in "About"
+is the newest upstream tag (`<digits>.<digits>.<digits>`).
+
+What the package ships from `web/`: `login.html`, `xeneon.html`, `404.html`, the `xeneon-*.html` widgets and every template they use
+(computed by the PKGBUILD). `TestWebTemplatesStandAlone` (`src/templates/fork_web_test.go`) checks that such a set parses and is
+complete; the PKGBUILD runs it on the files it is about to ship. After an upstream update that adds a template the login or kiosk page
+uses, the test and the build show it.

@@ -1,0 +1,75 @@
+// Nexus + Xeneon Edge test against the devserver with fakes (p5-nexus, p5-xeneonedge, :27015).
+const { chromium } = require('playwright-core');
+const BASE = 'http://127.0.0.1:27015/ui/';
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+(async () => {
+  await fetch('http://127.0.0.1:27015/__reset', { method: 'POST' });
+  const b = await chromium.launch({ executablePath: '/usr/bin/chromium' });
+  const p = await b.newPage({ viewport: { width: 1440, height: 1000 } });
+  const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  p.on('dialog', (d) => d.accept());
+  let reqs = [];
+  p.on('request', (r) => { if (['POST', 'PUT', 'DELETE'].includes(r.method()) && !/getWidget/.test(r.url())) reqs.push({ m: r.method(), u: r.url().replace('http://127.0.0.1:27015', ''), b: JSON.parse(r.postData() || '{}') }); });
+  const open = async (hash) => { await p.goto(BASE + hash, { waitUntil: 'load' }); await p.waitForTimeout(1600); reqs = []; };
+  const sent = (u) => reqs.filter((r) => r.u === u);
+  const pick = async (sel, v) => { await p.selectOption(sel, v); await p.waitForTimeout(1000); };
+  const secs = (s) => p.$$eval(`#nav .sub-item[data-dev="${s}"]`, (x) => x.map((e) => e.dataset.sec).join(','));
+
+  // NEXUS
+  await open('#/d/p5-nexus/nexus');
+  ok(await secs('p5-nexus') === 'nexus,device', 'Nexus sections (no round LCD page)');
+  const modes = await p.$$eval('[data-nmode] option', (o) => o.map((x) => x.value));
+  ok(modes.includes('cpu-info') && modes.includes('constructor') && modes.includes('media-control') && !modes.includes('default'), 'profile list: LCD profiles + layouts (media-control as LCD profile, no default)');
+  await pick('[data-nmode]', 'gpu-info');
+  ok(sent('/api/lcd/profile')[0]?.b.profile === 'gpu-info', 'LCD profile sent');
+  ok((await p.$$('[data-ntile]')).length === 3, 'constructor layout: 3 tiles');
+  await p.click('[data-nadd]'); await p.waitForTimeout(300);
+  ok((await p.$$('[data-ntile]')).length === 4, 'tile added');
+  await pick('[data-nt-type]', 'battery');
+  ok(!!await p.$('[data-nt-source]'), 'battery tile asks for a device');
+  await pick('[data-nt-type]', 'button');
+  await p.fill('[data-nt-label]', 'Lauter');
+  await pick('[data-nt-action]', 'media'); await pick('[data-nt-target]', '1');
+  await p.click('[data-nt-width] button[data-v="2"]'); await p.waitForTimeout(300);
+  await p.fill('[data-n-name]', 'Mein Layout');
+  reqs = []; await p.click('[data-n-copy]'); await p.waitForTimeout(1500);
+  const sc = sent('/api/nexus/screen')[0]?.b;
+  const tile = sc?.screen?.tiles?.find((x) => x.label === 'Lauter');   // new tiles go after the selected one
+  ok(sc?.id === '' && sc?.screen?.name === 'Mein Layout' && sc.screen.tiles.length === 4 && tile?.type === 'button' && tile.action === 'media' && tile.target === '1' && tile.width === 2 && !('source' in tile), 'new layout sent ' + JSON.stringify(tile));
+  ok(await p.$eval('[data-nlayout]', (s) => s.selectedOptions[0].textContent) === 'Mein Layout', 'new layout selected after save');
+  ok(!!await p.$('[data-n-del]'), 'own layout can be deleted');
+  reqs = []; await p.click('[data-n-copy]'); await p.waitForTimeout(800);
+  ok(!sent('/api/nexus/screen').length, 'duplicate name refused before sending');
+  reqs = []; await p.click('[data-n-del]'); await p.waitForTimeout(1500);
+  ok(sent('/api/nexus/screen/delete')[0]?.b.id?.startsWith('custom-') && sent('/api/nexus/screen/delete')[0]?.m === 'DELETE', 'layout deleted');
+  // XENEON EDGE
+  await open('#/d/p5-xeneonedge/screen');
+  ok(await secs('p5-xeneonedge') === 'screen,widgets,device', 'Xeneon sections');
+  await p.$eval('[data-xc]', (r) => { r.value = '70'; r.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(600);
+  ok(sent('/api/contrast/gradual')[0]?.b.contrast === 70, 'contrast sent');
+  await p.$eval('[data-xt="2"]', (r) => { r.value = '200'; r.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(600);
+  ok(sent('/api/colortone')[0]?.b.colorToneType === 2 && sent('/api/colortone')[0]?.b.colorTone === 200, 'colour tone blue sent');
+  await open('#/d/p5-xeneonedge/widgets');
+  ok((await p.$$('[data-xarea]')).length === 11, '11 areas');
+  await p.click('[data-xarea="7"]'); await p.waitForTimeout(1200);
+  const opts7 = await p.$$eval('[data-xwidget] option', (o) => o.map((x) => x.value));
+  ok(opts7.includes('6') && !opts7.includes('1'), 'middle area offers only middle widgets');
+  await pick('[data-xwidget]', '10');
+  ok(sent('/api/xeneon/setWidgetArea')[0]?.b.areaId === 7 && sent('/api/xeneon/setWidgetArea')[0]?.b.widgetId === 10, 'widget placed in area 7');
+  ok(!!await p.$('[data-xf="sensor"]') && !!await p.$('[data-xf="headerText"]'), 'device temperature settings shown');
+  await p.click('[data-xarea="1"]'); await p.waitForTimeout(1200);
+  ok(!!await p.$('[data-xf="left"]'), 'clock settings shown');
+  await p.fill('[data-xf="fontSize"]', '999'); reqs = [];
+  await p.click('[data-xsave]'); await p.waitForTimeout(600);
+  ok(!sent('/api/xeneon/saveWidget').length, 'out-of-range font size refused');
+  await p.fill('[data-xf="fontSize"]', '120'); await p.fill('[data-xf="left"]', '30');
+  await p.click('[data-xsave]'); await p.waitForTimeout(1000);
+  const sw = sent('/api/xeneon/saveWidget')[0]?.b.widget;
+  ok(sw?.id === 1 && sw?.fontSize === 120 && sw?.left === 30 && /^#[0-9a-f]{6}$/i.test(sw?.textColor), 'clock widget saved ' + JSON.stringify(sw));
+  await p.click('[data-xarea="2"]'); await p.waitForTimeout(1200);
+  ok(!!await p.$('[data-xf="city"]') && !!await p.$('[data-xf="latitude"]'), 'weather settings shown');
+  ok(!errs.length, 'no page errors ' + errs.join(' / '));
+  console.log(fails ? `${fails} FAILED` : 'ALL OK');
+  await b.close();
+})();

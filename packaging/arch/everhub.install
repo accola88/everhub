@@ -1,0 +1,34 @@
+_say() { echo -e "\e[1;7m[EverHub]\e[0m: $*"; }
+
+post_install() {
+	# the user and the data directory first (the pacman hooks of systemd do the same later; both are repeatable)
+	systemd-sysusers everhub.conf >/dev/null 2>&1 || true
+	systemd-tmpfiles --create everhub.conf >/dev/null 2>&1 || true
+	udevadm control --reload-rules
+	systemctl daemon-reload
+
+	# once: take over the settings and profiles of an installed OpenLinkHub (copy; the old directory is only read)
+	/usr/lib/everhub/migrate-from-openlinkhub || _say "\e[91mcopying the OpenLinkHub data failed (see above); EverHub starts with default settings.\e[0m"
+
+	_say "\e[92mInstall complete\e[0m"
+	_say "WebUI -> \e[1;7mhttp://127.0.0.1:27003\e[0m"
+	_say "Start the service: \e[92msudo systemctl enable --now everhub\e[0m"
+	_say "EverHub replaces OpenLinkHub, they cannot run side by side. Stop an OpenLinkHub that was not installed through pacman."
+}
+
+post_upgrade() {
+	udevadm control --reload-rules
+	systemctl daemon-reload
+	_say "\e[92mUpgrade complete\e[0m; your data in /var/lib/everhub was not changed."
+	_say "Restart the service: \e[92msudo systemctl restart everhub\e[0m"
+}
+
+pre_remove() {
+	systemctl disable --now everhub.service >/dev/null 2>&1 || true
+}
+
+post_remove() {
+	udevadm control --reload-rules
+	systemctl daemon-reload
+	_say "Your settings and profiles in /var/lib/everhub were kept."
+}

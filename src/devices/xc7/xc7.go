@@ -313,6 +313,7 @@ func (d *Device) Stop() {
 	d.Exit = true
 
 	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Stopping device...")
+	lcd.ForgetUiDevice(d.Serial) // frees the frames the UI layouts rendered for this device
 	if d.activeRgb != nil {
 		d.activeRgb.Stop()
 	}
@@ -360,6 +361,7 @@ func (d *Device) Stop() {
 func (d *Device) StopDirty() uint8 {
 	d.Exit = true
 	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Stopping device (dirty)...")
+	lcd.ForgetUiDevice(d.Serial) // frees the frames the UI layouts rendered for this device
 	if d.activeRgb != nil {
 		d.activeRgb.Stop()
 	}
@@ -1170,6 +1172,20 @@ func (d *Device) UpdateDeviceLcdRotation(_ int, rotation uint8) uint8 {
 	}
 }
 
+// GetLcdImagesInUse returns the names of the uploaded images the LCD of this device is set to show, for the check
+// before an image is deleted. Called through devices.CallDeviceMethod, which holds the lock that every request that
+// changes the image selection also runs under.
+func (d *Device) GetLcdImagesInUse() []string {
+	var names []string
+	if d.DeviceProfile != nil && len(d.DeviceProfile.LCDImage) > 0 {
+		names = append(names, d.DeviceProfile.LCDImage)
+	}
+	if d.LCDImage != nil {
+		names = append(names, d.LCDImage.Name)
+	}
+	return names
+}
+
 // UpdateDeviceLcdImage will update device LCD image
 func (d *Device) UpdateDeviceLcdImage(_ int, image string) uint8 {
 	d.mutex.Lock()
@@ -1674,6 +1690,7 @@ func (d *Device) setupLCDImage() {
 						buffer := data.Buffer
 						delay := data.Delay
 
+						buffer = lcd.ApplyUiLayout(d.Serial, 0, d.LCDImage.Name, i, buffer, float64(d.getLiquidTemperature()))
 						d.transfer(buffer, transferTypeLcd)
 						if delay > 0 {
 							time.Sleep(time.Duration(delay) * time.Millisecond)
@@ -1686,6 +1703,7 @@ func (d *Device) setupLCDImage() {
 					data := d.LCDImage.Buffer[0]
 					buffer := data.Buffer
 					delay := data.Delay
+					buffer = lcd.ApplyUiLayout(d.Serial, 0, d.LCDImage.Name, 0, buffer, float64(d.getLiquidTemperature()))
 					d.transfer(buffer, transferTypeLcd)
 					if delay > 0 {
 						time.Sleep(time.Duration(delay) * time.Millisecond)

@@ -22,6 +22,7 @@ import (
 	"OpenLinkHub/src/devices/darkstarWU"
 	"OpenLinkHub/src/devices/elite"
 	"OpenLinkHub/src/devices/galleon100sd"
+	"OpenLinkHub/src/devices/gc553g2"
 	"OpenLinkHub/src/devices/glaivergb"
 	"OpenLinkHub/src/devices/glaivergbpro"
 	"OpenLinkHub/src/devices/harpoonV2WU"
@@ -177,6 +178,7 @@ var (
 	expectedPermissions = []os.FileMode{os.FileMode(0600), os.FileMode(0660)}
 	vendorId            = uint16(6940)  // Corsair
 	scufVendorId        = uint16(11925) // Scuf
+	avermediaVendorId   = uint16(1994)  // AVerMedia
 	Psu                 = []uint16{7198, 7203, 7199, 7173, 7174, 7175, 7176, 7181, 7180, 7207}
 	interfaceId         = 0
 	devices             = make(map[string]*common.Device)
@@ -216,14 +218,43 @@ func StopDirty(deviceId string, productId uint16) {
 	}
 	cluster.Get().RemoveDeviceControllerBySerial(device.Serial)
 
+	// receivers that register the wireless device behind them (SCUF OMEGA, SABRE v3 PRO) name its entry
+	var linked []*common.Device
+	if res := CallDeviceMethod(device.Serial, "LinkedDevices"); len(res) == 1 {
+		linked, _ = res[0].Interface().([]*common.Device)
+	}
+
 	res := CallDeviceMethod(device.Serial, "StopDirty")
 	if res != nil {
 		val := res[0]
 		uintResult := val.Uint()
 		if uint8(uintResult) == 2 { // USB only devices, remove them from the device list
 			deleteDevice(device.Serial)
+			for _, l := range linked {
+				if deleteLinkedDevice(l) {
+					cluster.Get().RemoveDeviceControllerBySerial(l.Serial)
+					if config.GetConfig().EnableOpenRGBTargetServer {
+						openrgb.RemoveDeviceControllerBySerial(l.Serial)
+					}
+				}
+			}
 		}
 	}
+}
+
+// deleteLinkedDevice removes the entry of a wireless device whose receiver went away, but only while the entry is
+// still that device (a wired connection of the same device may have taken it over). Reports whether it removed it.
+func deleteLinkedDevice(linked *common.Device) bool {
+	if linked == nil {
+		return false
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	if current, ok := devices[linked.Serial]; ok && current == linked {
+		delete(devices, linked.Serial)
+		return true
+	}
+	return false
 }
 
 // StopDirtyDevPath will stop the device by devPath without closing the file handles.
@@ -580,6 +611,14 @@ func InitManual(productId uint16, key string) {
 		logger.Log(logger.Fields{"error": err, "vendorId": scufVendorId}).Fatal("Unable to enumerate devices")
 	}
 
+	// AVerMedia capture card (only its lighting function is a HID device)
+	if productId == gc553g2.RgbProductID {
+		err = hid.Enumerate(avermediaVendorId, productId, enum)
+		if err != nil {
+			logger.Log(logger.Fields{"error": err, "vendorId": avermediaVendorId}).Fatal("Unable to enumerate devices")
+		}
+	}
+
 	if device.ProductId > 0 && len(device.Path) > 0 {
 		if slices.Contains(config.GetConfig().Exclude, productId) {
 			logger.Log(logger.Fields{"productId": productId}).Warn("Product excluded via config.json")
@@ -681,6 +720,13 @@ func Init() {
 	err = hid.Enumerate(scufVendorId, hid.ProductIDAny, enum)
 	if err != nil {
 		logger.Log(logger.Fields{"error": err, "vendorId": scufVendorId}).Fatal("Unable to enumerate devices")
+	}
+
+	// AVerMedia capture card: only its lighting function (a HID LampArray) is enumerated here, the capture function
+	// is reached through usbfs by the driver itself
+	err = hid.Enumerate(avermediaVendorId, gc553g2.RgbProductID, enum)
+	if err != nil {
+		logger.Log(logger.Fields{"error": err, "vendorId": avermediaVendorId}).Fatal("Unable to enumerate devices")
 	}
 
 	// Memory

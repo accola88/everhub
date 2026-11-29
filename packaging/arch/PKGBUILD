@@ -1,0 +1,141 @@
+# Maintainer: the EverHub project
+#
+# EverHub is built from the checkout this file lives in (packaging/arch/ of the repository), not from a remote:
+#   cd packaging/arch && makepkg
+# Another checkout: EVERHUB_REPO=/path/to/checkout makepkg
+# The version comes from `git describe`: the newest tag "everhub-<version>" if there is one, otherwise the newest upstream
+# release tag (<version>.r<commits since>.g<commit>; exactly on a tag: just <version>). The upstream release EverHub is based on is the newest upstream tag.
+# The sources are taken as they are in the working tree (committed or not), without what git ignores.
+
+pkgname=everhub
+_repo=${EVERHUB_REPO:-$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")}
+_describe=$(git -C "$_repo" describe --tags --long --match 'everhub-*' 2>/dev/null \
+	|| git -C "$_repo" describe --tags --long --match '[0-9]*' 2>/dev/null \
+	|| echo "0.0.0-0-g$(git -C "$_repo" rev-parse --short HEAD 2>/dev/null || echo unknown)")
+pkgver=$(sed -e 's/^everhub-//' -e 's/-\([0-9]*\)-g/.r\1.g/' -e 's/-/./g' -e 's/\.r0\.g[0-9a-f]*$//' <<<"$_describe")
+_upstream=$(git -C "$_repo" describe --tags --abbrev=0 --match '[0-9]*' 2>/dev/null || true)
+pkgrel=1
+pkgdesc='Control for Corsair and SCUF hardware and the AVerMedia Live Gamer Ultra 2.1 (based on OpenLinkHub)'
+arch=('x86_64')
+url='https://github.com/jurkovic-nikola/OpenLinkHub'
+license=('GPL-3.0-or-later')
+depends=('systemd-libs' 'libpipewire' 'i2c-tools' 'systemd')
+makedepends=('go>=1.26' 'git' 'pkgconf')
+# both drive the same devices and use the same port: only one of them can be installed
+conflicts=('openlinkhub' 'openlinkhub-bin' 'openlinkhub-git')
+options=('!debug')
+install=everhub.install
+source=('everhub.service'
+        'everhub.sysusers'
+        'everhub.tmpfiles'
+        'migrate-from-openlinkhub.sh')
+# local files of this directory, kept in the same repository as this PKGBUILD
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+# Files of the data directory that come with the package and that a user may have edited: pacman keeps an edited file
+# and writes the new version next to it as .pacnew. Everything the program writes itself (config.json, dashboard.json,
+# database/profiles, rgb, temperatures, macros, key-assignments, led, apps, lcd ...) is not part of the package, so an
+# upgrade, a reinstall and a removal never touch it.
+backup=('var/lib/everhub/database/rgb.json'
+        'var/lib/everhub/database/motherboard/motherboard.json'
+        'var/lib/everhub/database/nexus/nexus.json'
+        'var/lib/everhub/database/xeneon/xeneon.json'
+        'var/lib/everhub/database/external/ccxt.json'
+        'var/lib/everhub/database/external/cpro.json'
+        'var/lib/everhub/database/external/linkadapter.json'
+        'var/lib/everhub/database/external/lnpro.json'
+        'var/lib/everhub/database/external/lsh.json'
+        'var/lib/everhub/database/external/memory.json')
+
+# The templates of web/ the program needs: the sign-in page, the XENEON EDGE kiosk page with its widgets and the error
+# page, and every template they use. The other pages of the old interface are redirected to the modern UI and not shipped.
+_web_templates() {
+	local f n todo=(login.html xeneon.html 404.html) seen=" "
+	local -A def=()
+	for f in web/*.html; do
+		def[$(basename "$f")]=$(basename "$f")
+		while read -r n; do def[$n]=$(basename "$f"); done < <(grep -oP '\{\{-?\s*define\s+"\K[^"]+' "$f")
+	done
+	for f in web/xeneon-*.html; do todo+=("$(basename "$f")"); done
+	while [ ${#todo[@]} -gt 0 ]; do
+		f=${todo[-1]}; unset 'todo[-1]'
+		[[ $seen == *" $f "* ]] && continue
+		seen+="$f "
+		while read -r n; do [ -n "${def[$n]:-}" ] && todo+=("${def[$n]}"); done \
+			< <(grep -oP '\{\{-?\s*template\s+"\K[^"]+|RenderTemplate\s+"\K[^"]+' "web/$f")
+	done
+	for f in $seen; do echo "$f"; done
+}
+
+prepare() {
+	# a copy of the working tree: tracked files and new files, no ignored ones (config.json and profiles of development
+	# runs), no .git, no artifacts/
+	rm -rf "$srcdir/everhub" "$srcdir/web-pkg"
+	mkdir -p "$srcdir/everhub"
+	git -C "$_repo" ls-files -z --cached --others --exclude-standard -- . ':!artifacts' \
+		| tar -C "$_repo" --null -T - --ignore-failed-read -cf - 2>/dev/null \
+		| tar -C "$srcdir/everhub" -xf -
+	cd "$srcdir/everhub"
+	[ -f main.go ] && [ -d static/ui ] || { echo "the copy of $_repo is incomplete" >&2; return 1; }
+
+	mkdir "$srcdir/web-pkg"
+	for f in $(_web_templates); do cp "web/$f" "$srcdir/web-pkg/$f"; done
+}
+
+build() {
+	cd "$srcdir/everhub"
+	local commit modified=false
+	commit=$(git -C "$_repo" rev-parse --short=8 HEAD 2>/dev/null || true)
+	[ -n "$(git -C "$_repo" status --porcelain --untracked-files=no 2>/dev/null)" ] && modified=true
+
+	export CGO_CFLAGS_ALLOW='-fno-strict-overflow'
+	export CGO_CPPFLAGS="${CPPFLAGS}" CGO_CFLAGS="${CFLAGS}" CGO_CXXFLAGS="${CXXFLAGS}" CGO_LDFLAGS="${LDFLAGS}"
+	export GOFLAGS="-buildmode=pie -trimpath -modcacherw ${GOFLAGS:-}"
+	# the Go module is still called OpenLinkHub (see docs/FORK.md), so the paths of the flags keep that name
+	go build -o everhub \
+		-ldflags "-linkmode=external -X OpenLinkHub/src/version.Version=${pkgver} -X OpenLinkHub/src/version.UpstreamVersion=${_upstream} -X OpenLinkHub/src/version.Commit=${commit} -X OpenLinkHub/src/version.CommitModified=${modified}" \
+		.
+}
+
+check() {
+	cd "$srcdir/everhub"
+	export CGO_CFLAGS_ALLOW='-fno-strict-overflow'
+	export GOFLAGS="-modcacherw ${GOFLAGS:-}"
+	# the templates that will be shipped parse and are complete
+	EVERHUB_WEB_DIR="$srcdir/web-pkg" go test -count=1 ./src/templates/ -run TestWebTemplatesStandAlone
+	# the migration of the OpenLinkHub data, against fake directories
+	bash packaging/arch/test-migrate.sh
+}
+
+package() {
+	cd "$srcdir/everhub"
+	local data="$pkgdir/var/lib/everhub" f
+
+	install -Dm755 everhub "$pkgdir/usr/bin/everhub"
+	install -Dm644 "$srcdir/everhub.service" "$pkgdir/usr/lib/systemd/system/everhub.service"
+	install -Dm644 "$srcdir/everhub.sysusers" "$pkgdir/usr/lib/sysusers.d/everhub.conf"
+	install -Dm644 "$srcdir/everhub.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/everhub.conf"
+	install -Dm755 "$srcdir/migrate-from-openlinkhub.sh" "$pkgdir/usr/lib/everhub/migrate-from-openlinkhub"
+
+	# udev rules: made from the rules of the repository, only the owner is another one (no second copy is kept)
+	install -d "$pkgdir/usr/lib/udev/rules.d"
+	sed 's/OWNER="openlinkhub"/OWNER="everhub"/' 99-openlinkhub.rules > "$pkgdir/usr/lib/udev/rules.d/99-everhub.rules"
+	if grep -qi 'openlinkhub' "$pkgdir/usr/lib/udev/rules.d/99-everhub.rules" || ! grep -q 'OWNER="everhub"' "$pkgdir/usr/lib/udev/rules.d/99-everhub.rules"; then
+		echo "99-openlinkhub.rules has a form the owner replacement does not cover" >&2
+		return 1
+	fi
+	chmod 644 "$pkgdir/usr/lib/udev/rules.d/99-everhub.rules"
+
+	# the data directory: the files the program reads at run time (relative to its working directory)
+	install -d -m755 "$data"
+	cp -r static "$data/static"
+	cp -r "$srcdir/web-pkg" "$data/web"
+	cp -r database "$data/database"
+	find "$data" -name .gitkeep -delete
+	find "$data" -type d -exec chmod 755 {} +
+	find "$data" -type f -exec chmod 644 {} +
+
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/everhub/LICENSE"
+	install -Dm644 README.md "$pkgdir/usr/share/doc/everhub/README.md"
+	install -Dm644 docs/upstream-README.md "$pkgdir/usr/share/doc/everhub/upstream-README.md"
+	install -Dm644 docs/FORK.md "$pkgdir/usr/share/doc/everhub/FORK.md"
+}

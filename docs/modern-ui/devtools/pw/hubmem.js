@@ -1,0 +1,34 @@
+const REAL_HUB = process.env.HUB_SERIAL || 'HUB-SERIAL';   // serial of a real iCUE LINK hub of the service behind the dev server
+const { chromium } = require('playwright-core');
+const HUB = 'http://127.0.0.1:27014/ui/#/d/' + REAL_HUB + '/', MEM = 'http://127.0.0.1:27014/ui/#/d/i2c8/';
+(async () => {
+  const b = await chromium.launch({ executablePath: '/usr/bin/chromium' });
+  const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  p.on('pageerror', (e) => console.log('[pageerror]', e.message));
+  p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log('[console]', m.text()); });
+  p.on('request', (r) => { if (!['GET'].includes(r.method()) && !/getLedData|getOverride|getTimewarp|devices\/channel/.test(r.url())) console.log('[write]', r.method(), r.url().replace('http://127.0.0.1:27014', ''), (r.postData() || '').replace(/\s+/g, '').slice(0, 220)); });
+  const step = async (n, f) => { try { await f(); console.log('ok', n); } catch (e) { console.log('[FAIL]', n, e.message.split('\n')[0]); } };
+  const ring = () => p.evaluate(() => [...document.querySelectorAll('.fan-tile[data-ch="2"] .fled')].map((c) => c.getAttribute('fill')).slice(0, 6).join(','));
+  await p.goto(HUB + 'fans', { waitUntil: 'networkidle' }); await p.waitForTimeout(600);
+  await step('arrange open', async () => { await p.locator('[data-arrange-open]').click(); await p.waitForTimeout(400); if (!(await p.locator('.tile.edit').count())) throw new Error('no edit tiles'); await p.locator('[data-arrange]').click(); await p.waitForTimeout(400); });
+  await step('all fans profile', async () => { await p.locator('[data-all-prof]').selectOption({ index: 2 }); await p.waitForTimeout(400); });
+  await p.goto(HUB + 'light', { waitUntil: 'networkidle' }); await p.waitForTimeout(900);
+  await step('select fan 2', async () => { await p.locator('.lrow[data-ch="2"]').click(); await p.waitForTimeout(900); });
+  await step('fan 2 rainbow live', async () => { await p.locator('[data-fx]').selectOption('rainbow'); await p.waitForTimeout(1200); const a = await ring(); await p.waitForTimeout(500); const c = await ring(); console.log('  ring moving:', a !== c, '| card:', (await p.locator('.side .card').innerText()).replace(/\s+/g, ' ').slice(0, 90)); });
+  await p.screenshot({ path: __dirname + '/h-rainbow.png' });
+  await step('effect card tempo', async () => { const sl = p.locator('[data-fx-speed]'); await sl.fill('9'); await sl.dispatchEvent('input'); await p.waitForTimeout(700); });
+  await step('open advanced', async () => { await p.locator('.side details.adv summary').click(); await p.waitForTimeout(300); console.log('  tabs:', (await p.locator('.side .tabs').innerText()).replace(/\s+/g, ' ')); });
+  await step('override save', async () => { await p.locator('.tabs [data-tab="ov"]').click(); await p.locator('[data-ov-on]').check({ force: true }); await p.locator('[data-ov-save]').click(); await p.waitForTimeout(500); });
+  await step('timewarp save', async () => { await p.locator('.tabs [data-tab="tw"]').click(); await p.locator('[data-tw-dir] button[data-v="2"]').click(); await p.locator('[data-tw-save]').click(); await p.waitForTimeout(500); });
+  await step('probe save', async () => { await p.locator('.tabs [data-tab="probe"]').click(); await p.locator('[data-pr-id]').selectOption({ index: 1 }); await p.locator('[data-pr-save]').click(); await p.waitForTimeout(500); });
+  await step('per led paint', async () => { await p.locator('.tabs [data-tab="led"]').click(); await p.locator('[data-pled="3"]').click(); await p.locator('[data-perled] [data-cdot]').nth(1).click(); await p.locator('[data-perled] [data-paint-apply]').click(); await p.waitForTimeout(800); console.log('  effect now:', await p.locator('[data-fx]').inputValue()); });
+  await p.screenshot({ path: __dirname + '/h-perled.png' });
+  await step('static: all', async () => { await p.locator('.lrow[data-ch="3"]').click(); await p.waitForTimeout(900); await p.locator('.side [data-cdot]').nth(1).click(); await p.locator('.side .paint-scope button[data-v="2"]').click(); await p.locator('.side [data-paint-apply]').first().click(); await p.waitForTimeout(800); });
+  await p.goto(MEM + 'light', { waitUntil: 'networkidle' }); await p.waitForTimeout(800);
+  await step('mem rainbow live', async () => { await p.locator('[data-mfx]').selectOption('rainbow'); await p.waitForTimeout(1200); const f = () => p.evaluate(() => [...document.querySelectorAll('.ram-led rect:first-child')].slice(0, 5).map((r) => r.getAttribute('fill')).join()); const a = await f(); await p.waitForTimeout(500); console.log('  moving:', a !== await f()); });
+  await step('mem per led', async () => { await p.locator('[data-mfx]').selectOption('led'); await p.waitForTimeout(900); await p.locator('[data-msel-mod="0"]').click(); await p.waitForTimeout(700); await p.locator('[data-fill] button[data-v="grad"]').click(); await p.waitForTimeout(600); await p.locator('[data-gapply]').click(); await p.waitForTimeout(700); });
+  await step('mem override', async () => { await p.locator('[data-ovbox] summary').click(); await p.locator('[data-ov-save]').click(); await p.waitForTimeout(500); });
+  await p.screenshot({ path: __dirname + '/m-led.png' });
+  await p.locator('[data-mfx]').selectOption('static').catch(() => {}); await p.waitForTimeout(500);
+  await b.close();
+})();

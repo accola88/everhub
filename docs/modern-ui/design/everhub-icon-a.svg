@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <title>EverHub icon, proposal A: endless loop</title>
+  <!-- Own artwork. A line that never ends (ever) with the crossing as the hub. Accent tile, white line. -->
+  <rect width="512" height="512" rx="112" fill="#4f66e8"/>
+  <path d="M256 256C214 202 170 168 128 168C84 168 52 205 52 256C52 307 84 344 128 344C170 344 214 310 256 256C298 202 342 168 384 168C428 168 460 205 460 256C460 307 428 344 384 344C342 344 298 310 256 256Z"
+        stroke="#fff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" transform="translate(256 256) scale(.86) translate(-256 -256)"/>
+</svg>

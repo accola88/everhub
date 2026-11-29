@@ -1245,7 +1245,7 @@ func ProcessLcdProfileUpdate(r *http.Request) *Payload {
 		}
 
 		margin := req.Margin
-		if margin < 10 || thickness > 50 {
+		if margin < 10 || margin > 50 {
 			return &Payload{Message: language.GetValue("txtInvalidMarginValue"), Code: http.StatusOK, Status: 0}
 		}
 
