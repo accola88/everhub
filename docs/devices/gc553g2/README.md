@@ -48,6 +48,25 @@ program holds the node (one that locks it the same way) the operation fails at o
 node; the lock is advisory and only keeps out programs that lock as well. The node is checked against sysfs
 (`/sys/class/hidraw/hidrawN/dev`) so a node that was re-created for another device is never written to.
 
+## Picture: capture formats and image controls (V4L2)
+
+Besides the command channel the card is an ordinary UVC camera for Linux: `uvcvideo` creates `/dev/videoN` (capture)
+and a metadata node. EverHub reads and sets the picture side through the standard V4L2 ioctls of the capture node,
+which work while OBS or another program captures; they do **not** detach `uvcvideo` and do not interrupt the video, so
+they need neither `interruptOk` nor a confirmation.
+
+- `GET /api/ui/capture/video?deviceId=…`: the capture formats the card offers (pixel format, sizes, frame rates – which
+  one is used, the capture program chooses) and the image controls the driver reports.
+- `POST /api/ui/capture/control {deviceId, control, value}`: sets one image control and returns the value read back.
+- Only an allow-list of image controls: brightness, contrast, saturation, hue, gamma, sharpness, white balance
+  (automatic, temperature), power line frequency, backlight compensation. Values are clamped to the driver's range
+  and step. Never sent: STREAMON, S_FMT, REQBUFS or anything else that starts streaming or changes the format.
+- The node is found through sysfs (07ca:2553 with the card's serial, the node that can capture) and checked after
+  opening (device number), so a node of another device is never used.
+- `/dev/videoN` belongs to the group `video`; the package makes the user `everhub` a member.
+- While one of the driver's own command sessions runs (see above), the node is missing for a moment: such a request
+  answers with the reason `noNode`.
+
 ## Safety rules
 
 - Settings are written only on firmware **1.0.10.2**. The firmware is read in the same session before every write; on any
