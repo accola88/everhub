@@ -1,5 +1,5 @@
 // Shared pieces for cooling devices: channel helpers, fan glyph, tile board with arrange mode.
-import { $, $$, esc, heat, toast, act, fmtT, tUnit } from '../core.js';
+import { $, $$, esc, heat, chanHeatKind, toast, act, fmtT, tUnit } from '../core.js';
 import { t } from '../i18n.js';
 import { api, post } from '../api.js';
 import { store, refreshDevice, go } from '../app.js';
@@ -40,7 +40,7 @@ export function updateSpin(rot, rpm) {
 }
 export function fanSvg(c, size = 22, stroke = 1.4, color) {
   const rpm = c.rpm || 0, dur = spinDur(rpm);
-  const col = color || heat(c.temperature);
+  const col = color || heat(c.temperature, chanHeatKind(c));
   const blades = isPump(c)
     ? [0, 60, 120, 180, 240, 300].map((a) => `<path d="M0 -4 Q 6 -10 3 -15" transform="rotate(${a})"/>`).join('')
     : [0, 72, 144, 216, 288].map((a) => `<path d="M2 -3 C 9 -6 13 -12 9 -17 C 5 -16 0 -11 -1 -4 Z" transform="rotate(${a})"/>`).join('');
@@ -82,7 +82,7 @@ function tile(serial, c, edit) {
     ${edit ? '<span class="grip" aria-hidden="true"><svg width="8" height="14" viewBox="0 0 8 14"><g fill="currentColor"><circle cx="2" cy="2" r="1.2"/><circle cx="6" cy="2" r="1.2"/><circle cx="2" cy="7" r="1.2"/><circle cx="6" cy="7" r="1.2"/><circle cx="2" cy="12" r="1.2"/><circle cx="6" cy="12" r="1.2"/></g></svg></span>' : ''}
     <span class="t-name">${edit ? `<button type="button" class="rename" data-rename="${c.channelId}" title="${t('arrange.rename')}">${esc(chName(c))}<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>` : esc(chName(c))}</span>
     ${fanSvg(c, 28, 1.3)}
-    <span class="t-vals"><span data-k="t" style="color:${heat(c.temperature)}">${fmtT(c.temperature)}<small class="u">${tUnit()}</small></span>${c.HasSpeed ? `<span data-k="r">${c.rpm ?? 0}<small class="u">${t('unit.rpm')}</small></span>` : ''}${c.volts && typeof c.volts === 'object' && c.powerOutString ? `<span data-k="w" title="${t('ov.output')}">${esc(c.powerOutString)}<small class="u">W</small></span>` : ''}</span>
+    <span class="t-vals"><span data-k="t" style="color:${heat(c.temperature, chanHeatKind(c))}">${fmtT(c.temperature)}<small class="u">${tUnit()}</small></span>${c.HasSpeed ? `<span data-k="r">${c.rpm ?? 0}<small class="u">${t('unit.rpm')}</small></span>` : ''}${c.volts && typeof c.volts === 'object' && c.powerOutString ? `<span data-k="w" title="${t('ov.output')}">${esc(c.powerOutString)}<small class="u">W</small></span>` : ''}</span>
   </div>`;
 }
 

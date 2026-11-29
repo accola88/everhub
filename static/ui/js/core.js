@@ -4,7 +4,16 @@ import { t } from './i18n.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-export const heat = (c) => (!c || c <= 0 ? 'var(--muted)' : c < 40 ? 'var(--cool)' : c < 60 ? 'var(--warm)' : 'var(--hot)');
+// temperature colour by the kind of sensor (°C; warm from the first value, hot from the second): a CPU at 60 °C is normal,
+// coolant at 60 °C is not. CPU / GPU red before they throttle (Intel / AMD ~95-100, NVIDIA ~83-90), coolant from 45
+export const HEAT = { cpu: [70, 85], gpu: [70, 83], liquid: [35, 45], drive: [50, 65], memory: [50, 65], psu: [60, 80], air: [40, 50] };
+// what a channel's temperature measures: the coolant of an AIO / pump / water block, the PSU, or air (fan probes, sensors)
+export const chanHeatKind = (c) => (c?.MainPSU || c?.IsPSU ? 'psu'
+  : c?.AIO || c?.IsCpuBlock || c?.IsGpuBlock || /pump|xd5|xc7|xg7|h1\d\di|elite|titan|aio|liquid|coolant/i.test(`${c?.name || ''} ${c?.description || ''}`) ? 'liquid' : 'air');
+export const heat = (c, kind = 'air') => {
+  const [warm, hot] = HEAT[kind] || HEAT.air;
+  return !c || c <= 0 ? 'var(--muted)' : c < warm ? 'var(--cool)' : c < hot ? 'var(--warm)' : 'var(--hot)';
+};
 
 /* measured temperatures arrive in °C; they are shown in the unit chosen in the dashboard settings
    (like temperatureString of the classic UI). Thresholds the backend stores in °C stay in °C. */

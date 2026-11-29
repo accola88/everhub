@@ -7,7 +7,7 @@
 // Profiles are global in OpenLinkHub: an own curve is shared by every fan that uses it ("used by").
 // Everything goes through the classic /api/temperatures/* endpoints; only the sensor of an existing profile is
 // changed through the additive /api/ui/temperatures/sensor (the classic API sets it on creation only).
-import { $, $$, esc, heat, ui, toast, units, tUnit, fmtT, mount, poll } from '../core.js';
+import { $, $$, esc, heat, chanHeatKind, ui, toast, units, tUnit, fmtT, mount, poll } from '../core.js';
 import { t } from '../i18n.js';
 import { get, post, put, del, putForm, api } from '../api.js';
 import { store, refreshDevice, go } from '../app.js';
@@ -181,12 +181,16 @@ function chartSvg(o) {
   }
   return `<svg class="chart cv-chart ${o.size === 'big' ? 'big' : ''} ${o.editable ? 'edit' : ''} ${o.flat ? 'flat' : ''}" viewBox="0 0 ${V.w} ${V.h}" role="img" aria-label="${esc(t('fans.curve'))}" data-cv-svg data-lo="${lo}" data-hi="${hi}" data-size="${o.size || 'small'}">
     <defs><linearGradient id="cvf-${o.size || 'small'}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f66e8" stop-opacity=".22"/><stop offset="1" stop-color="#4f66e8" stop-opacity="0"/></linearGradient></defs>
-    ${g}${line}<g data-cv-mark>${markSvg(V, X, Y, H, o.cur, o.val)}</g></svg>`;
+    ${g}${line}<g data-cv-mark>${markSvg(V, X, Y, H, o.cur, o.val, sensorHeatKind(o.sensor))}</g></svg>`;
 }
-function markSvg(V, X, Y, H, cur, val) {
+// the colour of a curve's live mark by what its sensor measures (sens.0-11: CPU, GPU, coolant, drive, probe, CPU+GPU, hwmon,
+// external program, one GPU, any probe, PSU, all GPUs); the argument is the sensor number or the profile's sensor data
+const SENSOR_HEAT = { 0: 'cpu', 1: 'gpu', 2: 'liquid', 3: 'drive', 5: 'cpu', 8: 'gpu', 10: 'psu', 11: 'gpu' };
+export const sensorHeatKind = (x) => SENSOR_HEAT[typeof x === 'object' && x ? x.sensor : x] || 'air';
+function markSvg(V, X, Y, H, cur, val, kind) {
   if (cur == null || !(cur > 0) || val == null) return '';
   // faint drop line, dot with a ring in the card colour so it sits on the line cleanly
-  return `<line x1="${X(cur)}" x2="${X(cur)}" y1="${Y(val)}" y2="${V.t + H}" stroke="${heat(cur)}" stroke-dasharray="2 3" opacity=".55"/><circle cx="${X(cur)}" cy="${Y(val)}" r="${V.dot}" fill="${heat(cur)}" stroke="#2a2c30" stroke-width="2"/>`;
+  return `<line x1="${X(cur)}" x2="${X(cur)}" y1="${Y(val)}" y2="${V.t + H}" stroke="${heat(cur, kind)}" stroke-dasharray="2 3" opacity=".55"/><circle cx="${X(cur)}" cy="${Y(val)}" r="${V.dot}" fill="${heat(cur, kind)}" stroke="#2a2c30" stroke-width="2"/>`;
 }
 // mini curve of a fan row
 export function miniCurve(name, pump) {
@@ -217,7 +221,7 @@ export function summaryCard(dev, s) {
     <div class="cv-metrics">
       <div class="cv-mpair" data-cv-now>${liveText(s, p, tc, pump)}</div>
       ${metric(t('curve.speed'), `<i data-s-rpm>${s.rpm ?? 0}</i>`, t('unit.rpm'))}
-      ${metric(t('curve.temp'), `<i data-s-temp style="color:${heat(s.temperature)}">${fmtT(s.temperature)}</i>`, tUnit())}
+      ${metric(t('curve.temp'), `<i data-s-temp style="color:${heat(s.temperature, chanHeatKind(s))}">${fmtT(s.temperature)}</i>`, tUnit())}
     </div>
   </div>`;
 }
@@ -240,7 +244,7 @@ export function updateSummaryLive(root, dev, s) {
   const svg = $('svg[data-cv-svg]', root); if (!svg || tc == null) return;
   const V = SIZES[svg.dataset.size], { H, X, Y } = geom(V, +svg.dataset.lo, +svg.dataset.hi);
   const val = graphMode() ? interp(ptsOf(s.profile, pump ? 0 : 1), tc) : stepAt((p?.profiles || []).map((x) => ({ min: x.min, max: x.max, v: x[pump ? 'pump' : 'fans'] })), tc)?.v;
-  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, val);
+  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, val, sensorHeatKind(sensorOfProfile(p)));
 }
 
 /* ================================================================ sensor fields */
@@ -460,7 +464,7 @@ function updateEditorLive(root, dev, s) {
   const info = $('[data-cv-now]', root); if (info) info.innerHTML = editorLiveText(s, tc, val);
   const svg = $('svg[data-cv-svg]', root); if (!svg) return;
   const V = SIZES[svg.dataset.size], { H, X, Y } = geom(V, +svg.dataset.lo, +svg.dataset.hi);
-  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, val);
+  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, val, sensorHeatKind(ed.sensor));
 }
 
 function bindEditor(dev, s, fans, assign) {

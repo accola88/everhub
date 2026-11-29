@@ -55,8 +55,8 @@ function renderPower(dev) {
     </section>
     ${ui.side(`<h3>${t('psu.state')}</h3>
       <div class="stats" style="border:0;padding:0">
-        <div class="stat"><b data-k="vrm" style="color:${heat(main?.vrmTemperature)}">${fmtT(main?.vrmTemperature)}</b><span>${t('psu.vrm')} ${tUnit()}</span></div>
-        <div class="stat"><b data-k="case" style="color:${heat(main?.psuTemperature)}">${fmtT(main?.psuTemperature)}</b><span>${t('psu.temp')} ${tUnit()}</span></div>
+        <div class="stat"><b data-k="vrm" style="color:${heat(main?.vrmTemperature, 'psu')}">${fmtT(main?.vrmTemperature)}</b><span>${t('psu.vrm')} ${tUnit()}</span></div>
+        <div class="stat"><b data-k="case" style="color:${heat(main?.psuTemperature, 'psu')}">${fmtT(main?.psuTemperature)}</b><span>${t('psu.temp')} ${tUnit()}</span></div>
         <div class="stat"><b data-k="rpm">${rpmText(main, d)}</b><span>${t('unit.rpm')}</span></div>
       </div>`)}`);
   stopPoll = poll(async () => {
@@ -70,7 +70,7 @@ function renderPower(dev) {
       set('v', num(c.volts).toFixed(2), row); set('a', num(c.amps).toFixed(1), row); set('w', Math.round(num(c.watts)), row);
       const bar = $('[data-k="bar"]', row); if (bar) bar.style.width = `${Math.min(100, (num(c.watts) / max) * 100)}%`;
     });
-    const tv = (k, v) => { const el = $(`[data-k="${k}"]`); if (el) { el.textContent = fmtT(v); el.style.color = heat(v); } };
+    const tv = (k, v) => { const el = $(`[data-k="${k}"]`); if (el) { el.textContent = fmtT(v); el.style.color = heat(v, 'psu'); } };
     tv('vrm', p.main?.vrmTemperature); tv('case', p.main?.psuTemperature); set('rpm', rpmText(p.main, nd));
   }, 1500);
 }

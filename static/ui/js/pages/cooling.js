@@ -1,5 +1,5 @@
 // Cooling devices (LINK hub, Commander, Lighting Node, AIO ...): fans & pumps, lighting, LCD.
-import { $, $$, esc, heat, ui, mount, poll, act, toast, balanceRows, fmtT, tUnit } from '../core.js';
+import { $, $$, esc, heat, chanHeatKind, ui, mount, poll, act, toast, balanceRows, fmtT, tUnit } from '../core.js';
 import { t, fxName, tName, sortFx } from '../i18n.js';
 import { api, post, rgbToHex, hexToRgb } from '../api.js';
 import { store, refreshDevice, rerenderNav, go } from '../app.js';
@@ -192,13 +192,13 @@ function renderFans(dev) {
           ${fanSvg(c)}
           <span class="name">${esc(chName(c))}${c.name && c.name !== chName(c) ? `<small>${esc(c.name)}</small>` : ''}</span>
           <span class="rpm" data-rpm>${c.rpm ?? 0}<small class="u">${t('unit.rpm')}</small></span>
-          <span class="temp" data-temp style="color:${heat(c.temperature)}">${fmtT(c.temperature)}<small class="u">${tUnit()}</small></span>
+          <span class="temp" data-temp style="color:${heat(c.temperature, chanHeatKind(c))}">${fmtT(c.temperature)}<small class="u">${tUnit()}</small></span>
           <span class="fan-prof">${pumpModes(c).length ? '<span class="cv-mini"></span>' : miniCurve(c.profile, isPump(c))}${ui.select(speedOpts(c), c.profile, pumpModes(c).length ? t('fans.pumpMode') : t('fans.curve'), `data-prof="${c.channelId}"`)}</span>
         </div>${vrmAfter(c)}`).join('')}`).join('')}${vrms.filter((v) => !vrmShown.has(v.channelId)).map(vrmRow).join('')}</div>
       ${probes.length ? `<h2 class="section-title">${t('fans.probes')}</h2>
       <div class="rows">${probes.map((c) => `<div class="fan-row probe-row" data-probe="${c.channelId}">
           <span></span><span class="name">${esc(chName(c))}${c.name && c.name !== chName(c) ? `<small>${esc(c.name)}</small>` : ''}</span><span></span>
-          <span class="temp" data-temp style="color:${heat(c.temperature)}">${fmtT(c.temperature)}<small class="u">${tUnit()}</small></span><span></span></div>`).join('')}</div>` : ''}
+          <span class="temp" data-temp style="color:${heat(c.temperature, chanHeatKind(c))}">${fmtT(c.temperature)}<small class="u">${tUnit()}</small></span><span></span></div>`).join('')}</div>` : ''}
     </section>
     ${ui.side(`
       <div class="cv-sum-head"><h3>${esc(chName(s))}<span class="sub-t"> · ${esc(sPump ? tName('pump', s.profile) : profLabel(s.profile))}</span></h3>
@@ -206,12 +206,12 @@ function renderFans(dev) {
       ${sPump ? `<p class="small">${t('fans.pumpModeHint')}</p>
       <div class="stats">
         <div class="stat"><b data-s-rpm>${s.rpm ?? 0}</b><span>${t('unit.rpm')}</span></div>
-        <div class="stat"><b data-s-temp style="color:${heat(s.temperature)}">${fmtT(s.temperature)}</b><span>${tUnit()}</span></div>
+        <div class="stat"><b data-s-temp style="color:${heat(s.temperature, chanHeatKind(s))}">${fmtT(s.temperature)}</b><span>${tUnit()}</span></div>
         <div class="stat"><b>${esc(tName('pump', s.profile))}</b><span>${t('fans.pumpMode')}</span></div>
       </div>` : summaryCard(dev, s)}
       ${s.HasGpuSpeed || s.HasGpuTemperatures ? `<div class="stats" style="margin-top:10px">
         ${s.HasGpuSpeed ? `<div class="stat"><b data-s-gpurpm>${s.gpuRpm ?? 0}</b><span>${t('fans.gpuPump')}</span></div>` : ''}
-        ${s.HasGpuTemperatures ? `<div class="stat"><b data-s-gputemp style="color:${heat(s.gpuTemperature)}">${fmtT(s.gpuTemperature)}</b><span>${t('fans.gpuLiquid')} ${tUnit()}</span></div>` : ''}
+        ${s.HasGpuTemperatures ? `<div class="stat"><b data-s-gputemp style="color:${heat(s.gpuTemperature, 'liquid')}">${fmtT(s.gpuTemperature)}</b><span>${t('fans.gpuLiquid')} ${tUnit()}</span></div>` : ''}
       </div>` : ''}
       ${s.IsPSU ? psuCard(s) : ''}
       ${opModes.length ? `<div class="field-row" style="margin-top:12px">${t('fans.opMode')} ${ui.select(opModes, String(s.headerMode ?? ''), t('fans.opMode'), 'data-opmode')}</div>
@@ -254,10 +254,10 @@ function renderFans(dev) {
     if (cur) updateSummaryLive($('#main [data-cv-sum]'), dev, cur);
     channelsOf(d).forEach((c) => {
       const pr = $(`#main .fan-row[data-probe="${c.channelId}"] [data-temp]`);
-      if (pr) { pr.firstChild.nodeValue = fmtT(c.temperature); pr.style.color = heat(c.temperature); }
+      if (pr) { pr.firstChild.nodeValue = fmtT(c.temperature); pr.style.color = heat(c.temperature, chanHeatKind(c)); }
       if (c.channelId === sel[dev.serial]) {
         const gr = $('[data-s-gpurpm]'); if (gr) gr.textContent = c.gpuRpm ?? 0;
-        const gt = $('[data-s-gputemp]'); if (gt) { gt.textContent = fmtT(c.gpuTemperature); gt.style.color = heat(c.gpuTemperature); }
+        const gt = $('[data-s-gputemp]'); if (gt) { gt.textContent = fmtT(c.gpuTemperature); gt.style.color = heat(c.gpuTemperature, 'liquid'); }
       }
       updateSpin($(`#main .fan-tile[data-ch="${c.channelId}"] g.rot`), c.rpm);
       const vr = $(`#main .fan-row[data-vrm="${c.channelId}"]`);
@@ -265,10 +265,10 @@ function renderFans(dev) {
       const row = $(`#main .fan-row[data-ch="${c.channelId}"]`); if (!row) return;
       updateSpin($('g.rot', row), c.rpm);
       $('[data-rpm]', row).firstChild.nodeValue = c.rpm ?? 0;
-      const tp = $('[data-temp]', row); tp.firstChild.nodeValue = fmtT(c.temperature); tp.style.color = heat(c.temperature);
+      const tp = $('[data-temp]', row); tp.firstChild.nodeValue = fmtT(c.temperature); tp.style.color = heat(c.temperature, chanHeatKind(c));
       if (c.channelId === sel[dev.serial]) {
         const b = $('[data-s-rpm]'); if (b) b.textContent = c.rpm ?? 0;
-        const tt = $('[data-s-temp]'); if (tt) { tt.textContent = fmtT(c.temperature); tt.style.color = heat(c.temperature); }
+        const tt = $('[data-s-temp]'); if (tt) { tt.textContent = fmtT(c.temperature); tt.style.color = heat(c.temperature, chanHeatKind(c)); }
         if (c.IsPSU) updatePsu($('#main [data-psu]'), c);
       }
     });
