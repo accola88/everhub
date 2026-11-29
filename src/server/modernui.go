@@ -42,6 +42,7 @@ func setModernUiApiRoutes(r *http.ServeMux) {
 	setModernUiMouseRoutes(r)
 	setModernUiSabreRoutes(r)
 	setModernUiCaptureRoutes(r)
+	setModernUiAutostartRoutes(r)
 }
 
 // uiModern serves the modern UI single page application. Routing is hash based,

@@ -1,5 +1,28 @@
 _say() { echo -e "\e[1;7m[EverHub]\e[0m: $*"; }
 
+# Starting with the system is done by everhub-autostart.service, not by everhub.service itself: EverHub runs as the user
+# everhub and has no right to enable or disable units, so its "Start with the system" switch only creates or removes the
+# file /var/lib/everhub/autostart-off, which the condition of everhub-autostart.service looks at. everhub.service has no
+# [Install] section; versions of this package before that left it enabled (a symlink in multi-user.target.wants).
+# (test-install.sh redefines _legacy_link to point into a temporary directory)
+_legacy_link() { echo "/etc/systemd/system/multi-user.target.wants/everhub.service"; }
+
+# the enablement of everhub.service that an earlier package version left: true when it is there (a symlink to the unit)
+_legacy_enabled() {
+	local link
+	link=$(_legacy_link)
+	[ -L "$link" ] && [ "$(basename -- "$(readlink -- "$link")")" = "everhub.service" ]
+}
+
+# removes that enablement. `systemctl disable` may refuse a unit without [Install]; then the symlink is removed here.
+_legacy_remove() {
+	systemctl disable everhub.service >/dev/null 2>&1 || true
+	if _legacy_enabled; then
+		rm -f -- "$(_legacy_link)"
+	fi
+	return 0
+}
+
 post_install() {
 	# the user and the data directory first (the pacman hooks of systemd do the same later; both are repeatable)
 	systemd-sysusers everhub.conf >/dev/null 2>&1 || true
@@ -12,19 +35,36 @@ post_install() {
 
 	_say "\e[92mInstall complete\e[0m"
 	_say "WebUI -> \e[1;7mhttp://127.0.0.1:27003\e[0m"
-	_say "Start the service: \e[92msudo systemctl enable --now everhub\e[0m"
+	_say "Start the service now and with the system: \e[92msudo systemctl enable --now everhub-autostart\e[0m"
+	_say "Only start it now: sudo systemctl start everhub. Starting with the system can be switched in the EverHub settings."
 	_say "EverHub replaces OpenLinkHub, they cannot run side by side. Stop an OpenLinkHub that was not installed through pacman."
 }
 
 post_upgrade() {
 	udevadm control --reload-rules
 	systemctl daemon-reload
+
+	# once: an everhub.service that an earlier version enabled is replaced by the enabled everhub-autostart.service. Only
+	# enabled, not started: the running service keeps running. Without that symlink nothing is touched, so a second
+	# upgrade (or a service that was never enabled) changes nothing.
+	if _legacy_enabled; then
+		_legacy_remove
+		systemctl daemon-reload
+		if systemctl enable everhub-autostart.service >/dev/null 2>&1; then
+			_say "Starting with the system now goes through everhub-autostart.service (switch in the EverHub settings); it is enabled."
+		else
+			_say "\e[91mcould not enable everhub-autostart.service:\e[0m run \e[92msudo systemctl enable everhub-autostart\e[0m to start EverHub with the system again."
+		fi
+	fi
 	_say "\e[92mUpgrade complete\e[0m; your data in /var/lib/everhub was not changed."
 	_say "Restart the service: \e[92msudo systemctl restart everhub\e[0m"
 }
 
 pre_remove() {
-	systemctl disable --now everhub.service >/dev/null 2>&1 || true
+	systemctl disable everhub-autostart.service >/dev/null 2>&1 || true
+	# an enablement of everhub.service that an earlier version left (everhub.service has no [Install] section any more)
+	_legacy_remove
+	systemctl stop everhub.service >/dev/null 2>&1 || true
 }
 
 post_remove() {

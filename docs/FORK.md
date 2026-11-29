@@ -112,9 +112,13 @@ OpenLinkHub's on purpose: the title of the sign-in page (`dashboard.pageTitle`, 
 input devices (`src/inputmanager`: "OpenLinkHub Virtual Keyboard" ...), "OpenLinkHub Backend Device" in the device JSON, the
 upstream docs and the file names `99-openlinkhub.rules`, `OpenLinkHub.service`.
 
-`packaging/arch/` builds the local Arch package from the checkout (`makepkg`, see its README): `/usr/bin/everhub`, unit, sysusers,
+`packaging/arch/` builds the local Arch package from the checkout (`makepkg`, see its README): `/usr/bin/everhub`, the unit `everhub.service`
+(no `[Install]` section) and the unit that is enabled instead, `everhub-autostart.service` (starts the service at boot unless
+`/var/lib/everhub/autostart-off` exists; that file is what the switch "Start with the system" in the settings creates and removes,
+`src/server/modernui_autostart.go`, because EverHub runs as an unprivileged user and cannot enable units), sysusers,
 tmpfiles, `99-everhub.rules` (made from `99-openlinkhub.rules`), the data in `/var/lib/everhub` (`static/`, the needed `web/` templates, `database/`)
-and `migrate-from-openlinkhub`, which copies the data of an installed OpenLinkHub once (`test-migrate.sh` tests it).
+and `migrate-from-openlinkhub`, which copies the data of an installed OpenLinkHub once (`test-migrate.sh` tests it; `test-install.sh` tests the
+move of an old `everhub.service` enablement to `everhub-autostart.service` in `everhub.install`).
 The package conflicts with `openlinkhub`, `openlinkhub-bin` and `openlinkhub-git`. The version comes from `git describe` and reaches the
 program through `-ldflags` (`src/version/fork_version.go`): tag a release `everhub-<version>`; the upstream release shown in "About"
 is the newest upstream tag (`<digits>.<digits>.<digits>`).

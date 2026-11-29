@@ -1,0 +1,12 @@
+[Unit]
+Description=EverHub: start the service with the system (switch in the EverHub settings)
+# the switch "Start with the system" in the EverHub settings creates this file; EverHub itself has no right to enable or
+# disable units, so the unit that is enabled stays and only this condition changes
+ConditionPathExists=!/var/lib/everhub/autostart-off
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl start --no-block everhub.service
+
+[Install]
+WantedBy=multi-user.target

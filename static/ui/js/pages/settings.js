@@ -205,14 +205,35 @@ async function accessPage() {
   });
 }
 
-/* ---------- Sicherung ---------- */
+/* ---------- Sicherung und Systemstart ---------- */
+// the start helper (everhub-autostart.service) that has to be enabled for the switch to matter; EverHub cannot enable it itself
+const AUTOSTART_CMD = 'sudo systemctl enable everhub-autostart';
+
 async function dataPage() {
+  // GET /api/ui/autostart: the flag file of the service and the state of the helper; a build without it shows no switch
+  const as = await get('/api/ui/autostart').then((r) => (r.status === 1 && r.data ? r.data : null)).catch(() => null);
   page('data', `
     ${head(t('set.backup'))}
     <div class="set-list">
       ${ui.set(t('set.backupDl'), `<a class="btn" href="/api/backup" download>${t('set.download')}</a>`, t('set.backupHint'))}
       ${ui.set(t('set.restore'), `<label class="btn set-file">${t('set.chooseFile')}<input type="file" accept=".zip,application/zip" data-restore hidden></label>`, t('set.restoreHint'))}
-    </div>`);
+    </div>
+    ${as ? `${head(t('set.autostartTitle'))}
+    <div class="set-list">
+      ${ui.set(t('set.autostart'), ui.toggle(!!as.enabled, t('set.autostart'), 'data-autostart'), t('set.autostartHint'))}
+    </div>
+    <p class="set-note warn" data-autostart-note${as.helper === 'enabled' ? ' hidden' : ''}>${t('set.autostartHelper')} <code style="white-space:nowrap">${AUTOSTART_CMD}</code></p>` : ''}`);
+  $('[data-autostart]')?.addEventListener('change', async (e) => {
+    const box = e.target, on = box.checked;
+    box.disabled = true;
+    const r = await post('/api/ui/autostart', { enabled: on }).catch(() => null);
+    box.disabled = false;
+    if (r?.status === 1 && r.data) {
+      box.checked = !!r.data.enabled;
+      $('[data-autostart-note]').hidden = r.data.helper === 'enabled';
+      toast(t('common.saved'));
+    } else { box.checked = !on; toast(t('set.autostartFailed'), 'warn'); }
+  });
   $('[data-restore]').addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     if (!confirm(t('set.restoreConfirm', { name: f.name }))) return;

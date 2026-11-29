@@ -17,6 +17,3 @@ ExecStart=/usr/bin/everhub
 ExecReload=/bin/kill -s HUP $MAINPID
 RestartSec=5
 Restart=always
-
-[Install]
-WantedBy=multi-user.target
