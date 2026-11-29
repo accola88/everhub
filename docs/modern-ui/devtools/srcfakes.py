@@ -47,6 +47,10 @@ def build_one(repo, drv, serial, category):
         if re.match(r'map\[\w+\]string', typ): d[key] = map_literal(src, go)
         elif typ == '[]string':
             m = re.search(r'\b' + go + r'\s*:\s*\[\]string\s*\{([^}]*)\}', src) or re.search(r'\b' + go[0].lower() + go[1:] + r'\s*=\s*\[\]string\s*\{([^}]*)\}', src)
+            # a name with a leading acronym (RGBModes -> var rgbModes) is only looked up for the SCUF Envision, whose effect list the
+            # modern UI needs; the other phase 5 fakes keep the lists they had (None)
+            if not m and drv.startswith('scufenvisionpro'):
+                m = re.search(r'\b' + re.sub(r'^[A-Z]+(?=[A-Z][a-z])', lambda x: x.group().lower(), go) + r'\s*=\s*\[\]string\s*\{([^}]*)\}', src)
             d[key] = re.findall(r'"([^"]+)"', m.group(1)) if m else None
         else:
             v = scalar(src, go, consts) if re.match(r'^(u?int\d*|bool|string|float\d+)$', typ) else None
