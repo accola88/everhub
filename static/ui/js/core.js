@@ -40,7 +40,11 @@ export const ICON = {
   apps: I('<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M17 14v6M14 17h6"/>')
 };
 export const CHEV = '<svg class="chev" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg>';
-export const battIcon = (p) => `<span class="batt"><svg width="16" height="9" viewBox="0 0 18 10" aria-hidden="true"><rect x=".6" y=".6" width="14.8" height="8.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2.2" y="2.2" width="${(Math.max(0, Math.min(100, p)) / 100) * 11.6}" height="5.6" rx="1" fill="${p < 20 ? 'var(--hot)' : 'var(--ok)'}"/><rect x="16" y="3.4" width="1.5" height="3.2" rx=".75" fill="currentColor"/></svg>${p} %</span>`;
+// battery level as a traffic light: green from 50 %, yellow from 20 %, red below
+export const battLevel = (p) => (p >= 50 ? 'ok' : p >= 20 ? 'mid' : 'low');
+export const battColor = (p) => `var(--${{ ok: 'ok', mid: 'warm', low: 'hot' }[battLevel(p)]})`;
+export const battText = (p) => `<span class="batt-pct lvl-${battLevel(p)}">${p} %</span>`;
+export const battIcon = (p) => `<span class="batt"><svg width="16" height="9" viewBox="0 0 18 10" aria-hidden="true"><rect x=".6" y=".6" width="14.8" height="8.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2.2" y="2.2" width="${(Math.max(0, Math.min(100, p)) / 100) * 11.6}" height="5.6" rx="1" fill="${battColor(p)}"/><rect x="16" y="3.4" width="1.5" height="3.2" rx=".75" fill="currentColor"/></svg>${battText(p)}</span>`;
 
 /* form controls; data-* attributes are used by the pages to wire behaviour */
 export const ui = {

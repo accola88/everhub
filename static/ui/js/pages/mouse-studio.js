@@ -14,12 +14,12 @@ import * as sb from './sabre.js';
 const DRAWINGS = {
   // top view left (x 150-655, y 100-1062), side view right (x 900-1863, y 547-873)
   'sabrev3pro.html': {
-    src: '/static/ui/img/sabrev3.svg', vb: { x: -300, y: 60, w: 2220, h: 1030 },
+    src: '/static/ui/img/sabrev3.svg', vb: { x: -300, y: -100, w: 2220, h: 1190 },   // room above the top view for the wheel's label
     parts: { 1: ['taste-links'], 2: ['taste-rechts'], 4: ['mausrad-oben', 'mausrad-seitlich'], 8: ['daumentaste-hinten', 'daumentaste-oben-hinten'], 16: ['daumentaste-vorne', 'daumentaste-oben-vorne'] },
     callouts: {
       1: { pts: [[232, 180], [175, 120], [30, 120]], side: 'l' },
       2: { pts: [[590, 200], [660, 120], [790, 120]], side: 'r' },
-      4: { pts: [[434, 268], [790, 268]], side: 'r' },
+      4: { pts: [[434, 215], [434, 20]], side: 't' },   // the wheel: label centred above the mouse
       16: { pts: [[1281, 646], [1281, 430], [1170, 430]], side: 'l' },
       8: { pts: [[1448, 640], [1448, 430], [1560, 430]], side: 'r' }
     }
@@ -241,6 +241,7 @@ const CSS = `
   .ms-stage .ms-line.fixed { stroke-opacity: .15; }
   .ms-lab { position: absolute; transform: translateY(-50%); display: grid; gap: 1px; padding: 2px 8px; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; white-space: nowrap; font: inherit; }
   .ms-lab.s-l { transform: translate(-100%, -50%); text-align: right; }
+  .ms-lab.s-t { transform: translate(-50%, -100%); text-align: center; justify-items: center; }
   @media (max-width: 640px) { .ms-stage { width: 78%; } .ms-lab { padding: 2px 4px; } .ms-lab-a { display: none; } .ms-lab-n { font-size: 12px; } }
   .ms-lab-n { font-size: 13px; font-weight: 500; }
   .ms-lab-a { font-size: 12px; color: var(--muted); }

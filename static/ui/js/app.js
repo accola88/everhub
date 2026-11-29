@@ -1,6 +1,6 @@
 // Modern UI entry: loads devices, builds the navigation from what each device can do and
 // routes between pages. Pages live in ./pages/*.js and export render(ctx).
-import { $, $$, esc, ICON, CHEV, battIcon, toast, units, poll } from './core.js';
+import { $, $$, esc, ICON, CHEV, battIcon, battLevel, toast, units, poll } from './core.js';
 import { initI18n, t, tName } from './i18n.js';
 import { api } from './api.js';
 import { loadSlots, stopEffects, liveExtra } from './effects.js';
@@ -147,7 +147,7 @@ function renderNav() {
     <button class="item" data-go="overview" ${v.name === 'overview' ? 'aria-current="page"' : ''}>${ICON.overview}<span class="name">${t('nav.overview')}</span></button>
     ${devs.map((d) => {
       const open = store.expanded === d.serial, data = store.data[d.serial] || {};
-      const batt = typeof data.BatteryLevel === 'number' && data.BatteryLevel > 0 ? `<span class="batt-mini">${data.BatteryLevel} %</span>` : '';
+      const batt = typeof data.BatteryLevel === 'number' && data.BatteryLevel > 0 ? `<span class="batt-mini lvl-${battLevel(data.BatteryLevel)}">${data.BatteryLevel} %</span>` : '';
       return `
       <button class="item ${open ? 'open' : ''}" data-dev="${esc(d.serial)}" aria-expanded="${open}">${ICON[d.category] || ICON.generic}<span class="name">${esc(d.product)}</span>${batt}${CHEV}</button>
       <div class="sub ${open ? 'open' : ''}"><div><div class="sub-list">
