@@ -222,7 +222,7 @@ function renderModules(dev) {
         <span class="hint">${i + 1}</span>
         <span class="name">${esc(chName(m))}<small>${esc(m.sku || '')}</small></span>
         <span class="end">${esc(info.ddr)}</span><span class="end">${esc(info.size)}</span>
-        <span class="end" style="color:${heat(m.temperature)}">${fmtT(m.temperature)}<small class="u">${tUnit()}</small></span></div>`; }).join('')}</div>
+        <span class="end" style="color:${heat(m.temperature, 'memory')}">${fmtT(m.temperature)}<small class="u">${tUnit()}</small></span></div>`; }).join('')}</div>
     </section>`);
   // module tops show the first LED colour of each module
   mods.forEach((m, i) => api.getLedData(dev.serial, m.channelId).then((l) => { const k = Object.keys(l).sort((a, b) => a - b)[0]; const el = $(`[data-top="${i}"]`); if (k !== undefined && el && m.rgb !== 'off') el.setAttribute('fill', rgbToHex(l[k])); }).catch(() => {}));

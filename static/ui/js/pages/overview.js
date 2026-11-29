@@ -3,7 +3,7 @@
 // Every device is drawn from what its data contains, like the classic dashboard cards:
 //   cooling boards (fans, pumps, probes; with arrange mode), memory modules, PSU outputs and rails,
 //   single sensors (LCD cooling blocks) and any other channel with temperature / speed / power values.
-import { $, $$, esc, heat, mount, poll, act, ICON, fmtT, tUnit, balanceGrid } from '../core.js';
+import { $, $$, esc, heat, chanHeatKind, mount, poll, act, ICON, fmtT, tUnit, balanceGrid } from '../core.js';
 import { t } from '../i18n.js';
 import { api, get, post, del } from '../api.js';
 import { store, go, refreshDevice } from '../app.js';
@@ -57,18 +57,18 @@ function draw() {
 const sys = { cpu: null, gpu: null, cpuLoad: null, gpuLoad: null, disks: [] };
 const dash = (k) => store.dashboard?.[k] !== false;
 const sysVisible = () => dash('showCpu') || dash('showGpu') || dash('showDisk');
-function cell(lbl, c, model, load) {
+function cell(lbl, c, model, load, kind) {
   return `<div class="sys-cell"><div class="lbl">${esc(lbl)}</div>
-    <div class="big" style="color:${heat(c)}">${fmtT(c)}<small>${tUnit()}</small></div>
+    <div class="big" style="color:${heat(c, kind)}">${fmtT(c)}<small>${tUnit()}</small></div>
     <div class="model" title="${esc(model)}">${esc(model || '')}</div>
     ${typeof load === 'number' ? `<div class="load" title="${t('ov.load')} ${Math.round(load)} %"><i style="width:${Math.max(0, Math.min(100, load))}%"></i></div>` : ''}</div>`;
 }
 function sysCells() {
   const s = store.info?.system || {};
   const gpu = s.GPU ? Object.values(s.GPU)[0] : null;
-  return (dash('showCpu') ? cell(t('ov.cpu'), sys.cpu, s.CPU?.Model, sys.cpuLoad) : '')
-    + (dash('showGpu') ? cell(t('ov.gpu'), sys.gpu, gpu?.Model, sys.gpuLoad) : '')
-    + (dash('showDisk') ? sys.disks.map((d) => cell(t('ov.disk'), d.Temperature, d.Model)).join('') : '');
+  return (dash('showCpu') ? cell(t('ov.cpu'), sys.cpu, s.CPU?.Model, sys.cpuLoad, 'cpu') : '')
+    + (dash('showGpu') ? cell(t('ov.gpu'), sys.gpu, gpu?.Model, sys.gpuLoad, 'gpu') : '')
+    + (dash('showDisk') ? sys.disks.map((d) => cell(t('ov.disk'), d.Temperature, d.Model, undefined, 'drive')).join('') : '');
 }
 
 /* ---------- device groups ---------- */
@@ -109,16 +109,16 @@ function itemsOf(dev, kind, d) {
 /* readings of one entry: { list: [{label, v, unit, color}], rails: [...], rows: bool } */
 function readings(c, kind) {
   const list = [], num = (v) => typeof v === 'number' && isFinite(v);
-  const temp = (label, v) => list.push({ label, v: fmtT(v), unit: tUnit(), color: heat(v) });
-  if (kind === 'memory') { temp(t('ov.temp'), c.temperature); return { list }; }
+  const temp = (label, v, hk) => list.push({ label, v: fmtT(v), unit: tUnit(), color: heat(v, hk) });
+  if (kind === 'memory') { temp(t('ov.temp'), c.temperature, 'memory'); return { list }; }
   if (c.MainPSU) {
     list.push({ label: t('ov.fan'), v: String(c.rpm ?? 0), unit: t('unit.rpm') });
-    temp(t('ov.vrmTemp'), c.vrmTemperature);
-    temp(t('ov.psuTemp'), c.psuTemperature);
+    temp(t('ov.vrmTemp'), c.vrmTemperature, 'psu');
+    temp(t('ov.psuTemp'), c.psuTemperature, 'psu');
   } else {
-    if (c.temperature > 0) temp(c.AIO || c.IsCpuBlock ? t('ov.liquid') : t('ov.temp'), c.temperature);
+    if (c.temperature > 0) temp(c.AIO || c.IsCpuBlock ? t('ov.liquid') : t('ov.temp'), c.temperature, chanHeatKind(c));
     if (c.HasSpeed) list.push({ label: t('ov.speed'), v: String(c.rpm ?? 0), unit: t('unit.rpm') });
-    if (c.gpuTemperature > 0) temp(t('ov.gpuLiquid'), c.gpuTemperature);
+    if (c.gpuTemperature > 0) temp(t('ov.gpuLiquid'), c.gpuTemperature, 'liquid');
     if (c.gpuRpm > 0) list.push({ label: t('ov.gpuPump'), v: String(c.gpuRpm), unit: t('unit.rpm') });
   }
   // order of the classic rail cards: volts, amps, watts
@@ -234,7 +234,7 @@ async function tick() {
       channelsOf(data).forEach((c) => {
         const tile = $(`.tile[data-ch="${CSS.escape(String(c.channelId))}"]`, root); if (!tile) return;
         const v = (k) => $(`.t-vals > [data-k="${k}"]`, tile);
-        if (v('t')) { v('t').firstChild.nodeValue = fmtT(c.temperature); v('t').style.color = heat(c.temperature); }
+        if (v('t')) { v('t').firstChild.nodeValue = fmtT(c.temperature); v('t').style.color = heat(c.temperature, chanHeatKind(c)); }
         if (v('r')) v('r').firstChild.nodeValue = c.rpm ?? 0;
         if (v('w') && c.powerOutString) v('w').firstChild.nodeValue = c.powerOutString;
         const rot = $('.fan-glyph .rot', tile);
