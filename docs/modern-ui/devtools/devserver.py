@@ -678,7 +678,9 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if o.get('internal') in T['perf'].get(serial, {}): o['value'] = T['perf'][serial][o['internal']]
             return self.send_json(data)
         if p == '/api/ui/devices':
-            data = ui_devices() + [{'serial': 'kbtest-' + n, 'product': n, 'hidden': True, 'template': '', 'category': 'keyboard', 'methods': [], 'flags': {}, 'channels': []} for n in KBMAP]
+            # the K100 layouts carry the K100's template, so the keyboard page uses the K100 drawing for them as for the real one
+            data = ui_devices() + [{'serial': 'kbtest-' + n, 'product': n, 'hidden': True, 'template': 'k100.html' if n == 'k100' or n.startswith('k100-') else '',
+                                    'category': 'keyboard', 'methods': [], 'flags': {}, 'channels': []} for n in KBMAP]
             if SHOWCASE: data = sorted((e for e in data if e['serial'] in SHOWCASE), key=lambda e: SHOWCASE.index(e['serial']))
             return self.send_json({'code': 200, 'status': 1, 'data': data})
         if p == '/api/ui/layout': return self.send_json({'code': 200, 'status': 1, 'data': layout})
