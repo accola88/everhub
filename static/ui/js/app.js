@@ -168,10 +168,11 @@ function renderNav() {
 // a section value (current effect, dial function ...) that does not fit next to its label is left out
 // instead of being cut off; the whole value stays in the tooltip
 function fitNavValues() {
-  $$('#nav .sub-item').forEach((b) => {
-    const val = b.querySelector('.val'); if (!val) return;
-    val.hidden = false;
-    const cut = b.scrollWidth > b.clientWidth + 1;
+  // reads and writes in separate passes (one layout instead of one per item): show all values, measure, then hide the cut ones
+  const items = $$('#nav .sub-item').map((b) => ({ b, val: b.querySelector('.val'), cut: false })).filter((x) => x.val);
+  items.forEach((x) => { x.val.hidden = false; });
+  items.forEach((x) => { x.cut = x.b.scrollWidth > x.b.clientWidth + 1; });
+  items.forEach(({ b, val, cut }) => {
     val.hidden = cut;
     if (cut) b.title = `${b.firstElementChild.textContent}: ${val.textContent}`; else b.removeAttribute('title');
   });

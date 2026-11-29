@@ -55,14 +55,29 @@ function usersOf(name) {
   return out;
 }
 
-/* live readings, refreshed by the page polls */
-export async function refreshLive() {
+/* live readings, refreshed by the page polls. Only the readings a sensor really needs are requested (every GPU
+   reading starts nvidia-smi in the backend): READS names them per sensor id; the others (probe, pump, hwmon ...)
+   come from the device data and need no request. Returns what was read this time. */
+const READS = { 0: ['cpu'], 1: ['gpu'], 3: ['storage'], 5: ['cpu', 'gpu'], 8: ['gpus'], 11: ['gpus'] };
+const got = new Set();   // readings requested at least once
+const kindsOf = (sensors) => new Set([...sensors].flatMap((x) => READS[x] || []));
+// the sensor a speed profile reads (nothing for fixed %, unknown profiles and pump modes)
+export const curveSensors = (name) => (isFixed(name) || !profs?.[name] ? [] : [profs[name].sensor ?? 0]);
+// true while one of these sensors has not been read yet
+export const liveMissing = (sensors) => [...kindsOf(sensors)].some((k) => !got.has(k));
+export async function refreshLive(sensors = Object.keys(READS)) {
+  const want = kindsOf(sensors);
   const [cpu, gpu, gpus, storage] = await Promise.all([
-    api.cpuTemp().catch(() => null), api.gpuTemp().catch(() => null),
-    get('/api/gpuTemps').then((r) => r.data).catch(() => null), get('/api/storageTemp').then((r) => r.data).catch(() => null)]);
-  now.cpu = cpu > 0 ? +cpu : null; now.gpu = gpu > 0 ? +gpu : null;
-  now.gpus = {}; for (const [k, v] of Object.entries(gpus || {})) { const n = parseFloat(v); if (n > 0) now.gpus[k] = n; }
-  now.storage = {}; for (const s of storage || []) if (s.Temperature > 0) now.storage[s.Key] = s.Temperature;
+    want.has('cpu') ? api.cpuTemp().catch(() => null) : null, want.has('gpu') ? api.gpuTemp().catch(() => null) : null,
+    want.has('gpus') ? get('/api/gpuTemps').then((r) => r.data).catch(() => null) : null,
+    want.has('storage') ? get('/api/storageTemp').then((r) => r.data).catch(() => null) : null]);
+  const out = {};
+  if (want.has('cpu')) now.cpu = out.cpu = cpu > 0 ? +cpu : null;
+  if (want.has('gpu')) now.gpu = out.gpu = gpu > 0 ? +gpu : null;
+  if (want.has('gpus')) { now.gpus = {}; for (const [k, v] of Object.entries(gpus || {})) { const n = parseFloat(v); if (n > 0) now.gpus[k] = n; } }
+  if (want.has('storage')) { now.storage = {}; for (const s of storage || []) if (s.Temperature > 0) now.storage[s.Key] = s.Temperature; }
+  want.forEach((k) => got.add(k));
+  return out;
 }
 // sd: {sensor, deviceId, channelId, gpuIndex}
 function sensorNow(sd, dev) {
@@ -312,7 +327,6 @@ const dirtyPts = () => JSON.stringify([ed.pts, ed.steps]) !== ed.savedPts;
 export async function renderCurveEditor(dev, target, assign) {
   stopEd?.();
   await loadCurves(true);
-  await refreshLive();
   const data = store.data[dev.serial];
   const fans = channelsOf(data).filter((c) => c.HasSpeed && !c.IsVrmCooler && !(c.PumpModes && Object.keys(c.PumpModes).length));
   const all = target === 'all';
@@ -324,16 +338,27 @@ export async function renderCurveEditor(dev, target, assign) {
   ed = { serial: dev.serial, target, kind: pump ? 0 : 1, pump, base: null, pts: [], other: [], steps: [], sensor: null, sel: 0,
     fixedV: Math.max(pump ? 50 : 20, isFixed(current) ? Math.round(fixedValue(current) / 5) * 5 : 60), name: '', zero: false, from: '', scope: all ? 'all' : 'one', initial: current };
   useTemplate(isFixed(current) ? 'fixed' : profs?.[current] ? current : 'Normal');
+  const mine = ed;
+  await refreshLive(edSensors());
+  if (ed !== mine) return;   // another editor was opened meanwhile
   drawEditor(dev, s, fans, assign);
   stopEd = poll(async () => {
-    await refreshLive();
+    if (!$('#main [data-cv-editor]')) return stopEd?.();
+    await refreshLive(edSensors());
     const d = await refreshDevice(dev.serial);
     const root = $('#main [data-cv-editor]');
-    if (!root) return stopEd?.();
     const cur = channelsOf(d).find((c) => c.channelId === s.channelId);
     if (cur) s.rpm = cur.rpm;
-    if (!dragging) updateEditorLive(root, dev, s);
+    if (root && !dragging) updateEditorLive(root, dev, s);
   }, 2000);
+}
+// the sensor reading the chart's "now" line (nothing for a fixed %)
+const edSensors = () => (ed && ed.base !== 'fixed' && ed.sensor ? [ed.sensor.sensor] : []);
+// a redraw may bring a sensor that was not read yet (other template or sensor): read it now, not at the next poll
+function catchUpLive(dev, s) {
+  if (!liveMissing(edSensors())) return;
+  const mine = ed;
+  refreshLive(edSensors()).then(() => { const root = $('#main [data-cv-editor]'); if (root && ed === mine && !dragging) updateEditorLive(root, dev, s); });
 }
 
 let dragging = false;
@@ -410,6 +435,7 @@ function drawEditor(dev, s, fans, assign) {
       </aside>
     </section>`, 'wide');
   bindEditor(dev, s, fans, assign);
+  catchUpLive(dev, s);
 }
 // editor actions as plain symbols (same drawing as the keyboard dock): delete, cancel, save
 const CV_ICO = Object.fromEntries(Object.entries({
