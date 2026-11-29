@@ -4,10 +4,11 @@ const REAL_HUB = process.env.HUB_SERIAL || 'HUB-SERIAL';   // serial of a real i
 // Reports horizontal overflow, clipped labels, untranslated keys shown as text, page errors.
 // node langcheck.js [lang,lang,...] [width,width,...]
 const { chromium } = require('playwright-core');
-const BASE = 'http://127.0.0.1:27015/ui/';
-const LANGS = (process.argv[2] || 'fr,pt_BR,hr,ru,se_SV,es,it,nl,pl,tr,cs,uk,zh_CN,ja,ko').split(',');
+const ORIGIN = (process.env.LC_BASE || 'http://127.0.0.1:27015').replace(/\/$/, '');   // a dev server with DEVFAKES=1, never the installed service
+const BASE = ORIGIN + '/ui/';
+const LANGS = (process.argv[2] || 'de_DE,fr,pt_BR,hr,ru,se_SV,es,it,nl,pl,tr,cs,uk,zh_CN,ja,ko').split(',');
 const WIDTHS = (process.argv[3] || '1100,1440').split(',').map(Number);
-const DEVICES = [REAL_HUB, 'i2c8', REAL_K100, 'test-psu', 'test-xc7', 'test-lt100', 'test-cduo', 'test-k100airw',
+const DEVICES = [...(process.env.HUB_SERIAL ? [REAL_HUB] : []), ...(process.env.K100_SERIAL ? [REAL_K100, 'i2c8'] : []), 'test-lsh', 'sabre-test', 'omega-test', 'omega-rx', 'capture-test', 'test-psu', 'test-xc7', 'test-lt100', 'test-cduo', 'test-k100airw',
   'kb-k70max', 'm-m75w', 'm-scimitarrgbelite', 'p5-hs80maxw', 'p5-scufenvisionprow', 'p5-mm700', 'p5-st100', 'p5-nexus', 'p5-xeneonedge'];
 
 async function check(p) {
@@ -52,7 +53,7 @@ async function runLang(b, code) {
     };
     await visit('overview', '');
     await visit('cluster', '#/cluster');
-    for (const sec of ['ui', 'light', 'input', 'audio', 'access', 'data', 'devices']) await visit(`settings/${sec}`, `#/settings/${sec}`);
+    for (const sec of ['ui', 'light', 'input', 'audio', 'access', 'data', 'devices', 'about']) await visit(`settings/${sec}`, `#/settings/${sec}`);
     for (const s of DEVICES) {
       await p.goto(BASE + '#/d/' + s, { waitUntil: 'load' });
       await p.waitForSelector(`#nav .sub-item[data-dev="${s}"]`, { timeout: 8000 }).catch(() => {});
@@ -66,7 +67,8 @@ async function runLang(b, code) {
 }
 
 (async () => {
-  await fetch('http://127.0.0.1:27015/__reset', { method: 'POST' });
+  if (/:27003\b/.test(ORIGIN)) throw new Error('never the installed service');
+  await fetch(ORIGIN + '/__reset', { method: 'POST' });
   const b = await chromium.launch({ executablePath: '/usr/bin/chromium' });
   const queue = [...LANGS]; const all = [];
   await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length) { const c = queue.shift(); const l = await runLang(b, c); all.push(...l); console.log(`${c}: ${l.length} issue lines`); } }));
