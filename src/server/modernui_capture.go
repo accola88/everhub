@@ -7,8 +7,10 @@ package server
 //	POST /api/ui/capture/setting {deviceId, interruptOk, key, value}
 //	POST /api/ui/capture/mode    {deviceId, interruptOk, restartOk, key, value}
 //	POST /api/ui/capture/rgb     {deviceId, mode, color?, brightness?}
+//	GET  /api/ui/capture/video?deviceId=<serial>
+//	POST /api/ui/capture/control {deviceId, control, value}
 //
-// All four answer {code, status, message, data}; status 1 = done, data = the device JSON after the call (Capture,
+// The first four answer {code, status, message, data}; status 1 = done, data = the device JSON after the call (Capture,
 // Edid, Rgb, Last, Busy ...). Requests are checked strictly (integers must be JSON integers, switches JSON booleans,
 // no unknown fields) and again by the driver.
 //
@@ -49,6 +51,25 @@ package server
 //	                  rainbow, rainbow-breath, comet, rainbow-comet, dancing-flash, rainbow-flash, wave, glowing-yoyo,
 //	                  starry-night, flashing, rainbow-wave); no colour or brightness. Rgb.Mode then is "native:<preset>".
 //
+// video and control (V4L2, no flag: they talk to the video node /dev/videoN with the ordinary V4L2 ioctls and never take the card
+// away from the video driver, so the picture in a capture program is not interrupted and nothing is streamed or reformatted):
+//
+//	video     status 1, data {node, card, formats, controls}:
+//	            formats   [{fourcc, description, compressed, sizes: [{width, height, fps: [..]}]}], the largest picture first
+//	                      (a range of sizes or frame rates is one entry with sizeRange {minWidth, minHeight, maxWidth, maxHeight,
+//	                      stepWidth, stepHeight} / fpsRange {min, max})
+//	            controls  [{key, id, type, name, min, max, step, default, value, inactive, readOnly, menu?: [{value, name}]}]: only
+//	                      the image controls the video driver has (type integer | boolean | menu)
+//	          status 0 when the node cannot be used: message plus data {reason, node?} with reason noCard (not on the USB bus),
+//	          noNode (no video node at the moment: a command to the card is running or the card restarts), permission (EverHub
+//	          may not open /dev/videoN, group video), gone, busy, stopped, unavailable or failed
+//	control   control = one of brightness, contrast, saturation, hue, white_balance_automatic, gamma, power_line_frequency,
+//	          white_balance_temperature, sharpness, backlight_compensation; value = a JSON integer (an integer control is clamped to
+//	          its range and moved to the nearest step, a switch takes 0 or 1, a menu one of its entries). status 1, data
+//	          {control, value} with the value read back from the driver; status 0 with data {reason, node?} otherwise (also
+//	          reason invalid, unsupported, readOnly). Changing white_balance_automatic changes which controls are inactive: read
+//	          /video again.
+//
 // Settings are only written on firmware 1.0.10.2 (status 0 with txtCaptureFirmware otherwise). Firmware updates,
 // factory resets and writing EDID tables are not offered.
 // License: GPL-3.0 or later
@@ -58,7 +79,9 @@ import (
 	"OpenLinkHub/src/devices"
 	"OpenLinkHub/src/devices/gc553g2"
 	"encoding/json"
+	"errors"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -117,6 +140,19 @@ type captureBackend interface {
 	SetRgbAutonomous() uint8
 	SetRgbEffect(effect string) uint8
 	Snapshot() interface{}
+}
+
+// captureVideoBackend is what the video endpoints need from the driver (*gc553g2.Device): the video node of the card. It is
+// a separate interface: the node is the kernel's, the calls are not commands to the card.
+type captureVideoBackend interface {
+	VideoInfo() (*gc553g2.VideoInfo, error)
+	SetVideoControl(key string, value int) (*gc553g2.VideoControlResult, error)
+}
+
+type uiCaptureControlRequest struct {
+	DeviceId string          `json:"deviceId"`
+	Control  string          `json:"control"`
+	Value    json.RawMessage `json:"value"`
 }
 
 // captureFind is replaceable in tests: the capture card with this id. The driver is called directly (not through
@@ -432,9 +468,93 @@ func setUiCaptureRgb(w http.ResponseWriter, r *http.Request) {
 	captureAnswer(code, texts, b.Snapshot()).Send(w)
 }
 
+// captureVideoTarget looks the card up and takes its video side. The answer for a missing one is written here.
+func captureVideoTarget(w http.ResponseWriter, id string) (captureVideoBackend, bool) {
+	b, ok := captureTarget(w, id)
+	if !ok {
+		return nil, false
+	}
+	v, ok := b.(captureVideoBackend)
+	if !ok {
+		captureFail(w, "txtCaptureUnavailable", "The capture card is not reachable")
+		return nil, false
+	}
+	return v, true
+}
+
+// captureVideoFailure answers a video request that did not work: status 0, a message and data {reason, node?} so that
+// the page can tell why (the reasons are the gc553g2.Video* constants). The text of the driver's error is English; only
+// the request-level answers (invalid, stopped) are in the language of the dashboard.
+func captureVideoFailure(w http.ResponseWriter, err error) {
+	var ve *gc553g2.VideoError
+	if !errors.As(err, &ve) {
+		ve = &gc553g2.VideoError{Reason: gc553g2.VideoFailed, Msg: "video", Err: err}
+	}
+	message := ve.Error()
+	switch ve.Reason {
+	case gc553g2.VideoInvalid:
+		message = captureMessage("txtUnableToValidateRequest", "Unable to validate request")
+	case gc553g2.VideoStopped:
+		message = captureMessage("txtCaptureStopped", "The device is stopped")
+	}
+	data := map[string]string{"reason": ve.Reason}
+	if ve.Node != "" {
+		data["node"] = ve.Node
+	}
+	(&Response{Code: http.StatusOK, Status: 0, Message: message, Data: data}).Send(w)
+}
+
+// getUiCaptureVideo lists the capture formats and image controls of the card's video node
+func getUiCaptureVideo(w http.ResponseWriter, r *http.Request) {
+	b, ok := captureVideoTarget(w, r.URL.Query().Get("deviceId"))
+	if !ok {
+		return
+	}
+	info, err := b.VideoInfo()
+	if err != nil {
+		captureVideoFailure(w, err)
+		return
+	}
+	(&Response{Code: http.StatusOK, Status: 1, Data: info}).Send(w)
+}
+
+// parseCaptureControl checks a control request: the control has to be on the allow-list and the value a JSON integer
+// (an integer control is clamped by the driver, a switch or a menu refuses a value it does not take)
+func parseCaptureControl(req *uiCaptureControlRequest) (value int, ok bool) {
+	if !slices.Contains(gc553g2.VideoControlKeys(), req.Control) {
+		return 0, false
+	}
+	return strictInt(req.Value, math.MinInt32, math.MaxInt32)
+}
+
+// setUiCaptureControl changes one image control of the card's video node and answers with the value read back
+func setUiCaptureControl(w http.ResponseWriter, r *http.Request) {
+	req := &uiCaptureControlRequest{}
+	if !captureReadBody(w, r, req) {
+		return
+	}
+	value, ok := parseCaptureControl(req)
+	if !ok {
+		captureFail(w, "txtUnableToValidateRequest", "Unable to validate request")
+		return
+	}
+	b, found := captureVideoTarget(w, req.DeviceId)
+	if !found {
+		return
+	}
+	result, err := b.SetVideoControl(req.Control, value)
+	if err != nil {
+		captureVideoFailure(w, err)
+		return
+	}
+	(&Response{Code: http.StatusOK, Status: 1, Message: captureMessage("txtCaptureSettingSaved", "Setting saved"), Data: result}).Send(w)
+}
+
 func setModernUiCaptureRoutes(r *http.ServeMux) {
 	handleFunc(r, "/api/ui/capture/read", http.MethodPost, setUiCaptureRead)
 	handleFunc(r, "/api/ui/capture/setting", http.MethodPost, setUiCaptureSetting)
 	handleFunc(r, "/api/ui/capture/mode", http.MethodPost, setUiCaptureMode)
 	handleFunc(r, "/api/ui/capture/rgb", http.MethodPost, setUiCaptureRgb)
+	handleFunc(r, "/api/ui/capture/video", http.MethodGet, getUiCaptureVideo)
+	handleFunc(r, "/api/ui/capture/control", http.MethodPost, setUiCaptureControl)
 }

@@ -163,6 +163,7 @@ type Device struct {
 	dev           handle
 	native        *NativeRgb
 	nativeDev     handle
+	video         VideoSource
 	mutex         sync.Mutex // guards the exported state above
 	instance      *common.Device
 	stopChan      chan struct{}
@@ -241,6 +242,8 @@ func Init(vendorId, productId uint16, _, path string) *common.Device {
 	usbSerial, _ := dev.GetSerialNbr()
 	transport := NewUsbfsTransport(usbSerial)
 	d := newDevice(deviceSerial(dev, productId), NewCard(transport, transport))
+	// the card's video node, found by the same USB serial; reading it never detaches uvcvideo
+	d.video = newV4l2Video(usbSerial)
 	d.restoreAutoVrr() // what OpenLinkHub last set for Automatic VRR; nothing is sent to the card
 	lookup, lampPath := hidNativeLookup(), ""
 	if lamp, err := OpenLampArray(dev); err == nil {
