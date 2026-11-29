@@ -74,7 +74,7 @@ Afterwards open <http://127.0.0.1:27003>. The settings are in `/var/lib/everhub/
 Requirements: Go 1.26 or newer, a C compiler, `pkg-config`, the development files of `libpipewire-0.3` and `libudev`
 (`libpipewire` and `systemd-libs` on Arch).
 
-    CGO_CFLAGS_ALLOW='-fno-strict-overflow' go build -ldflags "-X OpenLinkHub/src/version.Version=1.2.3 -X OpenLinkHub/src/version.UpstreamVersion=0.9.5" -o everhub .
+    CGO_CFLAGS_ALLOW='-fno-strict-overflow' go build -ldflags "-X OpenLinkHub/src/version.Version=1.2.3 -X OpenLinkHub/src/version.UpstreamVersion=0.9.6" -o everhub .
 
 The Go module is still called `OpenLinkHub`, so the paths in the `-X` flags keep that name. Without the flags the version
 shows as a development build. The program reads `static/`, `web/` and `database/` from its working directory and writes

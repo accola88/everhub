@@ -65,7 +65,7 @@ height, effect menu opens downwards.
   speed < 1, which cannot run on hardware either). `fxgo`, `cases.json`, `out.json` are build output.
 - `check_fakes.py` – compares the hand-written fakes of `fakes.py` with the driver sources (exported methods, RGB modes); run after an upstream update.
 - Preview (approved design): docs/modern-ui/preview – serve with `python3 -m http.server 27020`.
-- The devserver answers `/api/systemInfo` in the shape of the backend (`build`, `product`: version 0.1.0 based on 0.9.5, for "About EverHub") and
+- The devserver answers `/api/systemInfo` in the shape of the backend (`build`, `product`: version 0.1.0 based on 0.9.6, for "About EverHub") and
   accepts `POST /auth/logout` (204). The sign-out entry of the rail only shows with the dashboard setting `authEnabled`: switch it on for the
   test view with `POST /api/dashboard/update {"authEnabled": true}` (kept in memory; `POST /__reset` forgets it).
 - `DEVFAKES=1 devserver.py <repo> 27012` – same, plus a fake HX1000i PSU and XC7 LCD block (backend JSON shape, jittering values);

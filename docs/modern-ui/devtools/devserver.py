@@ -713,7 +713,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         if p == '/api/systemInfo':   # the shape of the backend (version.BuildInfo, version.Product)
             return self.send_json({'code': 200, 'status': 1, 'data': {'system': {'CPU': {'Model': 'CPU'}, 'GPU': {}},
                 'build': {'revision': '1a2b3c4', 'time': '2026-11-28T12:00:00Z', 'modified': False, 'buildVersion': '0.1.0'},
-                'product': {'name': 'EverHub', 'version': '0.1.0', 'upstream': '0.9.5', 'revision': '1a2b3c4d', 'modified': False}}})
+                'product': {'name': 'EverHub', 'version': '0.1.0', 'upstream': '0.9.6', 'revision': '1a2b3c4d', 'modified': False}}})
         if p.startswith('/api/'):
             try: data = up(self.path)
             except Exception as e: return self.send_json({'code': 500, 'status': 0, 'message': str(e)})
