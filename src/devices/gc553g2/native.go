@@ -118,6 +118,54 @@ type nativeLookup struct {
 	open      func(path string) (nativeDevice, error)
 }
 
+// findLamp opens the one interface that is the card's LampArray. The devices package hands over one HID interface of
+// 07ca:d553, and which one depends on the host (on one machine it was the preset interface): the LampArray is looked
+// for among all interfaces with this USB serial. Of an interface that is not the LampArray only the report descriptor
+// is read (a local query, nothing is sent to the card). The returned device is open (the caller closes it).
+func (l nativeLookup) findLamp(serial string) (*LampArray, nativeDevice, string, error) {
+	if serial == "" {
+		return nil, nil, "", errors.New("the USB serial number is required to match the LampArray interface")
+	}
+	paths, err := l.enumerate(serial)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	var (
+		found     *LampArray
+		foundDev  nativeDevice
+		foundPath string
+		failures  []error
+	)
+	for _, path := range paths {
+		dev, err := l.open(path)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		lamp, err := OpenLampArray(dev)
+		if err != nil {
+			_ = dev.Close()
+			if !errors.Is(err, ErrNotLampArray) {
+				failures = append(failures, err)
+			}
+			continue
+		}
+		if found != nil {
+			_ = dev.Close()
+			_ = foundDev.Close()
+			return nil, nil, "", errors.New("expected one GC553G2 LampArray interface for this USB serial, found several")
+		}
+		found, foundDev, foundPath = lamp, dev, path
+	}
+	if found == nil {
+		if len(failures) > 0 {
+			return nil, nil, "", errors.Join(failures...)
+		}
+		return nil, nil, "", ErrNotLampArray
+	}
+	return found, foundDev, foundPath, nil
+}
+
 // find opens the one interface whose report descriptor is the known one. skip is the path of the LampArray interface,
 // which is not looked at. The returned device is open (the caller closes it).
 func (l nativeLookup) find(serial, skip string) (*NativeRgb, nativeDevice, string, error) {
