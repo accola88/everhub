@@ -14,6 +14,13 @@ connected. Close the driver when finished.
 - `ReadInfo()` reads firmware, polling rate, DPI stages and, over the receiver,
   battery charge. The DPI array contains five regular stages and the sniper
   stage. The receiver and the mouse use separate sessions.
+- `ReadLive()` reads only what changes on its own: the active DPI stage and, over
+  the receiver, the link state and the battery charge. EverHub's monitor calls it
+  every 10 seconds and the full `ReadInfo()` only at start, once a minute and
+  after every change made in the UI; the settings are read every five minutes.
+  A mouse that does not answer (asleep, out of range) is tried every 30 seconds
+  with a single exchange. The exact cost per tick is in
+  `src/devices/sabrev3pro/olh_poll.go`.
 - `SetDPI(stage, dpi)` sets a value from 100 to 42,000. Stage indices 0–4 are
   regular stages and index 5 is the sniper stage. `SetActiveDPI(stage)`
   selects a regular stage that is enabled.

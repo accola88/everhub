@@ -4,13 +4,16 @@ package sabrev3pro
 //
 // OpenLinkHub integration, stage 1 (read only): the wired mouse (2b3f) and the receiver (2b42) register as devices;
 // the receiver registers the mouse behind it while it is linked. Everything is read through Driver.ReadInfo (Bragi
-// sessions, nothing is written). Stage 2 (olh_write.go) writes DPI stages and the polling rate, stage 3 (olh_keys.go)
+// sessions, nothing is written): in full (Driver.ReadInfo: firmware, versions, polling rate, DPI values, enable mask)
+// at the start, every minute and right after every write, and in small polls (Driver.ReadLive: active DPI stage,
+// battery, link state) on every monitor tick (olh_poll.go). Stage 2 (olh_write.go) writes DPI stages and the polling rate, stage 3 (olh_keys.go)
 // the buttons, stage 4 (olh_settings.go) the device settings (lift height, angle snapping, sleep, DPI stage options ...).
 
 import (
 	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/inputmanager"
 	"OpenLinkHub/src/logger"
+	"errors"
 	"strconv"
 	"sync"
 	"time"
@@ -77,7 +80,10 @@ type Device struct {
 	stopOnce             sync.Once
 	done                 chan struct{} // closed when the monitor goroutine has returned; nil without a monitor
 	closeOnce            sync.Once
-	settingsTick         int // refreshes since the settings were read (guarded by mutex)
+	settingsTick         int       // monitor ticks since the settings were read (guarded by mutex)
+	reads                pollState // which read the next monitor tick does; wired mouse only (guarded by mutex)
+	readErrors           errorLog  // failing reads of the wired mouse: logged once per streak
+	settingsErrors       errorLog  // failing reads of the settings: logged once per streak
 }
 
 // Receiver is the wireless receiver
@@ -102,8 +108,9 @@ type Receiver struct {
 	stopOnce       sync.Once
 	done           chan struct{} // closed when the monitor goroutine has returned; nil without a monitor
 	closeOnce      sync.Once
-	lastError      string // guarded by mutex
-	needRegister   bool   // the mouse appeared and was not handed to register yet; guarded by mutex
+	readErrors     errorLog  // failing reads of the receiver: logged once per streak
+	reads          pollState // which read the next monitor tick does (guarded by mutex)
+	needRegister   bool      // the mouse appeared and was not handed to register yet; guarded by mutex
 }
 
 // logEvent writes to the OpenLinkHub log. Tests replace it: the logger needs the service configuration.
@@ -247,20 +254,65 @@ func InitWired(vendorId, productId uint16, _, path string) *common.Device {
 	return d.instance
 }
 
-// refresh reads the wired mouse
-func (d *Device) refresh() {
+// refresh reads everything from the wired mouse: the full read (firmware, polling rate, DPI values, enable mask, active
+// stage). At the start, after a write (refreshNow) and every minute from the monitor. It tells whether the mouse
+// answered.
+func (d *Device) refresh() bool {
 	if stopped(d.stopChan) {
-		return
+		return false
 	}
 	info, err := d.driver.ReadInfo()
-	if err != nil || info.Mouse == nil {
-		logEvent("warn", logger.Fields{"error": err, "serial": d.Serial}, "SABRE v3 PRO not readable")
-		d.setConnected(false)
-		return
+	if err == nil && info.Mouse == nil {
+		err = errors.New("no mouse data in the reply")
 	}
+	if err != nil {
+		d.readFailed(err)
+		return false
+	}
+	d.readOK()
 	d.apply(info.Mouse, info.PollingHz, "")
-	if d.settingsDue() {
-		d.loadSettings()
+	d.mutex.Lock()
+	d.reads.read(true)
+	d.mutex.Unlock()
+	return true
+}
+
+// refreshLive reads what changes on its own from the wired mouse: the active DPI stage
+func (d *Device) refreshLive() bool {
+	if stopped(d.stopChan) {
+		return false
+	}
+	live, err := d.driver.ReadLive()
+	if err != nil {
+		d.readFailed(err)
+		return false
+	}
+	d.readOK()
+	d.mutex.Lock()
+	haveFull := d.reads.haveFull
+	d.mutex.Unlock()
+	if !haveFull {
+		return d.refresh() // the first answer after a failure: everything is read once
+	}
+	d.applyLive(live)
+	return true
+}
+
+// readFailed shows the mouse as gone and logs the failure once per streak. Until the mouse answers again the monitor only
+// tries a small read every retryEvery ticks; the first answer is followed by a full read.
+func (d *Device) readFailed(err error) {
+	if d.readErrors.failed(err) {
+		logEvent("warn", logger.Fields{"error": err, "serial": d.Serial}, "SABRE v3 PRO not readable")
+	}
+	d.setConnected(false)
+	d.mutex.Lock()
+	d.reads.read(false)
+	d.mutex.Unlock()
+}
+
+func (d *Device) readOK() {
+	if d.readErrors.recovered() {
+		logEvent("info", logger.Fields{"serial": d.Serial}, "SABRE v3 PRO readable again")
 	}
 }
 
@@ -279,7 +331,7 @@ func (d *Device) monitor() {
 		case <-d.stopChan:
 			return
 		case <-ticker.C:
-			d.refresh() // returns at once when the stop channel was closed in the same moment
+			d.poll() // returns at once when the stop channel was closed in the same moment
 		}
 	}
 }
@@ -379,28 +431,21 @@ func newReceiver(key string, driver *Driver, callback func(device *common.Device
 	return r
 }
 
-// refresh reads the receiver and the mouse behind it. It never registers a mouse that appears (takeNewMouse hands it
-// over): refresh also runs inside API calls, and the devices package holds its lock while it calls into a device,
-// while registering a device takes that same lock.
+// refresh reads the receiver and the mouse behind it in full. It never registers a mouse that appears (takeNewMouse
+// hands it over): refresh also runs inside API calls, and the devices package holds its lock while it calls into a
+// device, while registering a device takes that same lock.
 func (r *Receiver) refresh() {
 	if stopped(r.stopChan) {
 		return
 	}
 	info, err := r.driver.ReadInfo()
 	if err != nil {
-		msg := err.Error()
-		r.mutex.Lock()
-		changed := msg != r.lastError
-		r.lastError = msg
-		r.mutex.Unlock()
-		if changed {
-			logEvent("warn", logger.Fields{"error": msg, "serial": r.Serial}, "SABRE v3 PRO receiver not readable")
-		}
-		r.setMouseConnected(false)
+		r.readFailed(err)
 		return
 	}
+	r.readOK()
 	r.mutex.Lock()
-	r.lastError = ""
+	r.reads.read(true)
 	r.Firmware, r.PollingRate = info.Firmware, info.PollingHz
 	r.instance.Firmware = info.Firmware
 	r.mutex.Unlock()
@@ -425,8 +470,47 @@ func (r *Receiver) refresh() {
 	if newlyLinked {
 		mouse.loadButtons() // read once per connection; writes read again themselves
 		mouse.loadSettings()
-	} else if mouse.settingsDue() {
-		mouse.loadSettings()
+	}
+}
+
+// refreshLive reads what changes on its own: whether the mouse is linked and, when it is, its battery and active DPI
+// stage. A receiver without a linked mouse is not asked for more than that (nothing goes over the radio). A mouse that
+// appears is picked up with a full read.
+func (r *Receiver) refreshLive() {
+	live, err := r.driver.ReadLive()
+	if err != nil {
+		r.readFailed(err)
+		return
+	}
+	r.readOK()
+	r.mutex.Lock()
+	mouse, known, haveFull := r.Mouse, r.MouseConnected, r.reads.haveFull
+	r.mutex.Unlock()
+	switch {
+	case !haveFull, live.Linked && (mouse == nil || !known):
+		r.refresh() // the first answer after a failure, or a mouse that appeared: everything is read once
+	case !live.Linked:
+		r.setMouseConnected(false)
+	default:
+		mouse.applyLive(live)
+	}
+}
+
+// readFailed shows the mouse as gone and logs the failure once per streak. Until the mouse answers again the monitor only
+// tries a small read every retryEvery ticks; the first answer is followed by a full read.
+func (r *Receiver) readFailed(err error) {
+	if r.readErrors.failed(err) {
+		logEvent("warn", logger.Fields{"error": err.Error(), "serial": r.Serial}, "SABRE v3 PRO receiver not readable")
+	}
+	r.mutex.Lock()
+	r.reads.read(false)
+	r.mutex.Unlock()
+	r.setMouseConnected(false)
+}
+
+func (r *Receiver) readOK() {
+	if r.readErrors.recovered() {
+		logEvent("info", logger.Fields{"serial": r.Serial}, "SABRE v3 PRO receiver readable again")
 	}
 }
 

@@ -56,6 +56,66 @@ type MouseInfo struct {
 	DPIEnableMask   uint32
 }
 
+// Live is what changes while the mouse is in use: the monitor reads this every few seconds, ReadInfo only now and then.
+type Live struct {
+	Linked          bool    // a mouse answers: always true on the cable, behind a receiver only while the mouse is linked
+	BatteryPermille *uint32 // behind a receiver only
+	ActiveDPI       uint32
+}
+
+// ReadLive reads the small set the monitor polls: the active DPI stage (the mouse's own stage button changes it) and,
+// behind a receiver, the battery. The receiver is asked which radio address the mouse has first, and a receiver
+// without a linked mouse is not asked for anything else: nothing goes over the radio then. A read goes through a
+// session like all others (only these properties, 3 exchanges on the cable, 3 + 4 behind a receiver of which only the
+// 4 go over the radio). The caller must own the transport exclusively for the duration of this call.
+func ReadLive(device Transport, productID uint16) (live Live, err error) {
+	if device == nil {
+		return live, errors.New("missing HID transport")
+	}
+	if productID != MouseID && productID != ReceiverID {
+		return live, fmt.Errorf("unsupported SABRE v3 product %04x", productID)
+	}
+	var address byte
+	if productID == ReceiverID {
+		err = withSession(device, 0, func(session byte) (err error) {
+			address, err = radioAddress(device, session)
+			return err
+		})
+		if err != nil || address == 0 {
+			return live, err
+		}
+	}
+	live.Linked = true
+	err = withSession(device, address, func(session byte) error {
+		if productID == ReceiverID {
+			battery, err := readBattery(device, address, session)
+			if err != nil {
+				return err
+			}
+			live.BatteryPermille = &battery
+		}
+		active, err := readProperty(device, address, session, propertyActiveDPI)
+		if err != nil {
+			return err
+		}
+		live.ActiveDPI = binary.LittleEndian.Uint32(active)
+		return nil
+	})
+	return live, err
+}
+
+func readBattery(device Transport, address, session byte) (uint32, error) {
+	battery, err := readProperty(device, address, session, propertyBattery)
+	if err != nil {
+		return 0, err
+	}
+	level := binary.LittleEndian.Uint32(battery)
+	if level > 1000 {
+		return 0, fmt.Errorf("unexpected battery level %d", level)
+	}
+	return level, nil
+}
+
 // ReadInfo requests the current device information and closes its Bragi session.
 // The caller must own the transport exclusively for the duration of this call.
 func ReadInfo(device Transport, productID uint16) (info Info, err error) {
@@ -123,13 +183,9 @@ func readInfo(device Transport, session byte) (info Info, err error) {
 func readMouseInfo(device Transport, address, session byte, firmware string, wireless bool) (*MouseInfo, error) {
 	mouse := &MouseInfo{Firmware: firmware}
 	if wireless {
-		battery, err := readProperty(device, address, session, propertyBattery)
+		level, err := readBattery(device, address, session)
 		if err != nil {
 			return nil, err
-		}
-		level := binary.LittleEndian.Uint32(battery)
-		if level > 1000 {
-			return nil, fmt.Errorf("unexpected battery level %d", level)
 		}
 		mouse.BatteryPermille = &level
 	}

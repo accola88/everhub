@@ -558,17 +558,16 @@ func TestDeviceJSONCarriesTheSettings(t *testing.T) {
 func TestSettingsAreReadAgainByTheMonitor(t *testing.T) {
 	d, emu := wiredMouse(t)
 	d.loadSettings()
-	d.settingsTick = 0
 	emu.props[0][propertyLiftHeight] = 4 // changed by another tool
 	for i := 0; i < settingsEvery-1; i++ {
-		d.refresh()
+		d.poll()
 	}
 	if *d.Settings.LiftHeight != 3 {
-		t.Fatal("settings read on every refresh")
+		t.Fatal("settings read on every tick")
 	}
-	d.refresh()
+	d.poll()
 	if *d.Settings.LiftHeight != 4 {
-		t.Fatalf("settings not read again after %d refreshes", settingsEvery)
+		t.Fatalf("settings not read again after %d ticks", settingsEvery)
 	}
 }
 
