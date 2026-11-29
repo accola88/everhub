@@ -112,6 +112,7 @@ export function sectionsOf(dev) {
   return s;
 }
 
+const REPO_URL = 'https://github.com/accola88/everhub';   // the EverHub repository (GitHub entry of the rail)
 const tool = ([icon, key, href]) => `<a class="item" href="${href}" ${href.startsWith('http') ? 'target="_blank" rel="noopener"' : ''} ${href === `#/${store.view.name}` ? 'aria-current="page"' : ''}>${ICON[icon]}<span class="name">${t(key)}</span></a>`;
 // "Einstellungen" opens like a device: one short page per area
 const SET_SECS = ['ui', 'light', 'input', 'audio', 'access', 'data', 'devices', 'about'];
@@ -156,12 +157,15 @@ function renderNav() {
         ${sectionsOf(d).map((s) => `<button class="sub-item" data-dev="${esc(d.serial)}" data-sec="${s.id}" tabindex="${open ? 0 : -1}"
           ${v.name === 'device' && v.serial === d.serial && v.sec === s.id ? 'aria-current="page"' : ''}><span>${esc(s.label)}</span>${s.value ? `<span class="val">${esc(s.value)}</span>` : ''}</button>`).join('')}
       </div></div></div>`;
-    }).join('')}
+    }).join('')}`;
+  // the tools sit at the bottom of the rail, above build and version, as in the original OpenLinkHub sidebar
+  $('#nav-tools').innerHTML = `
     <div class="nav-sep"></div>
     ${macrosNav(v)}
     ${tool(['cluster', 'nav.cluster', '#/cluster'])}
     ${appsNav(v)}
-    ${settingsNav(v)}`;
+    ${settingsNav(v)}
+    ${tool(['github', 'nav.github', REPO_URL])}`;
   fitNavValues();
 }
 
@@ -205,7 +209,7 @@ $('#rail-foot').addEventListener('click', async (e) => {
   btn.disabled = false;
 });
 
-$('#nav').addEventListener('click', (e) => {
+const onNavClick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.go) return go('#/');
   if (b.dataset.setsec) return go(`#/settings/${b.dataset.setsec}`);
@@ -228,7 +232,9 @@ $('#nav').addEventListener('click', (e) => {
   if (store.expanded === serial && store.view.serial === serial) { store.expanded = null; renderNav(); return; }
   const dev = store.devices.find((d) => d.serial === serial);
   go(`#/d/${encodeURIComponent(serial)}/${sectionsOf(dev)[0].id}`);
-});
+};
+$('#nav').addEventListener('click', onNavClick);
+$('#nav-tools').addEventListener('click', onNavClick);
 
 /* ---------- routing ---------- */
 const pages = {};
