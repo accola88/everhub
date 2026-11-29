@@ -8,7 +8,7 @@ import { t } from '../i18n.js';
 import { api, get, post, del } from '../api.js';
 import { store, go, refreshDevice } from '../app.js';
 import { sel } from './cooling.js';
-import { fanSvg, channelsOf, chName, tidyName, fanBoard, bindFanBoard, boardChannels, isArranging } from './shared.js';
+import { fanSvg, channelsOf, chName, tidyName, fanBoard, bindFanBoard, boardChannels, isArranging, updateSpin } from './shared.js';
 
 let stopPoll = null;
 const ov = { list: null };   // serials on the overview, in dashboard order (null: list unavailable)
@@ -215,11 +215,16 @@ function onClick(e) {
 
 async function tick() {
   if (store.view.name !== 'overview') return stopPoll?.();
-  const [cpu, gpu, cpuLoad, gpuLoad, disks] = await Promise.all([
-    api.cpuTemp().catch(() => null), api.gpuTemp().catch(() => null), api.cpuLoad().catch(() => null),
-    api.gpuLoad().catch(() => null), api.storageTemps().catch(() => [])]);
-  Object.assign(sys, { cpu, gpu, cpuLoad, gpuLoad, disks: Array.isArray(disks) ? disks : Object.values(disks || {}) });
-  const box = $('[data-sys]'); if (box) box.innerHTML = sysCells();
+  // only what the dashboard settings show is asked for (every GPU reading starts nvidia-smi in the backend)
+  const cpuOn = dash('showCpu'), gpuOn = dash('showGpu'), diskOn = dash('showDisk');
+  if (cpuOn || gpuOn || diskOn) {
+    const [cpu, gpu, cpuLoad, gpuLoad, disks] = await Promise.all([
+      cpuOn ? api.cpuTemp().catch(() => null) : null, gpuOn ? api.gpuTemp().catch(() => null) : null,
+      cpuOn ? api.cpuLoad().catch(() => null) : null, gpuOn ? api.gpuLoad().catch(() => null) : null,
+      diskOn ? api.storageTemps().catch(() => []) : []]);
+    Object.assign(sys, { cpu, gpu, cpuLoad, gpuLoad, disks: Array.isArray(disks) ? disks : Object.values(disks || {}) });
+    const box = $('[data-sys]'); if (box) box.innerHTML = sysCells();
+  }
   for (const dev of shown()) {
     const data = await refreshDevice(dev.serial);
     const root = $(`[data-group="${CSS.escape(dev.serial)}"]`); if (!root || !data) continue;
@@ -233,7 +238,7 @@ async function tick() {
         if (v('r')) v('r').firstChild.nodeValue = c.rpm ?? 0;
         if (v('w') && c.powerOutString) v('w').firstChild.nodeValue = c.powerOutString;
         const rot = $('.fan-glyph .rot', tile);
-        if (rot && c.rpm > 0) rot.style.animationDuration = `${Math.max(0.3, 2400 / c.rpm)}s`;
+        updateSpin(rot, c.rpm);   // only a real change (> 12 %) touches the animation
       });
       continue;
     }

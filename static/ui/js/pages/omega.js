@@ -319,14 +319,22 @@ async function renderLight({ dev, d, again, onStop }) {
     if (await act(post('/api/ui/omega/lighting', { deviceId: dev.serial, profile: p, effect: e }))) { await refreshDevice(dev.serial); draft = null; }
     again();
   });
-  // preview on the drawing, the swatches of the list and the chip of the card
-  let raf = 0;
-  const t0 = performance.now(), bright = () => (+$('[data-l-bright]')?.value || 0) / 100;
-  const tick = () => {
+  // preview on the drawing, the swatches of the list and the chip of the card: 30 frames a second for the moving
+  // effects, 10 for off / static (the colour only changes while it is edited); a LED is only touched when its colour changed
+  let raf = 0, lastT = 0;
+  const t0 = performance.now(), bright = () => (+$('[data-l-bright]')?.value || 0) / 100, prev = [];
+  const tick = (now = performance.now()) => {
     if (!stage.isConnected) return;
-    const time = (performance.now() - t0) / 1000, b = 0.25 + 0.75 * bright();
-    const colOf = (l) => { const c = e.Leds.includes(l) ? fxColor(e, l, time) : null; return c ? hex(c.map((v) => v * b)) : null; };
-    leds.forEach((el) => { const c = colOf(+el.dataset.led); el.classList.toggle('lit', !!c); el.style.color = c || ''; });
+    if (now - lastT >= (e.Type > 1 ? 33 : 100)) {
+      lastT = now;
+      const time = (now - t0) / 1000, b = 0.25 + 0.75 * bright();
+      const colOf = (l) => { const c = e.Leds.includes(l) ? fxColor(e, l, time) : null; return c ? hex(c.map((v) => v * b)) : null; };
+      leds.forEach((el, i) => {
+        const c = colOf(+el.dataset.led);
+        if (prev[i] === c) return;
+        prev[i] = c; el.classList.toggle('lit', !!c); el.style.color = c || '';
+      });
+    }
     raf = requestAnimationFrame(tick);
   };
   tick();

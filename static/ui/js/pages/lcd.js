@@ -32,16 +32,23 @@ function loadFont() {
 }
 // resolves once the tab is visible again (the preview loops pause while the page is in the background)
 const whenVisible = () => new Promise((res) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); res(); } }; document.addEventListener('visibilitychange', f); f(); });
+// the last few pictures only (every GIF decoder holds its frames in memory): least recently used first out
+const LRU_MAX = 4;
+function lru(map, key, make, onEvict) {
+  if (map.has(key)) { const v = map.get(key); map.delete(key); map.set(key, v); return v; }
+  const v = make(); map.set(key, v);
+  while (map.size > LRU_MAX) { const [k, old] = map.entries().next().value; map.delete(k); onEvict?.(old); }
+  return v;
+}
 const imgCache = new Map();
 function source(name) {
-  if (!imgCache.has(name)) imgCache.set(name, new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = `/api/ui/lcd/source?name=${enc(name)}`; }));
-  return imgCache.get(name);
+  return lru(imgCache, name, () => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = `/api/ui/lcd/source?name=${enc(name)}`; }));
 }
 // frames of the original file for the faint picture around the display, so a GIF keeps running there too
 // (ImageDecoder where the browser has it; otherwise the first frame stays)
 const decCache = new Map();
 function sourceFrames(name) {
-  if (!decCache.has(name)) decCache.set(name, (async () => {
+  return lru(decCache, name, () => (async () => {
     if (typeof ImageDecoder === 'undefined') return null;
     try {
       const r = await fetch(`/api/ui/lcd/source?name=${enc(name)}`);
@@ -49,11 +56,16 @@ function sourceFrames(name) {
       if (!r.ok || !type || !(await ImageDecoder.isTypeSupported(type))) return null;
       const dec = new ImageDecoder({ data: r.body, type });
       await dec.tracks.ready;
-      return dec.tracks.selectedTrack.frameCount > 1 ? dec : null;
+      if (dec.tracks.selectedTrack.frameCount > 1) return dec;
+      dec.close(); return null;
     } catch { return null; }
-  })());
-  return decCache.get(name);
+  })(), (p) => p.then((d) => d?.close?.()).catch(() => {}));
 }
+// the preview never asks for more than ~15 pictures a second, whatever delay the file or the backend names
+// (the device and the saved layout keep the real delay)
+const PREVIEW_MIN_MS = 66;
+// an animation is kept as pictures in the browser up to this many frames (a 480 x 480 picture is about 1 MB)
+const CACHE_MAX_FRAMES = 80;
 
 /* overlays: browser draft text (the backend renders the same strings) */
 const DATE_FORMATS = { 'dd.mm.yyyy': '14.11.2026', 'mm/dd/yyyy': '11/14/2026', 'yyyy-mm-dd': '2026-11-14', 'dd. MMM': '14. Nov' };
@@ -248,11 +260,18 @@ export async function render({ dev }) {
   // stage loop: browser draft while editing, backend frame when idle
   const cv = $('[data-lcd]'), g = cv.getContext('2d');
   let img = isImg && s.image ? await source(s.image) : null;
-  // player: plays the frames exactly as rendered by the backend, at the GIF / animation frame delays.
-  // Every frame is fetched fresh, so live values and the clock in overlays and modes stay current.
-  let frame = null, playing = 0, outside = null;
+  // player: plays the frames exactly as rendered by the backend, at the GIF / animation frame delays (never faster
+  // than PREVIEW_MIN_MS). Live overlays (clock, date, readings) and modes fetch every frame fresh; an animation
+  // without them is fetched once, its pictures are kept and the loop runs locally.
+  let frame = null, frameOwned = false, playing = 0, outside = null, needsDraw = true;
   const imgInfo = images.find((i) => i.name === s.image) || {};
   const DEFAULT_DELAY = 50;
+  const LIVE_OVERLAY = new Set(['time', 'date', 'value']);
+  let cache = { key: '', bmps: [] };   // pictures of the layout shown right now, by frame number
+  const dropCache = () => { if (!frameOwned && cache.bmps.includes(frame)) frame = null; cache.bmps.forEach((b) => b?.close?.()); cache = { key: '', bmps: [] }; };
+  // a picture the loop made itself is closed when the next one replaces it; the ones of the cache stay until the layout changes
+  const setFrame = (bmp, owned) => { const old = frame, was = frameOwned; frame = bmp; frameOwned = owned; needsDraw = true; if (was && old && old !== bmp) old.close?.(); };
+  const release = () => { if (frameOwned) frame?.close?.(); frame = null; frameOwned = false; dropCache(); outside?.close?.(); outside = null; };
   // custom modes render the unsaved draft once something was changed; the saved state otherwise
   const modeFrame = async (n) => {
     const getUrl = `/api/ui/lcd/modepreview?serial=${enc(dev.serial)}&channel=${ch}&mode=${s.mode}&frame=${n}&t=${Date.now()}`;
@@ -267,24 +286,40 @@ export async function render({ dev }) {
     while (token === playing && document.body.contains(cv)) {
       if (document.hidden) { await whenVisible(); continue; }   // tab in the background: no frames are fetched
       const t0 = performance.now();
-      // still images only need a refresh for live overlays (clock, readings); GIFs play at their delays
-      let delay = isImg ? (frames > 1 ? (imgInfo.delays?.[n % frames] || DEFAULT_DELAY) : 1000) : 1000;
+      // still images only need a refresh for live overlays (clock, readings), every 2 s; GIFs play at their delays
+      let delay = isImg ? (frames > 1 ? Math.max(PREVIEW_MIN_MS, imgInfo.delays?.[n % frames] || DEFAULT_DELAY) : 2000) : 1000;
+      const fi = n % frames;
+      // an animation without live overlays: one fetch per frame, then local playback (a changed layout starts over)
+      let ckey = null;
+      if (isImg && frames > 1 && frames <= CACHE_MAX_FRAMES && !s.overlays.some((o) => LIVE_OVERLAY.has(o.type))) {
+        ckey = JSON.stringify(layoutOf(s));
+        if (cache.key !== ckey) { dropCache(); cache = { key: ckey, bmps: [] }; }
+      } else if (cache.bmps.length) dropCache();
       try {
-        const r = isImg
-          ? await fetch('/api/ui/lcd/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ layout: layoutOf(s), frame: n % frames, serial: dev.serial, channelId: ch }) })
-          : await modeFrame(n);
-        if (r.ok && token === playing) {
-          if (!isImg) {   // animation mode reports its frames and delay
-            const fc = +r.headers.get('X-Lcd-Frames') || 0, fd = +r.headers.get('X-Lcd-Delay-Ms') || 0;
-            if (fc > 1) { frames = fc; delay = fd || DEFAULT_DELAY; }
+        const cached = ckey ? cache.bmps[fi] : null;
+        if (cached) { if (!s.dirty) setFrame(cached, false); }
+        else {
+          const r = isImg
+            ? await fetch('/api/ui/lcd/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ layout: layoutOf(s), frame: fi, serial: dev.serial, channelId: ch }) })
+            : await modeFrame(n);
+          if (r.ok && token === playing) {
+            if (!isImg) {   // animation mode reports its frames and delay
+              const fc = +r.headers.get('X-Lcd-Frames') || 0, fd = +r.headers.get('X-Lcd-Delay-Ms') || 0;
+              if (fc > 1) { frames = fc; delay = Math.max(PREVIEW_MIN_MS, fd || DEFAULT_DELAY); }
+            }
+            const bmp = await createImageBitmap(await r.blob());
+            if (token !== playing) bmp.close();
+            else if (ckey && cache.key === ckey) { cache.bmps[fi] = bmp; if (!s.dirty) setFrame(bmp, false); }
+            else if (!s.dirty) setFrame(bmp, true);
+            else bmp.close();
           }
-          const bmp = await createImageBitmap(await r.blob());
-          if (token === playing && !s.dirty) frame = bmp;
+        }
+        if (token === playing) {
           // the same frame of the original file for the faint picture around the display
           const dec = isImg && frames > 1 ? await sourceFrames(s.image) : null;
           if (dec && token === playing) {
             const { image } = await dec.decode({ frameIndex: n % dec.tracks.selectedTrack.frameCount }).catch(() => ({}));
-            if (image) { outside?.close?.(); outside = image; }
+            if (image) { outside?.close?.(); outside = image; needsDraw = true; }
           }
         }
       } catch { /* keep the last frame */ }
@@ -292,11 +327,12 @@ export async function render({ dev }) {
       if (!isImg && frames <= 1) n = 0;
       await new Promise((res) => setTimeout(res, Math.max(0, delay - (performance.now() - t0))));
     }
+    if (!document.body.contains(cv)) release();   // page left: give the pictures back
   };
   // while the user edits, the browser draft is shown; the player resumes with the new layout when idle
   s.changed = () => {
     if (!isImg) { clearTimeout(idleTimer); idleTimer = setTimeout(play, 80); return; }   // modes: backend draft right away
-    s.dirty = true; clearTimeout(idleTimer); idleTimer = setTimeout(() => { s.dirty = false; frame = null; play(); }, 350);
+    s.dirty = true; clearTimeout(idleTimer); idleTimer = setTimeout(() => { s.dirty = false; if (frameOwned) frame?.close?.(); frame = null; frameOwned = false; needsDraw = true; play(); }, 350);
   };
   play();
   modeTimer = setInterval(() => {
@@ -315,14 +351,25 @@ export async function render({ dev }) {
       const url = miniUrl(102, f);
       await new Promise((res) => { const im = new Image(); im.onload = im.onerror = () => { el.src = url; res(); }; im.src = url; });
       f = (f + 1) % n;
-      await new Promise((res) => setTimeout(res, Math.max(40, info.delays?.[f] || 50)));
+      await new Promise((res) => setTimeout(res, Math.max(PREVIEW_MIN_MS, info.delays?.[f] || 50)));
     }
   })();
+  // the 720 x 720 stage is only painted when something changed: a new picture, the state (zoom, pan, overlays,
+  // background, selection, rotation, brightness - a drag changes these too) or the live text of the draft
+  let lastSig = '';
+  const sig = () => {
+    const o = s.overlays[s.ovSel];
+    return `${s.mode}|${s.zoom}|${s.ox}|${s.oy}|${s.background}|${s.rotation}|${s.briPct}|${s.dirty ? 1 : 0}|${s.ovSel}|${s.ovEditing ? 1 : 0}|${JSON.stringify(s.overlays)}|${s.dirty ? s.overlays.map(overlayText).join('\n') : s.ovEditing && o ? overlayText(o) : ''}`;
+  };
   const loop = () => {
     if (!document.body.contains(cv)) return;
-    // until the first picture of the new state is there, the last one stays (no empty display)
-    if (!frame && !(isImg && img) && lastStage) { g.clearRect(0, 0, STAGE, STAGE); g.drawImage(lastStage, 0, 0); }
-    else { drawStage(g, s, img, frame, font, outside); lastStage = null; }
+    const sg = sig();
+    if (needsDraw || sg !== lastSig) {
+      needsDraw = false; lastSig = sg;
+      // until the first picture of the new state is there, the last one stays (no empty display)
+      if (!frame && !(isImg && img) && lastStage) { g.clearRect(0, 0, STAGE, STAGE); g.drawImage(lastStage, 0, 0); }
+      else { try { drawStage(g, s, img, frame, font, outside); } catch (e) { console.warn(e); } lastStage = null; }
+    }
     raf = requestAnimationFrame(loop);
   };
   loop();

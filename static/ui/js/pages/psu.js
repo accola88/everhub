@@ -60,8 +60,8 @@ function renderPower(dev) {
         <div class="stat"><b data-k="rpm">${rpmText(main, d)}</b><span>${t('unit.rpm')}</span></div>
       </div>`)}`);
   stopPoll = poll(async () => {
-    const nd = await refreshDevice(dev.serial);
     if (!$('#main .power-big')) return stopPoll?.();
+    const nd = await refreshDevice(dev.serial);
     const p = parts(nd), w = num(p.out?.watts) || num(p.main?.watts);
     const set = (k, v, root = document) => { const el = $(`[data-k="${k}"]`, root); if (el) el.textContent = v; };
     set('watts', Math.round(w)); set('share', shareText(w, max)); if (num(nd.InputVoltage) > 0) set('vin', num(nd.InputVoltage).toFixed(0));
@@ -94,8 +94,8 @@ function renderFan(dev) {
     if (await act(post('/api/psu/speed', { deviceId: dev.serial, fanMode: +e.target.value }))) { await refreshDevice(dev.serial); rerenderNav(); }
   });
   stopPoll = poll(async () => {
+    if (!$('[data-k="rpm"]')) return stopPoll?.();
     const nd = await refreshDevice(dev.serial);
-    const el = $('[data-k="rpm"]'); if (!el) return stopPoll?.();
-    el.textContent = rpmText(parts(nd).main, nd);
+    const el = $('[data-k="rpm"]'); if (el) el.textContent = rpmText(parts(nd).main, nd);
   }, 1500);
 }

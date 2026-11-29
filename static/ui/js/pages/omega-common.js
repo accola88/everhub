@@ -85,7 +85,7 @@ export const targetName = (v) => (v >= 129 ? t(`om.t.${v}`) : btnName(v));
 // standard gamepad mapping -> driver button ids
 const GP = { 0: 8, 1: 7, 2: 5, 3: 6, 4: 9, 5: 12, 6: 10, 7: 13, 8: 15, 9: 16, 10: 11, 11: 14, 12: 2, 13: 4, 14: 1, 15: 3, 16: 0, 17: 29 };
 let live = null;
-export function stopLive() { if (live) { cancelAnimationFrame(live.raf); clearTimeout(live.poll); live.ro?.disconnect(); live = null; } }
+export function stopLive() { if (live) { cancelAnimationFrame(live.raf); clearTimeout(live.poll); live.ro?.disconnect(); if (live.vis) document.removeEventListener('visibilitychange', live.vis); live = null; } }
 export const findPad = () => {
   const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
   return pads.find((p) => /1b1c/i.test(p.id) && /3a2[89a]/i.test(p.id)) || pads.find((p) => /scuf|omega/i.test(p.id)) || null;
@@ -96,18 +96,23 @@ export const findPad = () => {
 // output (raw.sticks, raw.triggers). Without a serial, or when that fails, everything comes from the Gamepad API.
 export function startLive({ stage, svg, ro, onFrame, serial, onPress, analog = false }) {
   stopLive();
-  const self = live = { raf: 0, ro, poll: 0, mask: null, raw: null };
+  const self = live = { raf: 0, ro, poll: 0, mask: null, raw: null, paused: false, vis: null };
   if (serial) {
+    // every 100 ms; nothing is asked while the tab is in the background (it picks up again when shown)
     const ask = async () => {
       if (live !== self || !stage.isConnected) return;
+      if (document.hidden) { self.paused = true; return; }
       try {
         const r = await post('/api/ui/omega/live', { deviceId: serial, analog });
         self.mask = r?.status === 1 ? (r.data?.buttons ?? 0) >>> 0 : null;
         self.raw = r?.status === 1 && r.data?.sticks ? r.data : null;
       } catch { self.mask = null; self.raw = null; }
-      if (live === self && self.mask !== null) self.poll = setTimeout(ask, 60);
-      else if (live === self) self.poll = setTimeout(ask, 3000);   // not available (receiver gone, test server): retry slowly
+      if (live !== self) return;
+      if (document.hidden) { self.paused = true; return; }
+      self.poll = setTimeout(ask, self.mask !== null ? 100 : 3000);   // not available (receiver gone, test server): retry slowly
     };
+    self.vis = () => { if (!document.hidden && self.paused) { self.paused = false; clearTimeout(self.poll); ask(); } };
+    document.addEventListener('visibilitychange', self.vis);
     ask();
   }
   const state = $('[data-live-state]');

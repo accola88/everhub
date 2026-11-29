@@ -7,7 +7,7 @@ import { channelsOf, chName, fanSvg, updateSpin, isPump, orderedGroups, fanBoard
 import { head } from './device.js';
 import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, live } from '../effects.js';
 import { tabsFor, overridePanel, timewarpPanel, probePanel, tabsHtml, bindTabs, advState } from './rgbextra.js';
-import { loadCurves, profileOptions, profLabel, summaryCard, updateSummaryLive, miniCurve, renderCurveEditor, refreshLive } from './curves.js';
+import { loadCurves, profileOptions, profLabel, summaryCard, updateSummaryLive, miniCurve, renderCurveEditor, refreshLive, curveSensors, liveMissing } from './curves.js';
 
 let stopPoll = null;
 export const sel = {};        // serial -> selected channelId (the overview preselects a tapped tile)
@@ -22,7 +22,7 @@ export async function render({ dev, sec, sub = [] }) {
   if (sec === 'light') return renderLight(dev);
   // fan curve editor of one fan or of all fans: #/d/<serial>/fans/edit/<channel|all>
   if (sub[0] === 'edit') return renderCurveEditor(dev, sub[1], assignFor(dev));
-  await refreshLive();
+  await refreshLive(selectedSensors(dev));
   return renderFans(dev);
 }
 
@@ -32,6 +32,13 @@ const assignFor = (dev) => (scope, name, ch) => (scope === 'all' ? setAll(dev, '
 const openEditor = (dev, target) => go(`#/d/${encodeURIComponent(dev.serial)}/fans/edit/${target}`);
 
 const fanChannels = (data) => channelsOf(data).filter((c) => c.HasSpeed && !c.IsVrmCooler);
+// another fan or curve may read a sensor that was not asked for yet: read it before the card is drawn (no empty value)
+const readMissing = async (dev) => { if (liveMissing(selectedSensors(dev))) await refreshLive(selectedSensors(dev)); };
+// the sensor the side card of the selected fan shows (the fan rows only draw mini curves, no live value): only that reading is requested
+const selectedSensors = (dev) => {
+  const fans = fanChannels(store.data[dev.serial]), c = fans.find((x) => x.channelId === sel[dev.serial]) || fans[0];
+  return c && !pumpModes(c).length ? curveSensors(c.profile) : [];
+};
 // stand-alone probes only: fans with a built-in sensor (LINK QX) already show their temperature in the fan row;
 // their sensors stay selectable as curve source ("probe on this device")
 const probeChannels = (data) => channelsOf(data).filter((c) => c.IsTemperatureProbe && c.HasTemps && !c.HasSpeed);
@@ -210,11 +217,16 @@ function renderFans(dev) {
       ${opModes.length ? `<div class="field-row" style="margin-top:12px">${t('fans.opMode')} ${ui.select(opModes, String(s.headerMode ?? ''), t('fans.opMode'), 'data-opmode')}</div>
       <p class="small">${t('fans.opModeHint')}</p>` : ''}`)}`);
   const rerender = () => renderFans(dev);
-  const after = async () => { await refreshDevice(dev.serial); rerender(); };
+  const after = async () => { await refreshDevice(dev.serial); await readMissing(dev); rerender(); };
   balanceRows($('#main .fan-strip'));
   // click: show the setting of that fan; double click: open the curve editor (not for AIO pump modes)
   $$('#main [data-ch]').forEach((el) => {
-    el.addEventListener('click', (e) => { if (e.target.closest('select')) return; sel[dev.serial] = +el.dataset.ch; rerender(); });
+    el.addEventListener('click', async (e) => {
+      if (e.target.closest('select')) return;
+      sel[dev.serial] = +el.dataset.ch;
+      await readMissing(dev);
+      rerender();
+    });
     el.addEventListener('dblclick', (e) => {
       if (e.target.closest('select')) return;
       const c = fans.find((x) => x.channelId === +el.dataset.ch);
@@ -235,10 +247,9 @@ function renderFans(dev) {
   });
   $('[data-arrange-open]').addEventListener('click', () => { setArranging(dev.serial, true); renderArrange(dev); });
   stopPoll = poll(async () => {
-    const [cpu, gpu] = await Promise.all([api.cpuTemp().catch(() => 0), api.gpuTemp().catch(() => 0), refreshLive()]);
-    live.cpu = cpu || live.cpu; live.gpu = gpu || live.gpu;
-    const d = await refreshDevice(dev.serial);
     if (!document.body.contains($('#main .fan-row'))) return stopPoll?.();
+    const [read, d] = await Promise.all([refreshLive(selectedSensors(dev)), refreshDevice(dev.serial)]);
+    live.cpu = read.cpu || live.cpu; live.gpu = read.gpu || live.gpu;   // what the temperature effect previews use
     const cur = channelsOf(d).find((c) => c.channelId === sel[dev.serial]);
     if (cur) updateSummaryLive($('#main [data-cv-sum]'), dev, cur);
     channelsOf(d).forEach((c) => {

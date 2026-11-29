@@ -91,7 +91,7 @@ export function effectColor(id, x, y, time, p = {}) {
   }
 }
 
-/* ---- live temperatures for the temperature effects (polled only while a preview runs) ---- */
+/* ---- live temperatures for the temperature effects (polled only while a temperature preview runs and the tab is visible) ---- */
 let tempTimer = null;
 async function pollTemps() {
   const [cpu, gpu] = await Promise.all([api.cpuTemp().catch(() => null), api.gpuTemp().catch(() => null)]);
@@ -100,7 +100,17 @@ async function pollTemps() {
   if (typeof liveExtra.liquid === 'function') { const v = liveExtra.liquid(); if (v > 0) live.liquid = v; }
 }
 export const liveExtra = { liquid: null };   // set by app.js: coolant temperature from AIO / pump channels
-function ensureTemps() { if (!tempTimer) { pollTemps(); tempTimer = setInterval(() => { if (!loops.size) { clearInterval(tempTimer); tempTimer = null; } else pollTemps(); }, 2000); } }
+const tempShown = () => { for (const l of loops) if (l.temp) return true; return false; };
+function ensureTemps() {
+  if (tempTimer) return;
+  if (!document.hidden) pollTemps();
+  tempTimer = setInterval(() => {
+    if (!tempShown()) { clearInterval(tempTimer); tempTimer = null; }   // no temperature effect on screen any more
+    else if (!document.hidden) pollTemps();
+  }, 2000);
+}
+// back from the background: the readings are old, refresh them at once
+document.addEventListener('visibilitychange', () => { if (!document.hidden && tempTimer && tempShown()) pollTemps(); });
 
 /* ---- effect loops: several may run, each stops when its container leaves the DOM ----
    With opts.ledOf(el) -> { group, index, n } the colours come from the port of the backend
@@ -123,32 +133,43 @@ export function runEffect(container, selector, effectOf, apply, opts = {}) {
     if (!engines.has(k)) engines.set(k, createEngine({ id: fx.id, n: it.led.n, profile: fx.profile || {}, deviceBrightness: opts.deviceBrightness ?? null, isAIO: !!it.led.isAIO, hasLCD: !!it.led.hasLCD }));
     return engines.get(k);
   };
-  const loop = { id: 0 }, t0 = performance.now();
-  let last = 0;
-  if (items.some((it) => /temperature/.test(effectOf(it.el)?.id || ''))) ensureTemps();
+  const loop = { id: 0, temp: items.some((it) => /temperature/.test(effectOf(it.el)?.id || '')) }, t0 = performance.now();
+  let last = 0, settled = false;
+  if (loop.temp) ensureTemps();
+  // an element is only touched when its colour changed since the last frame
+  const paint = (it, c) => { if (it.last !== c) { it.last = c; apply(it.el, c); } };
   const frame = (now) => {
     if (!document.body.contains(container)) { loops.delete(loop); return; }
     if (now - last > 33) {
       const elapsed = now - t0, time = elapsed / 1000, frames = new Map();
+      // with the engine (ledOf) static and off do not depend on time: one pass, then no frames until reset()
+      let still = !!opts.ledOf;
       items.forEach((it) => {
-        const fx = effectOf(it.el); if (!fx) return;
+        const fx = effectOf(it.el); if (!fx) { still = false; return; }
+        if (fx.id !== 'static' && fx.id !== 'off') still = false;
         // the page knows the LED mapping and this element has no LED (e.g. media keys of a zone keyboard): unlit, as on the device
-        if (opts.ledOf && !it.led) { apply(it.el, opts.unlit || 'rgb(40,42,46)'); return; }
+        if (opts.ledOf && !it.led) { paint(it, opts.unlit || 'rgb(40,42,46)'); return; }
         const eng = engineFor(it, fx);
         if (eng) {
           const k = `${it.led.group}|${fx.id}`;
           if (!frames.has(k)) frames.set(k, eng.frame(elapsed, live));
           const c = frames.get(k)[it.led.index];
-          if (c) apply(it.el, `rgb(${c[0]},${c[1]},${c[2]})`);
-        } else apply(it.el, effectColor(fx.id, it.x, it.y, time, fx.profile));
+          if (c) paint(it, `rgb(${c[0]},${c[1]},${c[2]})`);
+        } else { still = false; paint(it, effectColor(fx.id, it.x, it.y, time, fx.profile)); }
       });
       last = now;
+      if (still && items.length) { settled = true; loops.delete(loop); return; }
     }
     loop.id = requestAnimationFrame(frame);
   };
   loop.id = requestAnimationFrame(frame);
   loops.add(loop);
-  return { reset: () => engines.clear() };   // call after profile changes so engines pick them up
+  return {
+    reset: () => {   // call after profile changes so engines pick them up
+      engines.clear(); items.forEach((it) => { it.last = null; });
+      if (settled) { settled = false; last = 0; loops.add(loop); loop.id = requestAnimationFrame(frame); }
+    }
+  };
 }
 export const stopEffects = () => { loops.forEach((l) => cancelAnimationFrame(l.id)); loops.clear(); };
 
