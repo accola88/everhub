@@ -1,14 +1,14 @@
 #!/bin/sh
 # Trial merge of upstream into the current branch in a temporary worktree: lists the conflicts and, without
 # conflicts, builds and runs the Go tests there. The working tree and the branch stay untouched.
-#   docs/modern-ui/devtools/upstream_check.sh [upstream-ref]     (default: origin/main, fetched first)
+#   docs/modern-ui/devtools/upstream_check.sh [upstream-ref]     (default: upstream/main, fetched first)
 set -e
-REF=${1:-origin/main}
+REF=${1:-upstream/main}
 GO=${GO_BIN:-$HOME/.cache/olh-go/go/bin}/go
 [ -x "$GO" ] || GO=go
 ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
-[ "$REF" = origin/main ] && git fetch origin --tags --quiet
+[ "$REF" = upstream/main ] && git fetch upstream --tags --quiet
 WT=$(mktemp -d)
 cleanup() { git -C "$WT" merge --abort >/dev/null 2>&1 || true; git worktree remove --force "$WT" >/dev/null 2>&1 || true; }
 trap cleanup EXIT

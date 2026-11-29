@@ -1,6 +1,6 @@
 # Working with upstream
 
-EverHub is a fork of OpenLinkHub (https://github.com/jurkovic-nikola/OpenLinkHub, remote `origin`) and merges
+EverHub is a fork of OpenLinkHub (https://github.com/jurkovic-nikola/OpenLinkHub, remote `upstream`; this repository is `origin`) and merges
 every upstream release. The fork's own work lives in its own files wherever possible, so an upstream update merges
 with few or no conflicts.
 
@@ -28,10 +28,10 @@ with few or no conflicts.
 ## Upstream update
 
     docs/modern-ui/devtools/upstream_check.sh        # trial merge in a temporary worktree, lists conflicts, runs tests
-    git fetch origin --tags
-    git merge origin/main                            # on new-ui
+    git fetch upstream --tags
+    git merge upstream/main                          # on main
     # resolve the conflicts (see the list below): README.md stays EverHub's, upstream's new README goes to docs/upstream-README.md
-    # (git show origin/main:README.md > docs/upstream-README.md), then: go build ./..., go vet ./src/..., go test -race ./src/...,
+    # (git show upstream/main:README.md > docs/upstream-README.md), then: go build ./..., go vet ./src/..., go test -race ./src/...,
     # docs/modern-ui/devtools/scan_all.py against the dev server with all fake devices
     # a new upstream release: tag it as upstream does ("0.9.6"); the package finds the release EverHub is based on from the tags
 
@@ -40,7 +40,7 @@ After the merge check what upstream changed in the backend and whether the moder
 `static/ui/js/fxengine.js`, removed routes or modes).
 
 Checks that exist for this (all of them found something or proved nothing was needed in the 0.9.5 update):
-- `git diff -w <old base> origin/main -- src/rgb`: effect changes; if there are any, `sh docs/modern-ui/devtools/fxcheck/setup.sh && go build -o fxgo .
+- `git diff -w <old base> upstream/main -- src/rgb`: effect changes; if there are any, `sh docs/modern-ui/devtools/fxcheck/setup.sh && go build -o fxgo .
   && node check.mjs` there compares `static/ui/js/fxengine.js` with the Go code (every effect must stay 100 % exact);
 - `python3 docs/modern-ui/devtools/check_fakes.py`: the hand-written dev fakes against the driver sources (methods, RGB modes); fakes of mice,
   keyboards, controllers and receivers are generated from the sources and follow new drivers by themselves;
@@ -63,9 +63,9 @@ Checks that exist for this (all of them found something or proved nothing was ne
 | `README.md` | the EverHub README. Upstream's README is kept unchanged as `docs/upstream-README.md` (credit and history); on a merge conflict keep ours and refresh that copy |
 | `.gitignore` | development tool output |
 
-`database/language/*.json` are exactly upstream's files (`git diff origin/main -- database/language` is empty).
+`database/language/*.json` are exactly upstream's files (`git diff upstream/main -- database/language` is empty).
 
-Everything else of the classic interface is back to exactly upstream (`git diff origin/main -- web static/js static/css src/dashboard` is empty).
+Everything else of the classic interface is back to exactly upstream (`git diff upstream/main -- web static/js static/css src/dashboard` is empty).
 
 ## The classic interface
 
