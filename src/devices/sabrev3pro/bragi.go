@@ -77,10 +77,7 @@ func ReadLive(device Transport, productID uint16) (live Live, err error) {
 	}
 	var address byte
 	if productID == ReceiverID {
-		err = withSession(device, 0, func(session byte) (err error) {
-			address, err = radioAddress(device, session)
-			return err
-		})
+		address, err = readRadioAddress(device)
 		if err != nil || address == 0 {
 			return live, err
 		}
@@ -102,6 +99,32 @@ func ReadLive(device Transport, productID uint16) (live Live, err error) {
 		return nil
 	})
 	return live, err
+}
+
+// ReadLink tells whether a mouse is linked. A receiver is asked for its radio slots only (3 exchanges, all of them at
+// the receiver: nothing goes over the radio); a mouse on the cable is always there and nothing is sent. The caller must
+// own the transport exclusively for the duration of this call.
+func ReadLink(device Transport, productID uint16) (linked bool, err error) {
+	if device == nil {
+		return false, errors.New("missing HID transport")
+	}
+	switch productID {
+	case MouseID:
+		return true, nil
+	case ReceiverID:
+		address, err := readRadioAddress(device)
+		return err == nil && address != 0, err
+	}
+	return false, fmt.Errorf("unsupported SABRE v3 product %04x", productID)
+}
+
+// readRadioAddress asks the receiver for the radio address of the linked mouse, 0 = no mouse linked
+func readRadioAddress(device Transport) (address byte, err error) {
+	err = withSession(device, 0, func(session byte) (err error) {
+		address, err = radioAddress(device, session)
+		return err
+	})
+	return address, err
 }
 
 func readBattery(device Transport, address, session byte) (uint32, error) {
