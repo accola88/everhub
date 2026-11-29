@@ -11,8 +11,11 @@ import (
 	"OpenLinkHub/src/logger"
 	"OpenLinkHub/src/stats"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"sync"
@@ -135,7 +138,8 @@ type Device struct {
 	t                    *transport
 	rx                   *Receiver // the receiver this controller is reached through (nil on the cable)
 	switchBusy           atomic.Bool
-	dev                  *hid.Device
+	dev                  hidHandle // nil behind the receiver (the receiver owns the handle)
+	handle               handleOwner
 	mutex                sync.Mutex
 	instance             *common.Device
 	stopChan             chan struct{}
@@ -143,9 +147,17 @@ type Device struct {
 	exit                 atomic.Bool
 	lastBattery          time.Time
 	lastBatteryReported  int
-	liveMu               sync.Mutex // serialises switching the live reports on and off (live.go)
-	live                 liveState  // live button reports for the UI (live.go)
-	cal                  calState   // which measuring steps ran in this session (calibration.go)
+	liveMu               sync.Mutex                  // serialises switching the live reports on and off (live.go)
+	liveBusy             atomic.Bool                 // a goroutine is switching the live reports on (live.go)
+	live                 liveState                   // live button reports for the UI (live.go)
+	liveLogHook          func(warn bool, msg string) // tests only: gets the log lines of live.go instead of the logger
+	cal                  calState                    // which measuring steps ran in this session (calibration.go)
+	// a burst of notifications that ask for a re-read starts one read and one more afterwards, not one goroutine each
+	rereadAssignments rereader
+	rereadLighting    rereader
+	// profileDamaged: the profile file could not be read and could not be moved aside yet; nothing is written over it
+	// until that worked (guarded by profileFileMu)
+	profileDamaged bool
 }
 
 // Receiver is the SCUF OMEGA wireless receiver
@@ -165,7 +177,8 @@ type Receiver struct {
 	ProductId        uint16
 	Controller       *Device `json:"-"`
 	t                *transport
-	dev              *hid.Device
+	dev              hidHandle
+	handle           handleOwner
 	mutex            sync.Mutex
 	instance         *common.Device
 	register         func(device *common.Device)
@@ -173,6 +186,89 @@ type Receiver struct {
 	stopChan         chan struct{}
 	stopOnce         sync.Once
 	exit             atomic.Bool
+}
+
+// hidHandle is what an owner needs from its HID handle to free it (*hid.Device; a stand-in in tests)
+type hidHandle interface{ Close() error }
+
+// handleOwner frees a HID handle once. Stop and StopDirty may both run, StopDirty on a goroutine of its own, and the
+// handle must be closed exactly once: by whichever gets there first, a later call finds it done.
+type handleOwner struct {
+	mu     sync.Mutex
+	closed bool
+}
+
+// release closes h once t.shutdown guarantees that neither the reader nor a command is inside the handle (hid_close
+// frees it). It reports whether the handle is closed afterwards. When the reader does not end in time the handle stays
+// open and a later call tries again; a nil handle (a controller behind the receiver) is nothing to close.
+func (o *handleOwner) release(h hidHandle, t *transport, serial string) bool {
+	if h == nil {
+		return true
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed {
+		return true
+	}
+	if !t.shutdown() {
+		logger.Log(logger.Fields{"serial": serial}).Warn("SCUF OMEGA reader did not stop, HID handle left open")
+		return false
+	}
+	o.closed = true
+	if err := h.Close(); err != nil {
+		logger.Log(logger.Fields{"error": err, "serial": serial}).Error("Unable to close HID device")
+	}
+	return true
+}
+
+// rereader coalesces the re-reads that notifications ask for: while one runs, further requests are only noted, and
+// when it ends one more pass reads whatever was noted (each profile once). A burst of notifications thus costs at most
+// one running and one pending read per kind instead of one goroutine each. Reads are commands, which must not run on
+// the reader goroutine, so they run on a goroutine of their own.
+type rereader struct {
+	mu      sync.Mutex
+	running bool
+	pending map[int]struct{}
+}
+
+// request notes that profile has to be read again and makes sure a goroutine will do it. read does one read; stopped
+// tells that the device is going away and the rest can be dropped.
+func (r *rereader) request(profile int, read func(profile int), stopped func() bool) {
+	r.mu.Lock()
+	if r.pending == nil {
+		r.pending = map[int]struct{}{}
+	}
+	r.pending[profile] = struct{}{}
+	start := !r.running
+	r.running = true
+	r.mu.Unlock()
+	if start {
+		go r.run(read, stopped)
+	}
+}
+
+func (r *rereader) run(read func(profile int), stopped func() bool) {
+	for {
+		r.mu.Lock()
+		if len(r.pending) == 0 || stopped() {
+			r.pending, r.running = nil, false
+			r.mu.Unlock()
+			return
+		}
+		batch := make([]int, 0, len(r.pending))
+		for p := range r.pending {
+			batch = append(batch, p)
+		}
+		r.pending = nil
+		r.mu.Unlock()
+		sort.Ints(batch)
+		for _, p := range batch {
+			if stopped() {
+				break
+			}
+			read(p)
+		}
+	}
 }
 
 // usbIdentity returns the registry id of a device on the USB bus. The USB monitor removes an unplugged device with
@@ -409,17 +505,10 @@ func (r *Receiver) Stop() {
 		r.t.release(addrGamepad)
 	}
 	r.t.release(addrReceiver)
-	// the reader and every command must be out of the handle before it is freed
-	if !r.t.shutdown() {
-		logger.Log(logger.Fields{"serial": r.Serial}).Warn("SCUF OMEGA reader did not stop, HID handle left open")
-		return
+	// the reader and every command must be out of the handle before it is freed (a StopDirty may have done it already)
+	if r.handle.release(r.dev, r.t, r.Serial) {
+		logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Device stopped")
 	}
-	if r.dev != nil {
-		if err := r.dev.Close(); err != nil {
-			logger.Log(logger.Fields{"error": err}).Error("Unable to close HID device")
-		}
-	}
-	logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Device stopped")
 }
 
 // StopDirty stops the receiver after it was unplugged (no more writes)
@@ -433,6 +522,10 @@ func (r *Receiver) StopDirty() uint8 {
 	r.mutex.Unlock()
 	if ctrl != nil {
 		ctrl.setConnected(false)
+	}
+	if r.dev != nil {
+		// the handle is freed as soon as the reader and the running command are out of it; StopDirty itself does not wait
+		go r.handle.release(r.dev, r.t, r.Serial)
 	}
 	logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Device stopped (dirty)")
 	return 2
@@ -515,7 +608,7 @@ func InitWired(vendorId, productId uint16, key, path string) *common.Device {
 
 // newController builds the controller object (shared transport when it sits behind the receiver). id is its registry
 // id (Device.Serial); info.Serial, when set, is the serial the controller reports.
-func newController(t *transport, dev *hid.Device, info *deviceInfo, id string, wired bool) *Device {
+func newController(t *transport, dev hidHandle, info *deviceInfo, id string, wired bool) *Device {
 	d := &Device{
 		Product:              productController,
 		Serial:               id,
@@ -605,12 +698,12 @@ func (d *Device) handleNotification(id uint16, data []byte) {
 		d.handleLiveNotification(id, data)
 	case evtKeyMapChanged:
 		if len(data) > 0 {
-			go d.readAssignments(int(data[0]))
+			d.rereadAssignments.request(int(data[0]), d.readAssignments, d.exit.Load)
 		}
 	case evtEffectChanged:
 		if len(data) > 0 {
 			// commands must not run on the reader goroutine
-			go d.readLighting(int(data[0]))
+			d.rereadLighting.request(int(data[0]), d.readLighting, d.exit.Load)
 		}
 	}
 }
@@ -903,8 +996,69 @@ func (d *Device) isConnected() bool {
 	return d.Connected
 }
 
+// profileFileMu serialises everything that writes or moves a profile file: saves of one controller come from several
+// goroutines, and the cable object and the receiver object of one controller share its file. It is taken before
+// Device.mutex, never the other way round.
+var profileFileMu sync.Mutex
+
+// syncFile makes the contents of a file durable before it is renamed over the profile (a variable so a test can fail it)
+var syncFile = func(f *os.File) error { return f.Sync() }
+
+// writeFileAtomic writes data to <path>.tmp, syncs it and renames it over path: a crash or a full disk leaves the old
+// file as it was, never a truncated one. The caller holds profileFileMu.
+func writeFileAtomic(path string, data []byte) (err error) {
+	temp := path + ".tmp"
+	f, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(temp)
+		}
+	}()
+	_, err = f.Write(data)
+	if err == nil {
+		err = syncFile(f)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(temp, path); err != nil {
+		return err
+	}
+	// the rename itself is made durable by syncing the directory (best effort)
+	if dir, derr := os.Open(filepath.Dir(path)); derr == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+	return nil
+}
+
+// setAsideProfile moves a profile file that could not be used to <path>.broken-<unix time> (a counter is added when
+// that name is taken), so the next save does not overwrite the only copy. It returns the new name.
+func setAsideProfile(path string) (string, error) {
+	stamp := time.Now().Unix()
+	target := fmt.Sprintf("%s.broken-%d", path, stamp)
+	for i := 1; ; i++ {
+		if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		target = fmt.Sprintf("%s.broken-%d-%d", path, stamp, i)
+	}
+	if err := os.Rename(path, target); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
 // saveDeviceProfile writes brightness, lighting, key assignments and settings into the profile file on the PC
 func (d *Device) saveDeviceProfile() {
+	profileFileMu.Lock()
+	defer profileFileMu.Unlock()
 	d.mutex.Lock()
 	if d.DeviceProfile == nil {
 		d.mutex.Unlock()
@@ -932,7 +1086,15 @@ func (d *Device) saveDeviceProfile() {
 	if err != nil || path == "" {
 		return
 	}
-	if err := os.WriteFile(path, buf, 0644); err != nil {
+	if d.profileDamaged {
+		// the file at hand could not be moved aside when it was loaded: try again, and write nothing over it until it is
+		if _, err := setAsideProfile(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			logger.Log(logger.Fields{"error": err, "location": path}).Warn("Unable to set the damaged device profile aside, not saving")
+			return
+		}
+		d.profileDamaged = false
+	}
+	if err := writeFileAtomic(path, buf); err != nil {
 		logger.Log(logger.Fields{"error": err, "location": path}).Warn("Unable to save device profile")
 	}
 }
@@ -948,17 +1110,10 @@ func (d *Device) Stop() {
 	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Stopping device...")
 	d.setConnected(false)
 	d.t.release(addrGamepad)
-	// the reader and every command must be out of the handle before it is freed
-	if !d.t.shutdown() {
-		logger.Log(logger.Fields{"serial": d.Serial}).Warn("SCUF OMEGA reader did not stop, HID handle left open")
-		return
+	// the reader and every command must be out of the handle before it is freed (a StopDirty may have done it already)
+	if d.handle.release(d.dev, d.t, d.Serial) {
+		logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Device stopped")
 	}
-	if d.dev != nil {
-		if err := d.dev.Close(); err != nil {
-			logger.Log(logger.Fields{"error": err}).Error("Unable to close HID device")
-		}
-	}
-	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Device stopped")
 }
 
 // StopDirty stops a controller after its cable was pulled
@@ -968,6 +1123,11 @@ func (d *Device) StopDirty() uint8 {
 	d.setConnected(false)
 	if d.Wired {
 		d.t.close()
+		if d.dev != nil {
+			// the handle is freed as soon as the reader and the running command are out of it; StopDirty itself does not
+			// wait. The re-registration below hands the entry to a receiver, whose transport and handle are its own.
+			go d.handle.release(d.dev, d.t, d.Serial)
+		}
 		// the entry is deleted after this returns; a receiver that still reaches the controller takes it back
 		identity := d.identity()
 		go func() {
@@ -993,28 +1153,47 @@ func profilePath(configPath, name string) string {
 
 // loadDeviceProfile loads database/profiles/<identity>.json or creates it. The file is named after the serial the
 // controller reports (as before the registry id and the serial were told apart), so existing files stay in use.
+// A file that cannot be decoded is not overwritten: it is moved to <file>.broken-<unix time> (and said so in the log)
+// before the defaults are written.
 func (d *Device) loadDeviceProfile() {
 	name := d.identity()
 	path := profilePath(config.GetConfig().ConfigPath, name)
 	if path == "" {
 		return
 	}
-	if file, err := os.Open(path); err == nil {
+	profileFileMu.Lock()
+	defer profileFileMu.Unlock()
+	var problem error
+	file, err := os.Open(path)
+	if err == nil {
 		profile := &DeviceProfile{}
-		if err := json.NewDecoder(file).Decode(profile); err == nil {
-			d.DeviceProfile = profile
-		}
+		err = json.NewDecoder(file).Decode(profile)
 		_ = file.Close()
-		if d.DeviceProfile != nil {
+		if err == nil {
+			d.DeviceProfile = profile
 			return
 		}
+	}
+	// a missing file is the normal first start, an empty one (io.EOF) holds nothing worth keeping
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, io.EOF) {
+		problem = err
+	}
+	if problem != nil {
+		target, aerr := setAsideProfile(path)
+		if aerr != nil {
+			logger.Log(logger.Fields{"error": problem, "setAsideError": aerr, "location": path}).Error("Device profile is damaged and could not be set aside, it is not overwritten")
+			d.profileDamaged = true
+			d.DeviceProfile = &DeviceProfile{Active: true, Path: path, Product: d.Product, Serial: name, Label: "Controller"}
+			return
+		}
+		logger.Log(logger.Fields{"error": problem, "location": path, "backup": target}).Warn("Device profile could not be read, moved aside, starting with defaults")
 	}
 	d.DeviceProfile = &DeviceProfile{Active: true, Path: path, Product: d.Product, Serial: name, Label: "Controller"}
 	buf, err := json.MarshalIndent(d.DeviceProfile, "", "    ")
 	if err != nil {
 		return
 	}
-	if err := os.WriteFile(path, buf, 0644); err != nil {
+	if err := writeFileAtomic(path, buf); err != nil {
 		logger.Log(logger.Fields{"error": err, "location": path}).Warn("Unable to save device profile")
 	}
 }
