@@ -1,1 +1,3 @@
 u! everhub - "EverHub"
+# the memory modules (DDR4/DDR5 lighting) are reached over /dev/i2c-*, which belong to the group i2c (i2c-tools)
+m everhub i2c
