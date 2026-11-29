@@ -206,10 +206,16 @@ func TestLiveOnOffStayConsistent(t *testing.T) {
 	}
 	stop.Store(true)
 	wg.Wait()
-	// last writer wins: the final state must match the last command that went out
+	// last writer wins: the final state must match the last command that went out (the reports are switched on in the
+	// background, LiveState does not wait for it)
 	if _, ok := d.LiveState(false); !ok {
 		t.Fatal("live state refused")
 	}
+	waitFor(t, "reports switched on", func() bool {
+		d.mutex.Lock()
+		defer d.mutex.Unlock()
+		return d.live.on && !d.liveBusy.Load()
+	})
 	cmds := f.commands(cmdButtonReporting)
 	last := cmds[len(cmds)-1].args[0]
 	d.mutex.Lock()
