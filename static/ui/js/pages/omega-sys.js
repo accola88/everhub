@@ -1,5 +1,5 @@
 // SCUF OMEGA: system & device info (one panel) and the guided calibration.
-import { $, $$, esc, ui, mount, act, toast } from '../core.js';
+import { $, $$, esc, ui, mount, act, toast, battText } from '../core.js';
 import { t } from '../i18n.js';
 import { post } from '../api.js';
 import { store, refreshDevice } from '../app.js';
@@ -122,7 +122,9 @@ function bindPairing(dev, d, again, onStop) {
 export function renderSystem({ dev, d, again, onStop }) {
   const batt = typeof d.BatteryLevel === 'number' ? `${d.BatteryLevel} %${d.Charging ? ` · ${t('om.charging')}` : ''}` : '';
   const sw = (key, val, sub) => (val >= 0 ? row(t(`om.sw.${key}`), ro(t(`om.sw.${key === 'conn' ? 'mode' : 'os'}.${val}`)), sub) : '');
-  const rows = [batt ? row(t('om.batt'), ro(batt)) : '', row(t('om.conn'), ro(d.Wired ? t('om.cable') : t('om.wireless'))),
+  // the level coloured like everywhere else (traffic light), the charging note after it
+  const battHtml = typeof d.BatteryLevel === 'number' ? `<span class="ro">${battText(d.BatteryLevel)}${d.Charging ? ` · ${esc(t('om.charging'))}` : ''}</span>` : '';
+  const rows = [batt ? row(t('om.batt'), battHtml) : '', row(t('om.conn'), ro(d.Wired ? t('om.cable') : t('om.wireless'))),
     sw('conn', d.ModeSwitch, t('om.sw.hint')), sw('os', d.OsSwitch),
     ...[[t('dev.firmware'), d.Firmware], [t('om.boot'), d.Bootloader], [t('om.fw2'), d.SecondaryFirmware], [t('om.serial'), d.Serial]].filter(([, v]) => v).map(([k, v]) => row(k, ro(v)))];
   // what the controller ignores in PlayStation mode (the driver's list), and what Bluetooth takes away

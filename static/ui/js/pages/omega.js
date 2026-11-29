@@ -59,11 +59,20 @@ const CALL = {
   8: { a: [851.3, 457], l: [1089, 470], s: 'r' }, 14: { a: [752, 590], l: [1089, 615], s: 'r' },
   13: { a: [1539, 312], l: [1480, 160], s: 't' }, 10: { a: [2194, 312], l: [2253, 160], s: 't' },
   20: { a: [1603, 720], l: [1603, 905], s: 'b' }, 21: { a: [1710, 657], l: [1740, 905], s: 'b' },
-  22: { a: [2023, 657], l: [1993, 905], s: 'b' }, 23: { a: [2130, 720], l: [2130, 905], s: 'b' }
+  22: { a: [2023, 657], l: [1993, 905], s: 'b' }, 23: { a: [2130, 720], l: [2130, 905], s: 'b' },
+  // PS, Create, Options and Profile: the firmware fixes them, so they show as greyed (fixed) buttons – unless the controller
+  // lists them as remappable. Their routes are given point by point (label end first): Create and Options step up from their
+  // pills beside the touchpad (the square's line and label rule out the straight way for Options), PS and Profile (hemmed in by
+  // sticks, touchpad and G keys) slip down through the gaps of the G row into the free spaces beside G3
+  15: { a: [337.8, 273], l: [352, 190], s: 'r', pts: [[352, 190], [337.8, 190], [337.8, 273]] },
+  16: { a: [727.2, 273], l: [713, 190], s: 'l', pts: [[713, 190], [727.2, 190], [727.2, 273]] },
+  0: { a: [513.5, 543], l: [487.5, 745], s: 'b', pts: [[487.5, 745], [487.5, 569], [513.5, 543]] },
+  17: { a: [545, 610.5], l: [577.5, 745], s: 'b', pts: [[577.5, 745], [577.5, 643], [545, 610.5]] }
 };
 // the d-pad: one line from its centre to a bracket that holds the four directions
 const DPAD = { a: [161, 394], x: -10, rows: { 2: 296, 1: 358, 3: 420, 4: 482 } };
-function route({ a: [ax, ay], l: [lx, ly], s, fan }) {
+function route({ a: [ax, ay], l: [lx, ly], s, fan, pts }) {
+  if (pts) return pts.map((p) => p.join(',')).join(' ');
   // G1-G5: a short drop from the key, then slanting out to the label (fans out below the controller)
   if (fan) return `${lx},${ly} ${lx},${ly - 26} ${ax},${ay + 44} ${ax},${ay}`;
   if (s === 'l' || s === 'r') {
@@ -102,9 +111,16 @@ async function renderKeys({ dev, d, again }) {
     return `<button type="button" class="om-lab s-${s} ${txt ? 'changed' : ''}" data-box="${b}" style="${pos(x, y)}"
       title="${esc(`${btnName(b)}: ${assignText(as, b)}`)}" aria-label="${esc(`${btnName(b)}: ${assignText(as, b)}`)}"><span class="om-lab-g">${GLYPH[b] || esc(btnName(b))}</span><span class="om-lab-t">${b === 10 || b === 13 ? '<span data-live></span>' : ''}${txt ? `<span class="om-as">${s === 'r' ? '<span class="om-dash">–</span>' : ''}${esc(txt)}${s === 'l' ? '<span class="om-dash">–</span>' : ''}</span>` : ''}</span></button>`;
   };
-  const labels = Object.entries(CALL).filter(([b]) => remap.has(+b)).map(([b, c]) => label(+b, c.l[0], c.l[1], c.s)).join('')
+  // a button of the drawing the controller does not list as remappable is fixed: greyed, no click, not part of the dock
+  const fixedLabel = (b, x, y, s) => {
+    const tip = t('om.fixedTip', { name: btnName(b) });
+    return `<span class="om-lab fixed s-${s}" data-box="${b}" style="${pos(x, y)}" role="img" title="${esc(tip)}" aria-label="${esc(tip)}"><span class="om-lab-g">${GLYPH[b] || esc(btnName(b))}</span></span>`;
+  };
+  const drawn = remap.size ? Object.entries(CALL) : [];   // without any remappable button there is nothing to tell apart
+  const fixed = drawn.filter(([b]) => !remap.has(+b)).map(([b]) => +b);
+  const labels = drawn.map(([b, c]) => (remap.has(+b) ? label(+b, c.l[0], c.l[1], c.s) : fixedLabel(+b, c.l[0], c.l[1], c.s))).join('')
     + Object.entries(DPAD.rows).filter(([b]) => remap.has(+b)).map(([b, y]) => label(+b, DPAD.x - 14, y, 'l')).join('');
-  const lines = Object.entries(CALL).filter(([b]) => remap.has(+b)).map(([b, c]) => `<polyline class="om-line" data-line="${b}" points="${route(c)}"/>`).join('')
+  const lines = drawn.map(([b, c]) => `<polyline class="om-line${remap.has(+b) ? '' : ' fixed'}" data-line="${b}" points="${route(c)}"/>`).join('')
     + (remap.has(1) ? `<polyline class="om-line" points="${DPAD.a.join(',')} ${DPAD.x},${DPAD.a[1]}"/><polyline class="om-line" points="${DPAD.x},${DPAD.rows[2]} ${DPAD.x},${DPAD.rows[4]}"/>
       ${Object.entries(DPAD.rows).map(([b, y]) => `<polyline class="om-line" data-line="${b}" points="${DPAD.x},${y} ${DPAD.x - 14},${y}"/>`).join('')}` : '');
 
@@ -112,7 +128,7 @@ async function renderKeys({ dev, d, again }) {
     ${header(dev, d)}
     <div class="hero om-hero">
       <div class="om-stage om-keys" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${svgText || ''}${labels}</div>
-      <span class="hint">${t('om.hint')} <span class="om-live" data-live-state>${t('om.live.wait')}</span></span>
+      <span class="hint">${t('om.hint')} ${fixed.length ? `${t('om.hintFixed')} ` : ''}<span class="om-live" data-live-state>${t('om.live.wait')}</span></span>
     </div>
     <div data-tb class="om-tb"></div>
     ${keySettingsHtml(d)}
@@ -175,7 +191,7 @@ async function renderKeys({ dev, d, again }) {
     toolbar();
   };
   if (svg) svg.querySelectorAll('.btn').forEach((el) => { const b = +el.dataset.btn; if (!remap.has(b)) el.classList.add('fixed'); else el.addEventListener('click', () => select(b)); });
-  $$('[data-box]').forEach((el) => el.addEventListener('click', () => select(+el.dataset.box)));
+  $$('button[data-box]').forEach((el) => el.addEventListener('click', () => select(+el.dataset.box)));
   select(selBtn, false);
   startLive({ stage, svg, serial: dev.serial, onPress: (b) => { if (b !== selBtn) select(b, false); } });
 }
@@ -211,6 +227,16 @@ const CSS_KEYS = `
   .om-lab.sel .om-lab-g { color: var(--accent-hi); filter: drop-shadow(0 0 4px rgba(106, 126, 240, .7)); }
   .om-lab.on .om-lab-g { color: #fff; filter: drop-shadow(0 0 6px rgba(106, 126, 240, 1)); }
   .om-lab:focus-visible { outline: 1.5px solid var(--accent-hi); outline-offset: 2px; border-radius: 4px; }
+  /* fixed buttons (PS, Create, Options, Profile): greyed, dashed faint line, no hover and no click; they still light up while pressed */
+  .om-lab.fixed { cursor: default; color: rgba(240, 240, 238, .4); }
+  .om-lab.fixed:hover { color: rgba(240, 240, 238, .4); }
+  .om-lab.fixed .om-gt { font-size: 11.5px; letter-spacing: .05em; }   /* a little smaller: Create and Options stay clear of each other on narrower windows */
+  .om-lab.fixed.on .om-lab-g { color: #fff; filter: drop-shadow(0 0 6px rgba(106, 126, 240, 1)); }
+  .om-line.fixed { stroke-opacity: .22; stroke-dasharray: 3 4; }
+  .om-line.fixed.on { stroke: var(--accent-hi); stroke-opacity: 1; stroke-width: 1.7; stroke-dasharray: none; }
+  /* Create and Options sit between the touchpad's line and each other: on a narrow drawing there is no room for them, the others stay */
+  .om-keys { container-type: inline-size; }
+  @container (max-width: 800px) { .om-lab.fixed.s-l, .om-lab.fixed.s-r, .om-line.fixed[data-line="15"], .om-line.fixed[data-line="16"] { display: none; } }
   .om-tb { grid-column: 1 / -1; margin-top: 2px; }
   .om-tb > .om-ps { max-width: none; padding: 0 0 12px; text-align: center; }
   /* the room sits between the controller and hint + dock: the hint belongs to the dock */

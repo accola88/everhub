@@ -69,7 +69,9 @@ export const GLYPH = {
   1: G('<path d="M14 7l-5 5 5 5"/>'), 2: G('<path d="M7 14l5-5 5 5"/>'), 3: G('<path d="M10 7l5 5-5 5"/>'), 4: G('<path d="M7 10l5 5 5-5"/>'),
   5: G('<rect x="6.5" y="6.5" width="11" height="11" rx=".4"/>'), 6: G('<path d="M12 5.8l6.4 11.2H5.6z"/>'),
   7: G('<circle cx="12" cy="12" r="6"/>'), 8: G('<path d="M6.8 6.8l10.4 10.4M17.2 6.8 6.8 17.2"/>'),
-  9: T('L1'), 10: T('L2'), 11: T('L3'), 12: T('R1'), 13: T('R2'), 14: T('R3'), 15: T('Create'), 16: T('Options'),
+  0: T('PS'), 9: T('L1'), 10: T('L2'), 11: T('L3'), 12: T('R1'), 13: T('R2'), 14: T('R3'), 15: T('Create'), 16: T('Options'),
+  // the profile button is a flat pill on the controller
+  17: G('<rect x="3.5" y="8.5" width="17" height="7" rx="3.5"/><rect x="6" y="10.7" width="12" height="2.6" rx="1.3"/>'),
   18: T('S1'), 19: T('S2'), 20: T('P1'), 21: T('P2'), 22: T('P3'), 23: T('P4'), 24: T('G1'), 28: T('G5'),
   25: G(`${SPK}<path d="M14.5 12h5"/>`), 26: G(MIC), 27: G(`${SPK}<path d="M14.5 12h5M17 9.5v5"/>`),
   29: G('<rect x="4" y="7" width="16" height="10" rx="2"/><path d="M12 7v10" stroke-dasharray="1.2 1.6"/>'),
