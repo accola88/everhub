@@ -44,6 +44,14 @@ func (d *Driver) ReadInfo() (Info, error) {
 	return ReadInfo(d.transport, d.productID)
 }
 
+// ReadLive reads what changes on its own (active DPI stage, battery) and whether the mouse is linked: the monitor's
+// poll, much smaller than ReadInfo
+func (d *Driver) ReadLive() (Live, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return ReadLive(d.transport, d.productID)
+}
+
 // SetDPI changes the stored value for a stage. Stages 0–4 are regular and
 // stage 5 is sniper. The stage enable mask and colors are preserved.
 func (d *Driver) SetDPI(stage int, dpi uint32) error {

@@ -29,6 +29,9 @@ type bragiEmu struct {
 	goneAfterPolling, gone bool
 	// stuck: properties whose writes are acknowledged but not kept (the read back differs)
 	stuck map[uint16]bool
+	// muted: addresses that do not answer (an asleep mouse behind the receiver): the request is taken, no reply comes
+	muted    map[byte]bool
+	timedOut bool
 }
 
 // factoryFiles: the files of a SABRE v3 PRO in factory state (see docs/devices/sabrev3pro/factory-files.txt): one byte
@@ -87,6 +90,10 @@ func (e *bragiEmu) Write(req []byte) (int, error) {
 		return -1, errors.New("hid_write: No such device")
 	}
 	address, session, command := req[1], req[3], req[4]
+	if e.muted[address] {
+		e.pending, e.timedOut = nil, true
+		return len(req), nil
+	}
 	resp := make([]byte, reportSize)
 	resp[0], resp[2], resp[3] = address, session, command
 	props := e.props[address]
@@ -139,6 +146,10 @@ func (e *bragiEmu) Write(req []byte) (int, error) {
 }
 
 func (e *bragiEmu) ReadWithTimeout(data []byte, _ time.Duration) (int, error) {
+	if e.timedOut {
+		e.timedOut = false
+		return 0, nil // no report within the time
+	}
 	if e.pending == nil {
 		return 0, errors.New("no request")
 	}

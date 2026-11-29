@@ -269,29 +269,26 @@ func (r *propReader) settings(wireless bool) *Settings {
 	return s
 }
 
-// settingsEvery is the number of monitor reads between two reads of the settings (about a minute)
-const settingsEvery = 6
-
-// settingsDue counts a refresh and tells when the settings are to be read again
-func (d *Device) settingsDue() bool {
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
-	d.settingsTick++
-	return d.settingsTick%settingsEvery == 0
-}
-
-// loadSettings reads the settings from the mouse and replaces what the pages show
+// loadSettings reads the settings from the mouse and replaces what the pages show. The monitor does this every
+// settingsEvery ticks (olh_poll.go); a read here, whoever asked for it, starts that clock again.
 func (d *Device) loadSettings() {
 	if d.driver == nil {
 		return
 	}
 	settings, err := d.driver.ReadSettings(!d.Wired)
 	if err != nil {
-		logEvent("warn", logger.Fields{"serial": d.Serial, "error": err}, "SABRE v3 PRO: unable to read the settings")
+		d.logSettingsFailed(err)
+		d.mutex.Lock()
+		d.settingsTick = settingsEvery - settingsRetry // not again on every tick: try again in a minute
+		d.mutex.Unlock()
 		return
+	}
+	if d.settingsErrors.recovered() {
+		logEvent("info", logger.Fields{"serial": d.Serial}, "SABRE v3 PRO: settings readable again")
 	}
 	d.mutex.Lock()
 	d.Settings = settings
+	d.settingsTick = 0
 	d.mutex.Unlock()
 }
 
