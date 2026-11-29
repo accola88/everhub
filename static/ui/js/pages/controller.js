@@ -1,5 +1,6 @@
-// Controllers (SCUF Envision Pro / V2): lighting, sticks & vibration, analog curves and key assignment.
-// Same requests as the classic page (static/js/controller.js); every part depends on the driver's methods.
+// Controllers: the SCUF OMEGA (omega.js) and the SCUF Envision Pro (envision.js) have their own pages. What is left here is the plain
+// fallback for another controller template: lighting, sticks & vibration, analog curves and key assignment, with the same requests as the
+// classic page (static/js/controller.js); every part depends on the driver's methods.
 import { $, $$, esc, ui, mount, act } from '../core.js';
 import { t, tName } from '../i18n.js';
 import { get, post } from '../api.js';
@@ -8,6 +9,7 @@ import { head } from './device.js';
 import { renderAssign } from './mouse.js';
 import { has, renderZoneLight, lightAvailable } from './headset.js';
 import * as omega from './omega.js';
+import * as envision from './envision.js';
 
 const sorted = (map) => Object.entries(map || {}).sort((a, b) => a[0] - b[0]);
 const prof = (d) => d.DeviceProfile || {};
@@ -17,6 +19,7 @@ const PRESETS = { linear: [0, 20, 40, 60, 80, 100], dynamic: [0, 35, 45, 55, 70,
 
 export function controllerSections(dev, d) {
   if (omega.isOmega(dev, d)) return omega.omegaSections(dev, d); // SCUF OMEGA: own pages
+  if (envision.isEnvision(dev, d)) return envision.envisionSections(dev, d); // SCUF Envision Pro: own pages
   const p = prof(d), s = [];
   if (lightAvailable(dev, d, 'SaveControllerZoneColors')) s.push({ id: 'light', label: t('nav.light') });
   if (has(dev, 'ProcessControllerVibration') || has(dev, 'ProcessControllerEmulation')) s.push({ id: 'sticks', label: t('nav.sticks') });
@@ -28,6 +31,7 @@ export function controllerSections(dev, d) {
 export async function render({ dev, sec }) {
   const d = store.data[dev.serial] || {};
   if (omega.isOmega(dev, d)) return omega.render({ dev, sec });
+  if (envision.isEnvision(dev, d)) return envision.render({ dev, sec });
   if (d.Connected === false) { mount(`ct-${dev.serial}-off`, `${head(dev)}<p class="empty-note" style="grid-column:1/-1">${t('ct.offline')}</p>`); return; }
   if (sec === 'sticks') return renderSticks(dev, d);
   if (sec === 'curves') return renderCurves(dev, d);

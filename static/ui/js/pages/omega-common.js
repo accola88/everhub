@@ -96,7 +96,7 @@ export const findPad = () => {
 // every frame. With a serial the physical buttons come from the controller itself (/api/ui/omega/live: S1/S2, P1-P4,
 // G1-G5 as themselves, independent of the assignment); with analog also the stick and trigger positions, sensor and
 // output (raw.sticks, raw.triggers). Without a serial, or when that fails, everything comes from the Gamepad API.
-export function startLive({ stage, svg, ro, onFrame, serial, onPress, analog = false }) {
+export function startLive({ stage, svg, ro, onFrame, serial, onPress, analog = false, findPad: pad = findPad }) {   // findPad: another controller's gamepad lookup (Envision)
   stopLive();
   const self = live = { raf: 0, ro, poll: 0, es: null, mask: null, raw: null, rawAt: 0, paused: false, vis: null };
   if (serial) {
@@ -148,7 +148,7 @@ export function startLive({ stage, svg, ro, onFrame, serial, onPress, analog = f
   let lastId = null, on = new Set();
   const frame = () => {
     if (!stage.isConnected) return stopLive();
-    const gp = findPad();
+    const gp = pad();
     const id = gp ? `${gp.id}|${gp.mapping}` : '';
     if (state && id !== lastId) {
       lastId = id;

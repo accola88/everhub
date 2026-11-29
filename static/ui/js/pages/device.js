@@ -37,7 +37,7 @@ export function head(dev, extra = '', { profile = true } = {}) {
     typeof d.BatteryLevel === 'number' && d.BatteryLevel > 0 ? battIcon(d.BatteryLevel) : '',
     extra,
     // devices without channels that measure their coolant themselves (XC7 cooling block)
-    !d.devices && typeof d.Temperature === 'number' && d.Temperature > 0 ? `<span>${t(d.AIO || d.IsCpuBlock || Object.values(d.LCDModes || {}).includes('Liquid Temperature') ? 'ov.liquid' : 'ov.temp')} <span style="color:${heat(d.Temperature)}">${fmtT(d.Temperature)} ${tUnit()}</span></span>` : '',
+    !d.devices && typeof d.Temperature === 'number' && d.Temperature > 0 ? `<span>${t(d.AIO || d.IsCpuBlock || Object.values(d.LCDModes || {}).includes('Liquid Temperature') ? 'ov.liquid' : 'ov.temp')} <span style="color:${heat(d.Temperature, d.AIO || d.IsCpuBlock || Object.values(d.LCDModes || {}).includes('Liquid Temperature') ? 'liquid' : 'air')}">${fmtT(d.Temperature)} ${tUnit()}</span></span>` : '',
     d.firmware ? `<span>${t('dev.firmware')} ${esc(d.firmware)}</span>` : ''
   ].join('');
   return `<div class="dev-head"><h1>${esc(titleOf(dev))}</h1><div class="meta">${meta}${profile ? profileMenu(dev) : ''}</div></div>`;
@@ -73,6 +73,8 @@ export function render({ dev }) {
   const d = store.data[dev.serial] || {}, p = d.DeviceProfile || {};
   // SCUF OMEGA: its own device page (controller, power, audio, info)
   if ((d.Template || dev.template) === 'scufomega.html') return import('./omega.js').then((m) => m.render({ dev, sec: 'device' }));
+  // SCUF Envision Pro (all four drivers): its own device page (battery, firmware, sleep timer, vibration)
+  if ((d.Template || dev.template) === 'scufenvisionproW.html') return import('./envision.js').then((m) => m.render({ dev, sec: 'device' }));
   // SABRE v3 PRO: connection, battery and firmware of the mouse, or the receiver page
   if ((d.Template || dev.template) === 'sabrev3pro.html') return import('./sabre.js').then((m) => m.render({ dev }));
   // other wireless receivers (Slipstream, headset and controller dongles): polling rate and paired devices
