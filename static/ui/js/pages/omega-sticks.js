@@ -170,9 +170,10 @@ export async function renderSticks({ dev, d, again }) {
       [0, 1].forEach((side) => {
         let out, sens = null, tOut, tSens = null;
         if (raw?.sticks && raw?.triggers) {
+          // the controller reports up as positive Y; the drawing (and the browser's Gamepad API) has down as positive
           const s = raw.sticks, n = (v) => Math.max(-1, Math.min(1, v / 32767));
-          sens = [n(s[side * 4]), n(s[side * 4 + 1])];
-          out = [n(s[side * 4 + 2]), n(s[side * 4 + 3])];
+          sens = [n(s[side * 4]), -n(s[side * 4 + 1])];
+          out = [n(s[side * 4 + 2]), -n(s[side * 4 + 3])];
           tSens = raw.triggers[side * 2] / 255; tOut = raw.triggers[side * 2 + 1] / 255;
         } else {
           out = gp ? [gp.axes[side * 2] || 0, gp.axes[side * 2 + 1] || 0] : [0, 0];

@@ -320,7 +320,7 @@ export async function render({ dev, sec }) {
 
 const CSS = `
   .cap-hero { padding: 6px 0 26px; }
-  .cap-stage { position: relative; width: min(100%, 1100px); }
+  .cap-stage { position: relative; width: min(100%, 720px); }   /* the same size as the mouse drawing */
   .cap-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .cap-stage #lamellen path[id^="lamelle-"] { fill: var(--cap-lc); transition: fill .25s; }
   .cap-stage #lamellen { filter: drop-shadow(0 0 5px var(--cap-glow)); transition: filter .25s; }
