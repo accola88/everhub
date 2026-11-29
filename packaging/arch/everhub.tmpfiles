@@ -1,0 +1,4 @@
+# The data directory belongs to the service user. The second line only repairs the owner of everything below it (the
+# package installs the files as root); modes are left as they are.
+d /var/lib/everhub 0755 everhub everhub -
+Z /var/lib/everhub - everhub everhub -

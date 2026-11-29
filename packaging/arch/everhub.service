@@ -1,0 +1,22 @@
+[Unit]
+Description=EverHub: control of Corsair, SCUF and AVerMedia hardware (based on OpenLinkHub)
+After=sleep.target systemd-sysusers.service systemd-udevd.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+User=everhub
+Group=everhub
+WorkingDirectory=/var/lib/everhub
+# apply the udev rules to the devices that are already plugged in (the rules set the owner to everhub)
+ExecStartPre=+/usr/bin/udevadm control --reload-rules
+ExecStartPre=+/usr/bin/udevadm trigger --subsystem-match=usb --attr-match=idVendor=1b1c
+ExecStartPre=+/usr/bin/udevadm trigger --subsystem-match=usb --attr-match=idVendor=07ca
+ExecStartPre=+/usr/bin/udevadm settle --timeout=30
+ExecStart=/usr/bin/everhub
+ExecReload=/bin/kill -s HUP $MAINPID
+RestartSec=5
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

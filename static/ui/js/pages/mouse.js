@@ -1,0 +1,353 @@
+// Mice: DPI stages, key assignment, lighting and sensor / connection settings.
+// Every control appears only when the driver implements the matching method, and sends the same request as
+// the classic mouse pages (static/js/mouse.js). No device drawing yet – the user supplies the artwork later.
+import { $, $$, esc, ui, mount, act, toast } from '../core.js';
+import { t, fxName, tName, sortFx } from '../i18n.js';
+import { api, get, post, rgbToHex, hexToRgb } from '../api.js';
+import { store, refreshDevice, rerenderNav } from '../app.js';
+import { clusterBanner } from './shared.js';
+import { head } from './device.js';
+import { runEffect } from '../effects.js';
+import { viewSwitchHtml, bindViewSwitch } from './keyboard.js';
+import * as sb from './sabre.js';
+
+const has = (dev, m) => (dev.methods || []).includes(m);
+const sorted = (map) => Object.entries(map || {}).sort((a, b) => a[0] - b[0]);
+const prof = (d) => d.DeviceProfile || {};
+const rgb3 = (hex) => { const c = hexToRgb(hex); return { red: c.red, green: c.green, blue: c.blue }; };
+
+export async function render({ dev, sec }) {
+  const d = store.data[dev.serial] || {};
+  // wireless mouse whose receiver lost it: the classic page shows "no device" as well
+  if (d.Connected === false) { mount(`ms-${dev.serial}-off`, `${head(dev)}<p class="empty-note" style="grid-column:1/-1">${t('mouse.offline')}</p>`); return; }
+  if (sec === 'keys') {
+    // "Studio": drawing with callouts and the assignment categories (mouse-studio.js); "compact": the list below
+    if (store.layout?.viewStyle === 'studio') return import('./mouse-studio.js').then((m) => m.renderStudio(dev, d, () => render({ dev, sec })));
+    return renderKeys(dev, d);
+  }
+  if (sec === 'light') return renderLight(dev, d);
+  if (sec === 'perf') return renderPerf(dev, d);
+  // DPI: "Studio" is the stage bar (mouse-studio.js), "compact" the list
+  if (store.layout?.viewStyle === 'studio') return import('./mouse-studio.js').then((m) => m.renderDpiStudio(dev, d, () => render({ dev, sec })));
+  return renderDpi(dev, d);
+}
+
+/* sections of a mouse, used by the navigation */
+export function mouseSections(dev, d) {
+  const p = prof(d), s = [];
+  const st = p.Profiles?.[p.Profile];
+  if (has(dev, 'SaveMouseDPI') && p.Profiles && Object.keys(p.Profiles).length) s.push({ id: 'dpi', label: t('nav.dpi'), value: st ? String(st.Value) : '' });
+  if (has(dev, 'UpdateDeviceKeyAssignment') && d.KeyAssignment && Object.keys(d.KeyAssignment).length) s.push({ id: 'keys', label: t('nav.keys') });
+  if (lightAvailable(dev, d)) s.push({ id: 'light', label: t('nav.light') });
+  if (perfRows(dev, d).length) s.push({ id: 'perf', label: t('nav.perf') });
+  return s;
+}
+const zonesSave = (dev) => has(dev, 'SaveMouseZoneColors') || has(dev, 'SaveMouseZoneColorsSniper');
+const lightAvailable = (dev, d) => (has(dev, 'UpdateRgbProfile') && Array.isArray(d.RGBModes) && d.RGBModes.length) || (zonesSave(dev) && Object.keys(prof(d).ZoneColors || {}).length);
+
+/* ------------------------------------------------------------------ DPI ------------------------------------------------------------------ */
+let dpiSel = null;
+function renderDpi(dev, d) {
+  const p = prof(d);
+  // SABRE: all six stages with a switch each (a switched-off stage is not in the profile), colours from the device settings
+  const switches = sb.hasStageSwitches(dev, d), stageColors = switches && sb.sabreStageColor(dev, d);
+  const stages = switches ? sb.sabreStages(dev, d) : sorted(p.Profiles);
+  const min = +d.MinDPI || 100, max = +d.MaxDPI || 26000;
+  const perStageColour = has(dev, 'SaveMouseDpiColors') && stages.some(([, s]) => s.Color);
+  if (!stages.some(([k, s]) => k === dpiSel && !s.off)) dpiSel = String(p.Profile ?? stages.find(([, s]) => !s.off)?.[0]);
+  const active = String(p.Profile ?? '');
+  const sel = Object.fromEntries(stages)[dpiSel] || {};
+  const step = +d.DPIStep || 50, canActive = has(dev, 'UpdateActiveDPI');
+  const dis = (s) => (s.off ? 'disabled' : '');
+  const note = (k, s) => (s.Sniper ? t('mouse.sniperNote') : s.off ? t('sb.stageOff') : k === active ? t('mouse.active') : '');
+  mount(`ms-${dev.serial}-dpi`, `
+    ${head(dev, viewSwitchHtml())}
+    <section>
+      <h2 class="section-title">${t('mouse.stages')}</h2>
+      <div class="rows" data-stages>${stages.map(([k, s]) => `<div class="row dpi-row ${switches ? 'sb' : ''} ${s.off ? 'off' : ''} ${k === dpiSel ? 'sel' : ''}" data-st="${k}">
+        ${switches ? sb.stageSwitch(k, s) : ''}
+        ${(perStageColour || stageColors) && s.Color ? `<span class="cpick" style="background:${rgbToHex(s.Color)}"><input type="color" value="${rgbToHex(s.Color)}" ${stageColors ? `data-sb-col="${k}"` : `data-stcol="${k}"`} aria-label="${esc(t('mouse.stageColor', { n: tName('stage', s.name) }))}"></span>`
+          : `<span class="swatch" style="background:${s.Color ? rgbToHex(s.Color) : 'var(--dim)'}"></span>`}
+        <span class="name">${esc(tName('stage', s.name || `#${k}`))}${note(k, s) || s.pure ? `<small>${esc(note(k, s))}${note(k, s) && s.pure ? ' · ' : ''}${sb.calibratedBadge(s)}</small>` : ''}</span>
+        <input type="range" min="${min}" max="${max}" step="${step}" value="${+s.Value || min}" data-stv="${k}" aria-label="${esc(s.name)} DPI" ${dis(s)}>
+        <input class="num" type="text" inputmode="numeric" value="${+s.Value || min}" data-stn="${k}" aria-label="${esc(s.name)} DPI" ${dis(s)}>
+      </div>`).join('')}</div>
+      <div class="actions" style="padding:12px 2px 0">
+        <button type="button" class="btn primary" data-dpi-save>${t('mouse.saveDpi')}</button>
+        ${perStageColour ? `<button type="button" class="btn" data-dpicol-save>${t('mouse.saveDpiColors')}</button>` : ''}
+      </div>
+    </section>
+    ${ui.side(`<h3>${esc(tName('stage', sel.name || ''))}</h3>
+      <div class="stats" style="border:0;padding:0"><div class="stat"><b data-sel-dpi>${+sel.Value || 0}</b><span>DPI</span></div>
+        <div class="stat"><b>${min}–${max}</b><span>${t('mouse.range')}</span></div></div>
+      ${canActive && !sel.Sniper && dpiSel !== active ? `<button type="button" class="btn small" data-dpi-active>${t('mouse.setActive')}</button>` : ''}
+      <p class="small">${t('mouse.stagesHint')}</p>
+      ${switches ? `<p class="small">${t('sb.stagesOnHint')}</p>${sel.pure ? `<p class="small">${t('sb.calibratedHint')}</p>` : ''}` : ''}
+      ${switches && sb.canResetDpi(dev) ? `<div class="actions">${sb.resetBlock()}</div><p class="small">${t('sb.dpiResetHint')}</p>` : ''}`)}`);
+  bindViewSwitch(() => render({ dev, sec: 'dpi' }));
+  const clamp = (v) => Math.max(min, Math.min(max, Math.round(+v || min)));
+  $('[data-dpi-active]')?.addEventListener('click', async () => {
+    if (await act(post('/api/mouse/activeDpi', { deviceId: dev.serial, stage: +dpiSel }))) await after();
+  });
+  $$('[data-st]').forEach((row) => {
+    const k = row.dataset.st, r = $('[data-stv]', row), n = $('[data-stn]', row);
+    row.addEventListener('click', (e) => { if (e.target.closest('input, .toggle, .cpick') || row.classList.contains('off')) return; dpiSel = k; renderDpi(dev, d); });
+    r.addEventListener('input', () => { n.value = r.value; if (k === dpiSel) $('[data-sel-dpi]').textContent = r.value; });
+    const fromNum = () => { n.value = clamp(n.value); r.value = n.value; r.dispatchEvent(new Event('input')); };
+    n.addEventListener('change', fromNum); n.addEventListener('keydown', (e) => { if (e.key === 'Enter') fromNum(); });
+  });
+  $$('[data-stcol], [data-sb-col]').forEach((i) => i.addEventListener('input', () => { i.parentElement.style.background = i.value; }));
+  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); renderDpi(dev, store.data[dev.serial]); };
+  if (switches) sb.bindStages(dev, () => renderDpi(dev, store.data[dev.serial]));
+  $('[data-dpi-save]').addEventListener('click', async () => {
+    // a switched-off stage cannot be written to: only the stages the mouse has enabled
+    const stagesBody = Object.fromEntries($$('[data-stn]:not(:disabled)').map((n) => [n.dataset.stn, clamp(n.value)]));
+    if (await act(post('/api/mouse/dpi', { deviceId: dev.serial, stages: stagesBody }))) await after();
+  });
+  $('[data-dpicol-save]')?.addEventListener('click', async () => {
+    // as the classic page: one colour per stage index below DPIAmount
+    const n = +d.DPIAmount || stages.length, colorZones = {};
+    for (let i = 0; i < n; i++) { const inp = $(`[data-stcol="${i}"]`); if (inp) colorZones[i] = rgb3(inp.value); }
+    if (await act(post('/api/mouse/dpiColors', { deviceId: dev.serial, colorZones }))) await after();
+  });
+}
+
+/* ------------------------------------------------------------- key assignment ------------------------------------------------------------- */
+let keySel = null;
+const VALUE_SRC = { 1: '/api/input/media', 3: '/api/input/keyboard', 4: '/api/input/controller', 9: '/api/input/mouse', 10: '/api/macro/', 23: '/api/application/manualProfiles' };
+const listCache = new Map();
+async function valuesFor(type) {
+  const src = VALUE_SRC[type];
+  if (!src) return [];
+  if (!listCache.has(src)) listCache.set(src, get(src).then((r) => r.data || {}).catch(() => ({})));
+  const data = await listCache.get(src);
+  if (type === 23) return Object.entries(data).map(([i, v]) => [i, v.applicationName || i]);
+  if (type === 10) return Object.entries(data).map(([i, v]) => [i, v.name || i]);
+  return Object.entries(data).filter(([i]) => i !== '0').sort((a, b) => a[0] - b[0]).map(([i, v]) => [i, v.Name || v.name || i]);
+}
+const curValue = (k) => (k.actionType === 23 ? k.deviceId : String(k.actionCommand ?? 0));
+
+async function renderKeys(dev, d) {
+  // the primary button cannot be reassigned: key 1, or key 2 in left-handed mode (as the classic page).
+  // SABRE v3 PRO: every button can be assigned (one of them must keep the left click, the backend checks it)
+  const sabre = sb.hasButtonAssign(dev);
+  const hidden = sabre ? null : String(prof(d).LeftHandMode ? 2 : 1);
+  if (!Object.keys(d.KeyAssignment || {}).some((k) => k !== hidden && k === keySel)) keySel = sorted(d.KeyAssignment).find(([k]) => k !== hidden)?.[0] ?? null;
+  // the mouse drawing with its callouts on top, as in the studio view (when there is a drawing for the model)
+  const hero = await import('./mouse-studio.js').then((m) => m.mouseHero(dev, d, keySel)).catch(() => null);
+  return renderAssign(dev, d, {
+    url: '/api/mouse/updateKeyAssignment', release: !d.OnboardKeys, key: 'mouse', viewSwitch: true, hidden, hero, sabre,
+    rerender: () => renderKeys(dev, store.data[dev.serial])
+  });
+}
+
+/* key assignment editor shared by mice, headsets and controllers: opts.url endpoint, opts.hidden key that
+   cannot be reassigned, opts.release whether "on release" is part of the request (controllers do not send it),
+   opts.sabre the SABRE v3 PRO way (own request, text, macro "only while held") */
+export async function renderAssign(dev, d, opts) {
+  const hidden = opts.hidden ?? null, sabre = !!opts.sabre;
+  const btn = (n) => tName(opts.key === 'mouse' ? 'mbtn' : 'cbtn', n);
+  const keys = sorted(d.KeyAssignment).filter(([k]) => k !== hidden);
+  if (!keys.some(([k]) => k === keySel)) keySel = keys[0]?.[0] ?? null;
+  const k = Object.fromEntries(keys)[keySel] || {};
+  const types = sorted(d.KeyAssignmentTypes).map(([id, n]) => [id, tName('at', n)]);
+  const typeName = (id) => tName('at', (d.KeyAssignmentTypes || {})[id] ?? id);
+  // type 4 lists controller buttons for controllers; on the SABRE it is "DPI -" and has no value
+  // type 4 is "Controller" (a list of controller buttons) only on devices that name it so (SCUF Envision); on mice it is
+  // "DPI -", which needs no value
+  const t4List = String((d.KeyAssignmentTypes || {})[4] || '').toLowerCase() === 'controller';
+  const valsOf = (type) => (type === 4 && (sabre || !t4List) ? Promise.resolve([]) : valuesFor(type));
+  const summaries = await Promise.all(keys.map(async ([, x]) => {
+    if (x.default) return t('keys.defaultAction');
+    if (sabre && x.actionType === 25) return `${typeName(25)} · ${sb.textSnippet(x.deviceId)}`;
+    const v = (await valsOf(x.actionType)).find(([val]) => String(val) === String(curValue(x)))?.[1];
+    return `${typeName(x.actionType)}${v ? ` · ${v}` : ''}`;
+  }));
+  const holdLabel = t(sabre ? 'sb.macroHold' : 'keys.hold');
+  mount(`assign-${dev.serial}`, `
+    ${head(dev, opts.viewSwitch ? viewSwitchHtml() : '')}
+    ${opts.hero?.html || ''}
+    <section>
+      <h2 class="section-title">${t('mouse.buttons')}</h2>
+      <div class="rows">${keys.map(([id, x], i) => `<div class="lrow ${id === keySel ? 'sel' : ''}" data-mk="${id}">
+        <span class="hint">${i + 1}</span><span class="name">${esc(btn(x.name || id))}<small>${esc(summaries[i])}</small></span><span class="end">${id === keySel ? '' : t('keys.edit')}</span></div>`).join('')}</div>
+    </section>
+    ${ui.side(keySel === null ? `<p class="small">${t('keys.none')}</p>` : `
+      <h3>${esc(btn(k.name || keySel))}</h3>
+      <div class="field-row">${t('keys.default')} ${ui.toggle(!!k.default, t('keys.default'), 'data-m-default')}</div>
+      <div class="field-row">${t('keys.action')} ${ui.select(types, k.actionType ?? 0, t('keys.action'), 'data-m-type')}</div>
+      <div class="field-row" data-m-valrow>${t('keys.value')} <span data-m-val></span></div>
+      ${sabre ? `<div data-m-textrow hidden>${sb.textField(sb.TEXT_MAX, sb.sabreText(k))}</div>` : ''}
+      <div class="field-row" data-m-holdrow>${holdLabel} ${ui.toggle(!!k.actionHold, holdLabel, 'data-m-hold')}</div>
+      ${sabre ? `<p class="small" data-m-holdhint hidden>${t('sb.macroHoldHint')}</p>` : ''}
+      ${opts.release ? `<div class="field-row">${t('mouse.onRelease')} ${ui.toggle(!!k.onRelease, t('mouse.onRelease'), 'data-m-release')}</div>` : ''}
+      <p class="small">${t(sabre ? 'sb.keysHint' : opts.key === 'mouse' ? 'mouse.keysHint' : 'keys.assignHint')}</p>
+      ${sabre ? `<p class="small ${keySel === '1' ? 'warn' : ''}">${t('sb.leftHint')}</p>` : ''}
+      <div class="actions"><button type="button" class="btn primary" data-m-save>${t('keys.save')}</button></div>`)}`);
+  const again = opts.rerender || (() => renderAssign(dev, store.data[dev.serial], opts));
+  if (opts.viewSwitch) bindViewSwitch(() => render({ dev, sec: 'keys' }));
+  opts.hero?.bind((key) => { keySel = key; again(); });
+  $$('[data-mk]').forEach((r) => r.addEventListener('click', () => { keySel = r.dataset.mk; again(); }));
+  if (keySel === null) return;
+  const typeSel = $('[data-m-type]'), box = $('[data-m-val]');
+  const text = sabre ? sb.bindText(sb.TEXT_MAX) : null;
+  const fill = async (type, cur) => {
+    const vals = await valsOf(type);
+    $('[data-m-valrow]').hidden = !vals.length;
+    box.innerHTML = vals.length ? ui.select(vals, cur ?? vals[0][0], t('keys.value'), 'data-m-value') : '';
+    if (sabre) {
+      // text only for "Text", "only while held" only for macros
+      $('[data-m-textrow]').hidden = type !== 25;
+      $('[data-m-holdrow]').hidden = type !== 10;
+      $('[data-m-holdhint]').hidden = type !== 10;
+    }
+  };
+  await fill(+typeSel.value, curValue(k));
+  typeSel.addEventListener('change', () => fill(+typeSel.value));
+  $('[data-m-save]').addEventListener('click', async () => {
+    const type = +typeSel.value, hold = $('[data-m-hold]').checked, release = !!$('[data-m-release]')?.checked;
+    if (sabre) {
+      // one request for everything the mouse stores; the backend refuses a missing left click and a bad text and says why
+      if (type === 25 && !text.ok()) return toast(t('sb.textInvalid'), 'warn');
+      const a = $('[data-m-default]').checked ? { default: true } : sb.assignmentOf(type, $('[data-m-value]')?.value, { hold, text: text.value() });
+      if (await sb.sabreAssign(dev, +keySel, a, t('keys.saved'))) { await refreshDevice(dev.serial); again(); }
+      return;
+    }
+    // the same rules the backend enforces (requests.ProcessChangeKeyAssignment), told before sending
+    if (hold && release) return toast(t('mouse.ruleHoldRelease'), 'warn');
+    if (type === 8 && !hold) return toast(t('mouse.ruleSniperHold'), 'warn');
+    if (type === 8 && release) return toast(t('mouse.ruleSniperRelease'), 'warn');
+    if (type === 10 && hold) return toast(t('mouse.ruleMacroHold'), 'warn');
+    const val = $('[data-m-value]')?.value ?? '0';
+    const body = { deviceId: dev.serial, keyIndex: +keySel, enabled: $('[data-m-default]').checked, pressAndHold: hold, keyAssignmentType: type };
+    if (opts.release) body.onRelease = release;
+    if (type === 23) body.keyAssignmentValueString = val; else body.keyAssignmentValue = +val || 0;
+    if (await act(post(opts.url, body), t('keys.saved'))) { await refreshDevice(dev.serial); again(); }
+  });
+}
+
+/* ---------------------------------------------------------------- lighting ---------------------------------------------------------------- */
+let stopFx = null;
+async function renderLight(dev, d) {
+  const p = prof(d);
+  const canFx = has(dev, 'UpdateRgbProfile') && Array.isArray(d.RGBModes) && d.RGBModes.length;
+  const effect = p.RGBProfile || 'mouse';
+  const fxOpts = canFx ? sortFx(d.RGBModes.map((m) => [m, m === 'mouse' ? t('mouse.custom') : fxName(m)]), ['mouse']) : [];
+  const zones = sorted(p.ZoneColors).slice(0, +d.ZoneAmount || undefined);
+  const canZones = zonesSave(dev) && zones.length;
+  const extraCols = [['DPIColor', t('mouse.dpiColor')], ['SniperColor', t('mouse.sniperColor')]].filter(([k]) => p[k] && zonesSave(dev));
+  const profiles = canFx ? ((await api.rgbProfiles(dev.serial).catch(() => ({}))).profiles || {}) : {};
+  const bright = typeof p.BrightnessSlider === 'number' && has(dev, 'ChangeDeviceBrightnessValue');
+  mount(`ms-${dev.serial}-light`, `
+    ${head(dev)}${clusterBanner(dev)}
+    <section>
+      ${canFx || bright ? `<h2 class="section-title">${t('nav.light')}</h2>
+      <div class="set-list">
+        ${canFx ? ui.set(t('light.effect'), ui.select(fxOpts, effect, t('light.effect'), 'data-mfx'), effect === 'mouse' ? t('mouse.customHint') : '') : ''}
+        ${bright ? ui.set(t('light.brightness'), ui.slider(0, 100, p.BrightnessSlider, t('light.brightness'), ' %', 1, 'data-mbright')) : ''}
+      </div>` : ''}
+      ${canZones || extraCols.length ? `<h2 class="section-title">${t('mouse.zones')}</h2>
+      <div class="rows" data-zones>
+        ${zones.map(([k, z]) => `<div class="lrow" data-zone="${k}" style="cursor:default">
+          <span class="cpick" style="background:${rgbToHex(z.Color)}"><input type="color" value="${rgbToHex(z.Color)}" data-zcol="${k}" aria-label="${esc(tName('zone', z.Name || k))}"></span>
+          <span class="name">${esc(tName('zone', z.Name || `#${k}`))}</span><span class="end"></span></div>`).join('')}
+        ${extraCols.map(([k, label]) => `<div class="lrow" style="cursor:default">
+          <span class="cpick" style="background:${rgbToHex(p[k])}"><input type="color" value="${rgbToHex(p[k])}" data-xcol="${k}" aria-label="${esc(label)}"></span>
+          <span class="name">${esc(label)}</span><span class="end"></span></div>`).join('')}
+      </div>
+      <div class="actions" style="padding:12px 2px 0"><button type="button" class="btn primary" data-zsave>${t('mouse.saveZones')}</button></div>` : ''}
+    </section>
+    ${ui.side(`<h3>${esc(fxOpts.find(([v]) => v === effect)?.[1] || t('mouse.custom'))}</h3>
+      <p class="small">${effect === 'mouse' || !canFx ? t('mouse.zonesHint') : t('mouse.fxHint')}</p>`)}`);
+  $$('#main [data-zcol], #main [data-xcol]').forEach((i) => i.addEventListener('input', () => { i.parentElement.style.background = i.value; }));
+  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); renderLight(dev, store.data[dev.serial]); };
+  $('[data-mfx]')?.addEventListener('change', async (e) => { if (await act(api.setColor(dev.serial, 0, e.target.value))) await after(); });
+  let bt = null;
+  $('[data-mbright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
+  $('[data-zsave]')?.addEventListener('click', async () => {
+    // as the classic page: all zone colours, plus the DPI / sniper colour where the mouse has one
+    const colorZones = Object.fromEntries($$('[data-zcol]').map((i) => [i.dataset.zcol, rgb3(i.value)]));
+    const body = { deviceId: dev.serial, colorZones };
+    const dpi = $('[data-xcol="DPIColor"]'), sniper = $('[data-xcol="SniperColor"]');
+    if (dpi) body.colorDpi = rgb3(dpi.value);
+    if (sniper) { body.colorSniper = rgb3(sniper.value); body.isSniper = true; }
+    if (await act(post('/api/mouse/zoneColors', body))) await after();
+  });
+  // live preview of software effects on the zone swatches, by the LED the zone is wired to (ColorIndex: R byte
+  // position; planar buffers keep R of LED i at i, interleaved ones at 3i)
+  if (canFx && !['mouse', 'static', 'off'].includes(effect)) {
+    const n = +d.LEDChannels || zones.length || 1;
+    const ledOfZone = (z, i) => {
+      const ci = z.ColorIndex || [];
+      if (!ci.length) return i;
+      return ci.length >= 3 && ci[1] - ci[0] === 1 ? Math.floor(ci[0] / 3) : ci[0];
+    };
+    const byKey = Object.fromEntries(zones.map(([k, z], i) => [k, ledOfZone(z, i)]));
+    runEffect($('#main [data-zones]'), '[data-zone] .cpick', () => ({ id: effect, profile: profiles[effect] || {} }), (el, c) => { el.style.background = c; },
+      { ledOf: (el) => { const i = byKey[el.closest('[data-zone]').dataset.zone]; return i === undefined || i >= n ? null : { group: 'mouse', index: i, n }; } });
+  }
+}
+
+/* ---------------------------------------------------------- sensor / connection ---------------------------------------------------------- */
+function perfRows(dev, d) {
+  const p = prof(d), rows = [];
+  const opts = (map, prefix) => sorted(map).map(([k, v]) => [k, prefix ? tName(prefix, v) : v]);
+  const sel = (label, map, cur, attr, prefix, hint = '') => rows.push(['sel', ui.set(label, ui.select(opts(map, prefix), String(cur ?? ''), label, attr), hint)]);
+  const tog = (label, on, attr, hint = '') => rows.push(['tog', ui.set(label, ui.toggle(!!on, label, attr), hint)]);
+  // polling rate on the cable, sleep timer without it (Usb false), as the classic pages
+  if (has(dev, 'UpdatePollingRate') && d.Usb !== false && d.PollingRates) sel(t('perf.polling'), Object.fromEntries(sorted(d.PollingRates).map(([k, v]) => [k, /^not set$/i.test(v) ? t('perf.notSet') : v.split(' / ')[0]])), p.PollingRate, 'data-mpoll');
+  // SABRE v3 PRO: lift-off height, angle snapping, surface preset, motion sync, ripple control (its own requests)
+  sb.sabrePerfRows(dev, d).forEach((html) => rows.push(['sb', html]));
+  // (the SABRE v2 PRO also on the cable: its classic page offers the sleep timer there too)
+  if (has(dev, 'UpdateSleepTimer') && (d.Usb === false || (d.Template || dev.template) === 'sabrev2proW.html') && d.SleepModes) sel(t('dev.sleep'), d.SleepModes, p.SleepMode, 'data-msleep', 'sleep');
+  if (has(dev, 'UpdateLiftHeight') && d.LiftHeights) sel(t('mouse.lift'), d.LiftHeights, p.LiftHeight, 'data-mlift', 'lift', t('mouse.liftHint'));
+  if (has(dev, 'UpdateSurfaceSelection') && d.SurfaceSelections) sel(t('mouse.surface'), d.SurfaceSelections, p.SurfaceSelection, 'data-msurface', 'surface', t('mouse.surfaceHint'));
+  if (has(dev, 'UpdateAngleSnapping')) tog(t('mouse.angle'), p.AngleSnapping, 'data-mangle', t('mouse.angleHint'));
+  if (has(dev, 'UpdateMotionSync')) tog(t('mouse.motionSync'), p.MotionSync, 'data-mmotion', t('mouse.motionSyncHint'));
+  if (has(dev, 'UpdateRippleControl')) tog(t('mouse.ripple'), p.RippleControl, 'data-mripple', t('mouse.rippleHint'));
+  if (has(dev, 'UpdateButtonOptimization')) {
+    if (d.ButtonOptimizations) sel(t('mouse.buttonOpt'), d.ButtonOptimizations, p.ButtonOptimization, 'data-mbopt', 'bopt');
+    else tog(t('mouse.buttonOpt'), p.ButtonOptimization, 'data-mbopt', t('mouse.buttonOptHint'));
+  }
+  if (has(dev, 'UpdateLeftHandMode')) tog(t('mouse.leftHand'), p.LeftHandMode, 'data-mleft', t('mouse.leftHandHint'));
+  return rows;
+}
+
+function renderPerf(dev, d) {
+  const p = prof(d), rows = perfRows(dev, d).map(([, html]) => html);
+  const tilts = has(dev, 'SaveMouseGestures') ? sorted(p.Tilts) : [];
+  mount(`ms-${dev.serial}-perf`, `
+    ${head(dev)}
+    <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
+      <h2 class="section-title">${t('nav.perf')}</h2>
+      <div class="set-list">${rows.join('')}</div>
+      ${has(dev, 'SaveMouseGestures') ? `<h2 class="section-title" style="margin-top:22px">${t('mouse.gestures')}</h2>
+      <div class="set-list" data-gest>
+        ${ui.set(t('mouse.gestures'), ui.toggle(!!p.MultiGesture, t('mouse.gestures'), 'data-mgest'), t('mouse.gesturesHint'))}
+        ${tilts.map(([k, x]) => ui.set(esc(tName('tilt', x.Name || k)), ui.slider(10, 80, Math.min(80, Math.max(10, +x.Value || 20)), tName('tilt', x.Name || k), ' °', 10, `data-tilt="${k}"`))).join('')}
+      </div>
+      <div class="actions" style="padding:12px 2px 0"><button type="button" class="btn primary" data-gest-save>${t('adv.save')}</button></div>` : ''}
+    </section>`);
+  const after = async () => { await refreshDevice(dev.serial); };
+  const send = (url, key, v) => act(post(url, { deviceId: dev.serial, [key]: v }));
+  const onSel = (attr, url, key) => $(`[${attr}]`)?.addEventListener('change', async (e) => { if (await send(url, key, +e.target.value)) await after(); });
+  const onTog = (attr, url, key, re) => $(`[${attr}]`)?.addEventListener('change', async (e) => {
+    if (!await send(url, key, e.target.checked ? 1 : 0)) { e.target.checked = !e.target.checked; return; }
+    await after(); if (re) rerenderNav();
+  });
+  sb.bindSabrePerf(dev, () => renderPerf(dev, store.data[dev.serial]));
+  onSel('data-mpoll', '/api/mouse/pollingRate', 'pollingRate');
+  onSel('data-msleep', '/api/mouse/sleep', 'sleepMode');
+  onSel('data-mlift', '/api/mouse/liftHeight', 'liftHeight');
+  onSel('data-msurface', '/api/mouse/surfaceSelection', 'surfaceSelection');
+  onTog('data-mangle', '/api/mouse/angleSnapping', 'angleSnapping');
+  onTog('data-mmotion', '/api/mouse/motionSync', 'motionSync');
+  onTog('data-mripple', '/api/mouse/rippleControl', 'rippleControl');
+  const bo = $('[data-mbopt]');
+  if (bo?.tagName === 'SELECT') onSel('data-mbopt', '/api/mouse/buttonOptimization', 'buttonOptimization'); else onTog('data-mbopt', '/api/mouse/buttonOptimization', 'buttonOptimization');
+  onTog('data-mleft', '/api/mouse/leftHandMode', 'leftHandMode', true);
+  $('[data-gest-save]')?.addEventListener('click', async () => {
+    const zoneTilts = Object.fromEntries($$('[data-tilt]').map((r) => [r.dataset.tilt, +r.value]));
+    if (await act(post('/api/mouse/gestures', { deviceId: dev.serial, multiGestures: $('[data-mgest]').checked ? 1 : 0, zoneTilts }))) await after();
+  });
+}

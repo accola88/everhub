@@ -1,0 +1,1020 @@
+package scufomega
+
+// Package: SCUF OMEGA (wireless receiver 1b1c:3a2a / 3a29, wired controller 1b1c:3a28)
+// License: GPL-3.0 or later
+//
+// Detection, firmware, serial, battery, connection state; the settings live in the other files of the package.
+
+import (
+	"OpenLinkHub/src/common"
+	"OpenLinkHub/src/config"
+	"OpenLinkHub/src/logger"
+	"OpenLinkHub/src/stats"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/sstallion/go-hid"
+)
+
+const (
+	productReceiver   = "SCUF OMEGA WIRELESS RECEIVER"
+	productController = "SCUF OMEGA"
+	templateName      = "scufomega.html"
+	batteryDeviceType = 3               // controller, like the other SCUF drivers
+	monitorInterval   = 5 * time.Second // reconnect check; keep-alives only after 60 s of silence
+	batteryInterval   = 60 * time.Second
+)
+
+// DeviceProfile is the profile file of a controller (database/profiles/<identity>.json, see Device.identity): the
+// settings as last read from or written to the controller.
+// A DeviceProfile that was published as Device.DeviceProfile is never changed in place: saveDeviceProfile swaps in a
+// new value.
+type DeviceProfile struct {
+	Active         bool
+	Path           string
+	Product        string
+	Serial         string
+	Label          string
+	Brightness     int
+	Lighting       map[int]*LightingEffect        // per onboard profile, as last read from / written to the controller
+	KeyAssignments map[int]map[int]*KeyAssignment // per onboard profile and button
+	// polling rate, sleep, SOCD, sticks and triggers, as last read from / written to the controller
+	PollingRate        int
+	Sleep              *SleepSettings
+	SocdMode           int
+	StickSensitivity   map[int]map[int]*Sensitivity
+	TriggerSensitivity map[int]map[int]*Sensitivity
+	StickSettings      map[int]map[int]*StickSettings
+	TriggerSettings    map[int]map[int]*TriggerSettings
+	StickCurves        map[int]map[int]*Curve
+	TriggerCurves      map[int]map[int]*Curve
+}
+
+// Device is one SCUF OMEGA controller, reached through the receiver or directly over the cable
+type Device struct {
+	Product string
+	// Serial is the id of the device in the registry and in every API path: the USB serial of a controller on the
+	// cable (what the USB monitor knows it by), the serial the controller reports when it is behind the receiver.
+	// Letters, digits and dashes only.
+	Serial string
+	// ReportedSerial is the serial the controller reports itself (validated, empty when it reported none or an
+	// unusable one); it names the profile file and is what the UI shows as the controller's serial.
+	ReportedSerial     string
+	Firmware           string
+	Bootloader         string
+	SecondaryFirmware  string
+	BluetoothAddress   string
+	BatteryLevel       int
+	Charging           int
+	ActiveProfile      int
+	ProfileCount       int
+	Brightness         int
+	Lighting           map[int]*LightingEffect
+	EffectTypes        []int
+	Leds               []int
+	Buttons            []int
+	Remappable         []int
+	MaxMacroEvents     int
+	KeyAssignments     map[int]map[int]*KeyAssignment // profile -> button -> assignment
+	PollingRate        int
+	Sleep              *SleepSettings
+	SocdMode           int
+	StickSensitivity   map[int]map[int]*Sensitivity     // profile -> side (0 left, 1 right)
+	TriggerSensitivity map[int]map[int]*Sensitivity     // profile -> side
+	StickSettings      map[int]map[int]*StickSettings   // profile -> side
+	TriggerSettings    map[int]map[int]*TriggerSettings // profile -> side
+	StickCurves        map[int]map[int]*Curve           // profile -> side, only when a custom curve is set
+	TriggerCurves      map[int]map[int]*Curve           // profile -> side
+	PredefinedStick    []PredefinedCurve
+	PredefinedTrigger  []PredefinedCurve
+	TouchpadEnabled    *bool
+	AudioIo            *AudioIo
+	Sidetone           *AudioLevel
+	InternalMic        *AudioLevel
+	Imu                *ImuSettings
+	BatteryStats       *BatteryStats
+	ButtonPresses      map[int]int
+	Radio              *RadioStats
+	Calibration        *CalibrationStatus
+	CalibrationHistory string
+	// ModeSwitch and OsSwitch are the positions of the connectivity and the platform switch (ModeSwitchPositions,
+	// OsSwitchPositions), -1 until the controller reported them (modes.go)
+	ModeSwitch int
+	OsSwitch   int
+	// PlayStationMode: the platform switch is on PlayStation, the controller ignores the settings listed in
+	// PlayStationLocked (the setters refuse them); BleMode: the connectivity switch is on Bluetooth (keyboard and audio
+	// assignments are not available there, nothing is refused)
+	PlayStationMode   bool
+	BleMode           bool
+	PlayStationLocked []string
+	// ReceiverPollingRate is the polling rate of the receiver this controller is connected through (PollingRates), -1
+	// when not known or on the cable (receiverpolling.go)
+	ReceiverPollingRate int
+	// Pairing is the state of the RF pairing (pairing.go); PairingSupported is nil until the controller said whether it
+	// takes the pairing command here
+	Pairing          *PairingState
+	PairingSupported *bool
+	// FactoryResetExternal: a reset to factory settings and a firmware update are not done by the driver; ResetHintKey is
+	// the language key of the text that says how (reset: the manufacturer's software, or hold X and PS for 5 s;
+	// firmware: the manufacturer's software)
+	FactoryResetExternal bool
+	ResetHintKey         string
+	Connected            bool
+	Wired                bool
+	IsReceiver           bool
+	VibrationMotors      bool
+	Template             string
+	DeviceProfile        *DeviceProfile
+	ProductId            uint16
+	t                    *transport
+	rx                   *Receiver // the receiver this controller is reached through (nil on the cable)
+	switchBusy           atomic.Bool
+	dev                  *hid.Device
+	mutex                sync.Mutex
+	instance             *common.Device
+	stopChan             chan struct{}
+	stopOnce             sync.Once
+	exit                 atomic.Bool
+	lastBattery          time.Time
+	lastBatteryReported  int
+	liveMu               sync.Mutex // serialises switching the live reports on and off (live.go)
+	live                 liveState  // live button reports for the UI (live.go)
+	cal                  calState   // which measuring steps ran in this session (calibration.go)
+}
+
+// Receiver is the SCUF OMEGA wireless receiver
+type Receiver struct {
+	Product string
+	Serial  string // registry id: the USB serial of the receiver (what the USB monitor knows it by)
+	// ReportedSerial is the serial the receiver reports itself (validated, empty when unusable)
+	ReportedSerial      string
+	Firmware            string
+	SecondaryFirmware   string
+	ControllerConnected bool
+	ControllerSerial    string
+	// PollingRate is the polling rate of the receiver itself (PollingRates), -1 until it was read
+	PollingRate      int
+	IsReceiver       bool
+	Template         string
+	ProductId        uint16
+	Controller       *Device `json:"-"`
+	t                *transport
+	dev              *hid.Device
+	mutex            sync.Mutex
+	instance         *common.Device
+	register         func(device *common.Device)
+	lastConnectError string
+	stopChan         chan struct{}
+	stopOnce         sync.Once
+	exit             atomic.Bool
+}
+
+// usbIdentity returns the registry id of a device on the USB bus. The USB monitor removes an unplugged device with
+// devices.StopDirty(<USB serial>, <product id>), which finds the entry under the USB serial or under the product id,
+// so the id must be one of the two. key is what the device list passes (the USB serial, the product id when the
+// device has no serial, or the HID path); the id also has to pass the API's id check (letters, digits, dashes).
+func usbIdentity(key string, productId uint16, dev interface{ GetSerialNbr() (string, error) }) string {
+	usable := func(s string) bool {
+		return len(s) > 0 && len(s) <= maxSerialLen && common.AlphanumericDashRegex.MatchString(s)
+	}
+	if usable(key) {
+		return key
+	}
+	if dev != nil {
+		if serial, err := dev.GetSerialNbr(); err == nil && usable(serial) {
+			return serial
+		}
+	}
+	return strconv.Itoa(int(productId))
+}
+
+// controllerId is the registry id of a controller behind the receiver: the serial it reports, or, when it reports
+// none that is usable, one derived from the id of the receiver
+func controllerId(reported, receiverId string) string {
+	if reported != "" {
+		return reported
+	}
+	return receiverId + "-controller"
+}
+
+// InitReceiver initialises the receiver (3a2a with a linked controller, 3a29 without) and, when a
+// controller answers, registers it as a second device through the callback
+func InitReceiver(vendorId, productId uint16, key, path string, callback func(device *common.Device)) *common.Device {
+	dev, err := hid.OpenPath(path)
+	if err != nil {
+		logger.Log(logger.Fields{"error": err, "vendorId": vendorId, "productId": productId}).Error("Unable to open HID device")
+		return nil
+	}
+	r := &Receiver{
+		Product:     productReceiver,
+		Serial:      usbIdentity(key, productId, dev),
+		IsReceiver:  true,
+		Template:    templateName,
+		ProductId:   productId,
+		PollingRate: -1,
+		dev:         dev,
+		register:    callback,
+		stopChan:    make(chan struct{}),
+	}
+	r.t = newTransport(dev, r.onNotification)
+	r.t.start() // after r.t is set: the notification callback reads it
+
+	if data, err := r.t.command(addrReceiver, cmdGetDeviceInfo); err == nil {
+		if info, err := parseDeviceInfo(data); err == nil {
+			r.Firmware = info.Firmware
+			r.SecondaryFirmware = info.SecondaryFirmware
+			r.ReportedSerial = info.Serial // display only: the registry id stays the USB serial
+		}
+	} else {
+		logger.Log(logger.Fields{"error": err, "productId": productId}).Warn("SCUF OMEGA receiver did not answer the device info")
+	}
+
+	r.readPollingRate()
+
+	r.instance = &common.Device{
+		ProductType: common.ProductTypeScufOmegaDongle,
+		Product:     r.Product,
+		Serial:      r.Serial,
+		Firmware:    r.Firmware,
+		Image:       "icon-dongle.svg",
+		Instance:    r,
+		ProductId:   productId,
+	}
+
+	receiversMutex.Lock()
+	receivers[r] = struct{}{}
+	receiversMutex.Unlock()
+	r.connectController()
+	go r.monitor()
+	logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Device successfully initialized")
+	return r.instance
+}
+
+// connectController looks for the controller behind the receiver and registers it once
+func (r *Receiver) connectController() {
+	data, err := r.t.command(addrGamepad, cmdGetDeviceInfo)
+	if err == nil {
+		var info *deviceInfo
+		if info, err = parseDeviceInfo(data); err == nil {
+			r.lastConnectError = ""
+			r.controllerFound(info)
+			return
+		}
+	}
+	// log each new reason once, the monitor retries every few seconds
+	if msg := err.Error(); msg != r.lastConnectError {
+		r.lastConnectError = msg
+		logger.Log(logger.Fields{"error": msg, "serial": r.Serial}).Warn("SCUF OMEGA controller not reachable through the receiver")
+	}
+	r.setControllerConnected(false)
+}
+
+// controllerFound creates or reuses the controller object, reads its state and registers it
+func (r *Receiver) controllerFound(info *deviceInfo) {
+	if r.exit.Load() {
+		return
+	}
+	id := controllerId(info.Serial, r.Serial)
+	r.mutex.Lock()
+	ctrl := r.Controller
+	r.mutex.Unlock()
+	if ctrl == nil || ctrl.Serial != id {
+		ctrl = newController(r.t, nil, info, id, false)
+		r.mutex.Lock()
+		r.Controller = ctrl
+		r.ControllerSerial = ctrl.Serial
+		r.mutex.Unlock()
+	}
+	ctrl.setReceiver(r)
+	ctrl.setConnected(true)
+	ctrl.readBattery()
+	ctrl.readState()
+	r.readPollingRate()
+	r.setControllerConnected(true)
+	// (re)register on every connect: the entry may have been replaced or removed by the cable instance
+	if r.register != nil {
+		r.register(ctrl.instance)
+	}
+}
+
+// receivers lists the running receivers, so a controller whose cable was pulled can be handed back to them
+var (
+	receiversMutex sync.Mutex
+	receivers      = map[*Receiver]struct{}{}
+)
+
+// reRegisterWireless gives the device entry of a controller (named by its identity) back to the receiver that still
+// reaches it
+func reRegisterWireless(identity string) {
+	receiversMutex.Lock()
+	list := make([]*Receiver, 0, len(receivers))
+	for r := range receivers {
+		list = append(list, r)
+	}
+	receiversMutex.Unlock()
+	for _, r := range list {
+		r.mutex.Lock()
+		ctrl, connected := r.Controller, r.ControllerConnected
+		r.mutex.Unlock()
+		if !r.exit.Load() && connected && ctrl != nil && ctrl.identity() == identity && r.register != nil {
+			r.register(ctrl.instance)
+		}
+	}
+}
+
+func (r *Receiver) setControllerConnected(v bool) {
+	r.mutex.Lock()
+	r.ControllerConnected = v
+	ctrl := r.Controller
+	r.mutex.Unlock()
+	if ctrl != nil && !v {
+		ctrl.setConnected(false)
+	}
+}
+
+// monitor keeps both sessions alive, notices a controller that went away or came back and polls the battery
+func (r *Receiver) monitor() {
+	ticker := time.NewTicker(monitorInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.stopChan:
+			return
+		case <-ticker.C:
+			_ = r.t.keepAliveIfIdle(addrReceiver) // a lost receiver session is renewed by the next command
+			r.mutex.Lock()
+			ctrl, connected := r.Controller, r.ControllerConnected
+			r.mutex.Unlock()
+			if !connected || ctrl == nil {
+				r.connectController()
+				continue
+			}
+			if err := r.t.keepAliveIfIdle(addrGamepad); err != nil {
+				r.t.dropSession(addrGamepad)
+				r.setControllerConnected(false)
+				continue
+			}
+			ctrl.pollBattery()
+			ctrl.liveTick()
+		}
+	}
+}
+
+// onNotification handles notifications of the receiver and of the controller behind it
+func (r *Receiver) onNotification(f *frame) {
+	if len(f.payload) < 2 {
+		return
+	}
+	id := uint16(f.payload[0]) | uint16(f.payload[1])<<8
+	data := f.payload[2:]
+	if id == evtSessionEnded {
+		r.t.dropSession(f.source)
+		return
+	}
+	if f.source == addrReceiver && id == evtLinkChanged {
+		// controller linked or lost: the monitor re-checks on its next tick
+		r.t.dropSession(addrGamepad)
+		r.setControllerConnected(false)
+		return
+	}
+	r.mutex.Lock()
+	ctrl := r.Controller
+	r.mutex.Unlock()
+	if f.source == addrGamepad && ctrl != nil {
+		ctrl.handleNotification(id, data)
+	}
+	if f.source == addrReceiver && id == evtPairingChanged && ctrl != nil {
+		ctrl.handlePairingNotification(data) // the receiver reports a pairing too
+	}
+}
+
+// Stop releases the sessions and closes the receiver
+func (r *Receiver) Stop() {
+	r.forget()
+	r.exit.Store(true)
+	logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Stopping device...")
+	r.stopOnce.Do(func() { close(r.stopChan) })
+	r.mutex.Lock()
+	ctrl := r.Controller
+	r.mutex.Unlock()
+	if ctrl != nil {
+		ctrl.liveStop()
+		ctrl.setConnected(false)
+		r.t.release(addrGamepad)
+	}
+	r.t.release(addrReceiver)
+	// the reader and every command must be out of the handle before it is freed
+	if !r.t.shutdown() {
+		logger.Log(logger.Fields{"serial": r.Serial}).Warn("SCUF OMEGA reader did not stop, HID handle left open")
+		return
+	}
+	if r.dev != nil {
+		if err := r.dev.Close(); err != nil {
+			logger.Log(logger.Fields{"error": err}).Error("Unable to close HID device")
+		}
+	}
+	logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Device stopped")
+}
+
+// StopDirty stops the receiver after it was unplugged (no more writes)
+func (r *Receiver) StopDirty() uint8 {
+	r.forget()
+	r.exit.Store(true)
+	r.stopOnce.Do(func() { close(r.stopChan) })
+	r.t.close()
+	r.mutex.Lock()
+	ctrl := r.Controller
+	r.mutex.Unlock()
+	if ctrl != nil {
+		ctrl.setConnected(false)
+	}
+	logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Device stopped (dirty)")
+	return 2
+}
+
+func (r *Receiver) forget() {
+	receiversMutex.Lock()
+	delete(receivers, r)
+	receiversMutex.Unlock()
+}
+
+// LinkedDevices returns the device entry of the wireless controller behind the receiver, so devices.StopDirty can
+// remove it together with the receiver (only while that entry is still the receiver's, not a wired one)
+func (r *Receiver) LinkedDevices() []*common.Device {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if r.Controller == nil || r.Controller.instance == nil {
+		return nil
+	}
+	return []*common.Device{r.Controller.instance}
+}
+
+// ControllerDevice returns the controller behind the receiver while it is connected, nil otherwise
+func (r *Receiver) ControllerDevice() *Device {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if !r.ControllerConnected {
+		return nil
+	}
+	return r.Controller
+}
+
+// GetDeviceTemplate returns the template name; the modern UI picks the device page by it (there is no template file)
+func (r *Receiver) GetDeviceTemplate() string {
+	return r.Template
+}
+
+// InitWired initialises a controller on the USB cable (3a28)
+func InitWired(vendorId, productId uint16, key, path string) *common.Device {
+	dev, err := hid.OpenPath(path)
+	if err != nil {
+		logger.Log(logger.Fields{"error": err, "vendorId": vendorId, "productId": productId}).Error("Unable to open HID device")
+		return nil
+	}
+	id := usbIdentity(key, productId, dev)
+	// the reader starts before the Device exists; notifications that arrive until then are dropped
+	var current atomic.Pointer[Device]
+	t := newTransport(dev, func(f *frame) {
+		d := current.Load()
+		if d == nil || len(f.payload) < 2 {
+			return
+		}
+		nid := uint16(f.payload[0]) | uint16(f.payload[1])<<8
+		if nid == evtSessionEnded {
+			d.t.dropSession(f.source)
+			return
+		}
+		d.handleNotification(nid, f.payload[2:])
+	})
+	t.start()
+
+	info := &deviceInfo{}
+	if data, err := t.command(addrGamepad, cmdGetDeviceInfo); err == nil {
+		if parsed, err := parseDeviceInfo(data); err == nil {
+			info = parsed
+		}
+	} else {
+		logger.Log(logger.Fields{"error": err, "productId": productId}).Warn("SCUF OMEGA did not answer the device info")
+	}
+	d := newController(t, dev, info, id, true)
+	d.ProductId = productId
+	current.Store(d)
+	d.setConnected(true)
+	d.readBattery()
+	d.readState()
+	go d.monitor()
+	logger.Log(logger.Fields{"serial": d.Serial, "reportedSerial": d.ReportedSerial, "product": d.Product}).Info("Device successfully initialized")
+	return d.instance
+}
+
+// newController builds the controller object (shared transport when it sits behind the receiver). id is its registry
+// id (Device.Serial); info.Serial, when set, is the serial the controller reports.
+func newController(t *transport, dev *hid.Device, info *deviceInfo, id string, wired bool) *Device {
+	d := &Device{
+		Product:              productController,
+		Serial:               id,
+		ReportedSerial:       info.Serial,
+		Firmware:             info.Firmware,
+		Bootloader:           info.Bootloader,
+		SecondaryFirmware:    info.SecondaryFirmware,
+		BluetoothAddress:     info.BluetoothAddress,
+		VibrationMotors:      info.LeftMotor || info.RightMotor,
+		Wired:                wired,
+		Template:             templateName,
+		ProductId:            info.ProductId,
+		t:                    t,
+		dev:                  dev,
+		stopChan:             make(chan struct{}),
+		BatteryLevel:         -1,
+		ModeSwitch:           -1,
+		OsSwitch:             -1,
+		ReceiverPollingRate:  -1,
+		PlayStationLocked:    []string{},
+		Pairing:              newPairingState(),
+		FactoryResetExternal: true,
+		ResetHintKey:         "txtOmegaResetExternal",
+	}
+	d.loadDeviceProfile()
+	productType := uint16(common.ProductTypeScufOmegaW)
+	if wired {
+		productType = common.ProductTypeScufOmegaWU
+	}
+	d.instance = &common.Device{
+		ProductType: productType,
+		Product:     d.Product,
+		Serial:      d.Serial,
+		Firmware:    d.Firmware,
+		Image:       "icon-controller.svg",
+		Instance:    d,
+		ProductId:   d.ProductId,
+	}
+	return d
+}
+
+// identity names the physical controller: the serial it reports, else its registry id. The profile file is named after
+// it, so the same controller keeps its profile on the cable and behind the receiver.
+func (d *Device) identity() string {
+	if d.ReportedSerial != "" {
+		return d.ReportedSerial
+	}
+	return d.Serial
+}
+
+func (d *Device) setConnected(v bool) {
+	d.mutex.Lock()
+	d.Connected = v
+	if !v {
+		d.live = liveState{} // a controller that comes back starts without button reports
+		d.cal.reset()        // and without measured calibration steps
+	}
+	d.mutex.Unlock()
+}
+
+// handleNotification processes a notification of the controller
+func (d *Device) handleNotification(id uint16, data []byte) {
+	switch id {
+	case evtBatteryChanged:
+		if b, err := parseBattery(data); err == nil {
+			d.setBattery(b)
+		}
+	case evtProfileChanged:
+		if len(data) > 0 {
+			d.mutex.Lock()
+			d.ActiveProfile = int(data[0])
+			d.mutex.Unlock()
+		}
+	case evtBrightnessChanged:
+		if len(data) > 0 {
+			d.mutex.Lock()
+			d.Brightness = int(data[0])
+			d.mutex.Unlock()
+		}
+	case evtLinkChanged:
+		d.refreshSwitches() // the switch positions may have changed
+	case evtPairingChanged:
+		d.handlePairingNotification(data)
+	case evtCalibrationProgress, evtCalibrationStored:
+		d.handleCalibrationNotification(id, data)
+	case evtButtonState, evtStickPosition, evtTriggerPosition:
+		d.handleLiveNotification(id, data)
+	case evtKeyMapChanged:
+		if len(data) > 0 {
+			go d.readAssignments(int(data[0]))
+		}
+	case evtEffectChanged:
+		if len(data) > 0 {
+			// commands must not run on the reader goroutine
+			go d.readLighting(int(data[0]))
+		}
+	}
+}
+
+// readBattery reads the battery state now
+func (d *Device) readBattery() {
+	data, err := d.t.command(addrGamepad, cmdGetBattery)
+	if err != nil {
+		return
+	}
+	if b, err := parseBattery(data); err == nil {
+		d.setBattery(b)
+	}
+}
+
+// pollBattery reads the battery when the last reading is older than the poll interval
+func (d *Device) pollBattery() {
+	d.mutex.Lock()
+	due := time.Since(d.lastBattery) >= batteryInterval
+	d.mutex.Unlock()
+	if due {
+		d.readBattery()
+	}
+}
+
+func (d *Device) setBattery(b *battery) {
+	d.mutex.Lock()
+	d.BatteryLevel = b.Level
+	d.Charging = b.Charging
+	d.lastBattery = time.Now()
+	report := d.lastBatteryReported != b.Level+1
+	d.lastBatteryReported = b.Level + 1
+	d.mutex.Unlock()
+	if report {
+		stats.UpdateBatteryStats(d.Serial, d.Product, uint16(b.Level), batteryDeviceType)
+	}
+}
+
+// monitor keeps the session of a wired controller alive and polls the battery
+func (d *Device) monitor() {
+	ticker := time.NewTicker(monitorInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-d.stopChan:
+			return
+		case <-ticker.C:
+			var err error
+			was := d.isConnected()
+			if was {
+				err = d.t.keepAliveIfIdle(addrGamepad)
+			} else {
+				err = d.t.keepAlive(addrGamepad) // look for it again every few seconds
+			}
+			if err != nil {
+				d.setConnected(false)
+				continue
+			}
+			d.setConnected(true)
+			if !was {
+				d.readSwitches() // a switch may have been moved while the controller was away
+			}
+			d.pollBattery()
+			d.liveTick()
+		}
+	}
+}
+
+// readState reads manifest (once), active profile, brightness and the lighting of every profile
+func (d *Device) readState() {
+	d.mutex.Lock()
+	known := d.ProfileCount > 0
+	d.mutex.Unlock()
+	if !known {
+		if m, err := d.t.readManifest(addrGamepad); err == nil {
+			d.mutex.Lock()
+			d.ProfileCount, d.EffectTypes, d.Leds, d.Buttons = m.ProfileCount, m.EffectTypes, m.Leds, m.Buttons
+			d.MaxMacroEvents = m.MacroEvents
+			d.mutex.Unlock()
+		} else {
+			logger.Log(logger.Fields{"error": err, "serial": d.Serial}).Warn("SCUF OMEGA manifest not readable, using defaults")
+			d.mutex.Lock()
+			d.ProfileCount, d.EffectTypes = 3, []int{0, 1, 2, 3, 4, 5, 6, 7}
+			d.Leds = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+			d.mutex.Unlock()
+		}
+	}
+	d.readSwitches()
+	d.readPairing()
+	if data, err := d.t.command(addrGamepad, cmdGetActiveProfile); err == nil && len(data) > 0 {
+		d.mutex.Lock()
+		d.ActiveProfile = int(data[0])
+		d.mutex.Unlock()
+	}
+	if data, err := d.t.command(addrGamepad, cmdGetBrightness); err == nil && len(data) > 0 {
+		d.mutex.Lock()
+		d.Brightness = int(data[0])
+		d.mutex.Unlock()
+	}
+	d.mutex.Lock()
+	count := d.ProfileCount
+	d.mutex.Unlock()
+	for p := 0; p < count; p++ {
+		d.readLighting(p)
+		d.readAssignments(p)
+	}
+	d.readSettings()
+	d.readInfo()
+	d.saveDeviceProfile()
+}
+
+// readAssignments reads the key assignments of one profile
+func (d *Device) readAssignments(profile int) {
+	m, err := d.t.readAssignments(addrGamepad, profile)
+	if err != nil {
+		logger.Log(logger.Fields{"error": err, "serial": d.Serial, "profile": profile}).Warn("SCUF OMEGA key assignments not readable")
+		return
+	}
+	d.mutex.Lock()
+	d.KeyAssignments = cowPut(d.KeyAssignments, profile, m)
+	if len(d.Remappable) == 0 {
+		// built completely before it is stored: a published slice is never changed in place
+		var list []int
+		for b := range ButtonNames {
+			if _, ok := m[b]; ok {
+				list = append(list, b)
+			}
+		}
+		sort.Ints(list)
+		d.Remappable = list
+	}
+	d.mutex.Unlock()
+}
+
+// The exported maps of a Device are read by the HTTP handlers (JSON) without the device's lock, so a map that was
+// stored in a field is never changed again: a change builds a new map (copy on write) and swaps it in under d.mutex.
+// Values (pointers, slices) are replaced the same way, never edited.
+
+// cowPut returns a copy of m with m[key] = v; m may be nil and is not changed
+func cowPut[V any](m map[int]V, key int, v V) map[int]V {
+	out := make(map[int]V, len(m)+1)
+	for k, x := range m {
+		out[k] = x
+	}
+	out[key] = v
+	return out
+}
+
+// cowPut2 returns a copy of a profile -> side map with [a][b] = v; unchanged inner maps are shared (they are
+// immutable too)
+func cowPut2[T any](m map[int]map[int]*T, a, b int, v *T) map[int]map[int]*T {
+	return cowPut(m, a, cowPut(m[a], b, v))
+}
+
+// SetKeyAssignment writes what a button does on an onboard profile and reads it back; 1 = done
+func (d *Device) SetKeyAssignment(profile, button int, a KeyAssignment) uint8 {
+	d.mutex.Lock()
+	count, maxMacro := d.ProfileCount, d.MaxMacroEvents
+	remappable := false
+	for _, b := range d.Remappable {
+		remappable = remappable || b == button
+	}
+	d.mutex.Unlock()
+	if profile < 0 || profile >= count || !remappable || !d.isConnected() || d.Locked("remap") != nil {
+		return 0
+	}
+	if err := d.t.writeAssignment(addrGamepad, profile, button, &a, maxMacro); err != nil {
+		logger.Log(logger.Fields{"error": err, "serial": d.Serial}).Warn("Unable to change the key assignment")
+		return 0
+	}
+	data, err := d.t.readChunked(addrGamepad, cmdGetKeyMapFirst, cmdGetKeyMapNext, byte(profile), 1, byte(button))
+	if err != nil {
+		return 0
+	}
+	got, err := parseAssignments(data)
+	if err != nil || got[button] == nil {
+		logger.Log(logger.Fields{"error": err, "serial": d.Serial, "data": fmt.Sprintf("% x", data)}).Warn("Key assignment written, read back failed")
+		return 0
+	}
+	d.mutex.Lock()
+	d.KeyAssignments = cowPut2(d.KeyAssignments, profile, button, got[button])
+	d.mutex.Unlock()
+	d.saveDeviceProfile()
+	if !sameAssignment(got[button], &a) {
+		logger.Log(logger.Fields{"serial": d.Serial, "data": fmt.Sprintf("% x", data)}).Warn("Key assignment read back differs from what was written")
+		return 0
+	}
+	return 1
+}
+
+// sameAssignment compares what was written with what the controller reports
+func sameAssignment(x, y *KeyAssignment) bool {
+	ex, err1 := encodeAssignment(0, x, 0)
+	ey, err2 := encodeAssignment(0, y, 0)
+	return err1 == nil && err2 == nil && string(ex) == string(ey)
+}
+
+// readLighting reads the effect of one profile
+func (d *Device) readLighting(profile int) {
+	data, err := d.t.command(addrGamepad, cmdGetEffect, byte(profile), 1, 0)
+	if err != nil || len(data) < 3 {
+		return
+	}
+	e, err := parseEffect(data[1:]) // data[0] = number of effects in the reply
+	if err != nil {
+		return
+	}
+	d.mutex.Lock()
+	d.Lighting = cowPut(d.Lighting, profile, e)
+	d.mutex.Unlock()
+}
+
+// SetActiveProfile switches the onboard profile; 1 = done
+func (d *Device) SetActiveProfile(profile int) uint8 {
+	d.mutex.Lock()
+	count := d.ProfileCount
+	d.mutex.Unlock()
+	if profile < 0 || profile >= count || !d.isConnected() {
+		return 0
+	}
+	if _, err := d.t.write(addrGamepad, cmdSetActiveProfile, byte(profile)); err != nil {
+		logger.Log(logger.Fields{"error": err, "serial": d.Serial}).Warn("Unable to change the profile")
+		return 0
+	}
+	// read back what the controller reports now
+	data, err := d.t.command(addrGamepad, cmdGetActiveProfile)
+	if err != nil || len(data) < 1 {
+		return 0
+	}
+	d.mutex.Lock()
+	d.ActiveProfile = int(data[0])
+	d.mutex.Unlock()
+	if int(data[0]) != profile {
+		return 0
+	}
+	return 1
+}
+
+// ChangeDeviceBrightnessValue sets the brightness 0-100 (API /api/brightness/gradual); 1 = done
+func (d *Device) ChangeDeviceBrightnessValue(value uint8) uint8 {
+	if value > 100 || !d.isConnected() || d.Locked("brightness") != nil {
+		return 0
+	}
+	if _, err := d.t.write(addrGamepad, cmdSetBrightness, value); err != nil {
+		logger.Log(logger.Fields{"error": err, "serial": d.Serial}).Warn("Unable to change brightness")
+		return 0
+	}
+	d.mutex.Lock()
+	d.Brightness = int(value)
+	d.mutex.Unlock()
+	d.saveDeviceProfile()
+	return 1
+}
+
+// SetLightingEffect writes the effect of an onboard profile; 1 = done, 0 = refused / failed
+func (d *Device) SetLightingEffect(profile int, effect LightingEffect) uint8 {
+	d.mutex.Lock()
+	count, types := d.ProfileCount, d.EffectTypes
+	d.mutex.Unlock()
+	if profile < 0 || profile >= count || !d.isConnected() || d.Locked("lighting") != nil {
+		return 0
+	}
+	supported := false
+	for _, t := range types {
+		supported = supported || t == effect.Type
+	}
+	if !supported {
+		return 0
+	}
+	def, err := encodeEffect(&effect)
+	if err != nil {
+		return 0
+	}
+	if _, err := d.t.write(addrGamepad, cmdSetEffect, append([]byte{byte(profile)}, def...)...); err != nil {
+		logger.Log(logger.Fields{"error": err, "serial": d.Serial}).Warn("Unable to change lighting")
+		return 0
+	}
+	stored := effect
+	stored.Leds = append([]int{}, effect.Leds...)
+	d.mutex.Lock()
+	d.Lighting = cowPut(d.Lighting, profile, &stored)
+	d.mutex.Unlock()
+	d.saveDeviceProfile()
+	return 1
+}
+
+func (d *Device) isConnected() bool {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	return d.Connected
+}
+
+// saveDeviceProfile writes brightness, lighting, key assignments and settings into the profile file on the PC
+func (d *Device) saveDeviceProfile() {
+	d.mutex.Lock()
+	if d.DeviceProfile == nil {
+		d.mutex.Unlock()
+		return
+	}
+	// a new value instead of changes to the published one (the HTTP handlers read it without the lock); the maps are
+	// shared, they are never changed in place (see cowPut)
+	dp := *d.DeviceProfile
+	dp.Brightness = d.Brightness
+	dp.Lighting, dp.KeyAssignments = d.Lighting, d.KeyAssignments
+	if dp.Lighting == nil {
+		dp.Lighting = map[int]*LightingEffect{}
+	}
+	if dp.KeyAssignments == nil {
+		dp.KeyAssignments = map[int]map[int]*KeyAssignment{}
+	}
+	dp.PollingRate, dp.Sleep, dp.SocdMode = d.PollingRate, d.Sleep, d.SocdMode
+	dp.StickSensitivity, dp.TriggerSensitivity = d.StickSensitivity, d.TriggerSensitivity
+	dp.StickSettings, dp.TriggerSettings = d.StickSettings, d.TriggerSettings
+	dp.StickCurves, dp.TriggerCurves = d.StickCurves, d.TriggerCurves
+	d.DeviceProfile = &dp
+	buf, err := json.MarshalIndent(&dp, "", "    ")
+	path := dp.Path
+	d.mutex.Unlock()
+	if err != nil || path == "" {
+		return
+	}
+	if err := os.WriteFile(path, buf, 0644); err != nil {
+		logger.Log(logger.Fields{"error": err, "location": path}).Warn("Unable to save device profile")
+	}
+}
+
+// Stop releases the session; a wired controller also closes its HID handle
+func (d *Device) Stop() {
+	d.exit.Store(true)
+	d.stopOnce.Do(func() { close(d.stopChan) })
+	d.liveStop()
+	if !d.Wired {
+		return // the receiver owns the transport
+	}
+	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Stopping device...")
+	d.setConnected(false)
+	d.t.release(addrGamepad)
+	// the reader and every command must be out of the handle before it is freed
+	if !d.t.shutdown() {
+		logger.Log(logger.Fields{"serial": d.Serial}).Warn("SCUF OMEGA reader did not stop, HID handle left open")
+		return
+	}
+	if d.dev != nil {
+		if err := d.dev.Close(); err != nil {
+			logger.Log(logger.Fields{"error": err}).Error("Unable to close HID device")
+		}
+	}
+	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Device stopped")
+}
+
+// StopDirty stops a controller after its cable was pulled
+func (d *Device) StopDirty() uint8 {
+	d.exit.Store(true)
+	d.stopOnce.Do(func() { close(d.stopChan) })
+	d.setConnected(false)
+	if d.Wired {
+		d.t.close()
+		// the entry is deleted after this returns; a receiver that still reaches the controller takes it back
+		identity := d.identity()
+		go func() {
+			time.Sleep(2 * time.Second)
+			reRegisterWireless(identity)
+		}()
+	}
+	return 2
+}
+
+// GetDeviceTemplate returns the template name; the modern UI picks the device page by it (there is no template file)
+func (d *Device) GetDeviceTemplate() string {
+	return d.Template
+}
+
+// profilePath is the profile file of a controller under the config directory; empty when the name is not safe
+func profilePath(configPath, name string) string {
+	if name == "" || len(name) > maxSerialLen || !common.AlphanumericDashRegex.MatchString(name) {
+		return ""
+	}
+	return configPath + "/database/profiles/" + name + ".json"
+}
+
+// loadDeviceProfile loads database/profiles/<identity>.json or creates it. The file is named after the serial the
+// controller reports (as before the registry id and the serial were told apart), so existing files stay in use.
+func (d *Device) loadDeviceProfile() {
+	name := d.identity()
+	path := profilePath(config.GetConfig().ConfigPath, name)
+	if path == "" {
+		return
+	}
+	if file, err := os.Open(path); err == nil {
+		profile := &DeviceProfile{}
+		if err := json.NewDecoder(file).Decode(profile); err == nil {
+			d.DeviceProfile = profile
+		}
+		_ = file.Close()
+		if d.DeviceProfile != nil {
+			return
+		}
+	}
+	d.DeviceProfile = &DeviceProfile{Active: true, Path: path, Product: d.Product, Serial: name, Label: "Controller"}
+	buf, err := json.MarshalIndent(d.DeviceProfile, "", "    ")
+	if err != nil {
+		return
+	}
+	if err := os.WriteFile(path, buf, 0644); err != nil {
+		logger.Log(logger.Fields{"error": err, "location": path}).Warn("Unable to save device profile")
+	}
+}

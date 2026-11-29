@@ -712,8 +712,13 @@ func GetCustomLcdProfiles() map[uint8]interface{} {
 
 // GenerateDoubleArcScreenImage handles generation of double arc screen image
 func GenerateDoubleArcScreenImage(values []float32) []byte {
+	return renderDoubleArc(doubleRrc, values)
+}
+
+// renderDoubleArc draws the double arc screen image of a profile
+func renderDoubleArc(profile *DoubleArc, values []float32) []byte {
 	arcImage := image.NewRGBA(image.Rect(0, 0, imgWidth, imgHeight))
-	bg := generateColor(doubleRrc.Background)
+	bg := generateColor(profile.Background)
 	draw.Draw(arcImage, arcImage.Bounds(), &image.Uniform{C: bg}, image.Point{}, draw.Src)
 
 	c := freetype.NewContext()
@@ -724,21 +729,21 @@ func GenerateDoubleArcScreenImage(values []float32) []byte {
 	c.SetSrc(image.NewUniform(color.RGBA{R: 255, G: 255, B: 253, A: 255}))
 
 	// Common radius math
-	outerRadius := float64(imgWidth)/2 - doubleRrc.Margin
-	innerRadius := outerRadius - doubleRrc.Thickness
+	outerRadius := float64(imgWidth)/2 - profile.Margin
+	innerRadius := outerRadius - profile.Thickness
 	centerY := float64(imgHeight) / 2
 
 	// Border
-	borderColor := generateColor(doubleRrc.BorderColor)
+	borderColor := generateColor(profile.BorderColor)
 
 	// Left arc
-	leftArc := doubleRrc.Arcs[0]
+	leftArc := profile.Arcs[0]
 	if int(leftArc.Sensor) >= len(values) {
 		return nil
 	}
 	leftColStart := generateColor(leftArc.StartColor)
 	leftColEnd := generateColor(leftArc.EndColor)
-	leftCenterX := doubleRrc.Margin + outerRadius
+	leftCenterX := profile.Margin + outerRadius
 	leftMax := sensorMaximumValue(leftArc.Sensor)
 
 	var leftValue float32 = 0.0
@@ -751,9 +756,9 @@ func GenerateDoubleArcScreenImage(values []float32) []byte {
 		leftValue = float32(leftMax)
 	}
 
-	leftArcStart := math.Pi/2 + doubleRrc.GapRadians/2
-	leftArcEnd := leftArcStart + float64(leftValue)/float64(leftMax)*(math.Pi-doubleRrc.GapRadians)
-	leftBorderEnd := leftArcStart + float64(leftMax)/float64(leftMax)*(math.Pi-doubleRrc.GapRadians)
+	leftArcStart := math.Pi/2 + profile.GapRadians/2
+	leftArcEnd := leftArcStart + float64(leftValue)/float64(leftMax)*(math.Pi-profile.GapRadians)
+	leftBorderEnd := leftArcStart + float64(leftMax)/float64(leftMax)*(math.Pi-profile.GapRadians)
 
 	// Border
 	drawArcOutline(arcImage, leftCenterX, centerY, innerRadius, outerRadius, leftArcStart, leftBorderEnd, borderColor)
@@ -777,16 +782,16 @@ func GenerateDoubleArcScreenImage(values []float32) []byte {
 
 	separator := "-------------------------------------------"
 	x, y := calculateStringXY(20, separator)
-	drawColorString(x, y, 20, separator, arcImage, doubleRrc.SeparatorColor)
+	drawColorString(x, y, 20, separator, arcImage, profile.SeparatorColor)
 
 	// Right Arc
-	rightArc := doubleRrc.Arcs[1]
+	rightArc := profile.Arcs[1]
 	if int(rightArc.Sensor) >= len(values) {
 		return nil
 	}
 	rightColStart := generateColor(rightArc.EndColor) // Reversed
 	rightColEnd := generateColor(rightArc.StartColor) // Reversed
-	rightCenterX := float64(imgWidth) - doubleRrc.Margin - outerRadius
+	rightCenterX := float64(imgWidth) - profile.Margin - outerRadius
 	rightMax := sensorMaximumValue(rightArc.Sensor)
 
 	var rightValue float32 = 0.0
@@ -798,9 +803,9 @@ func GenerateDoubleArcScreenImage(values []float32) []byte {
 	if rightValue > float32(rightMax) {
 		rightValue = float32(rightMax)
 	}
-	rightArcEnd := math.Pi/2 - doubleRrc.GapRadians/2
-	rightArcStart := rightArcEnd - float64(rightValue)/float64(rightMax)*(math.Pi-doubleRrc.GapRadians)
-	rightBorderStart := rightArcEnd - float64(rightMax)/float64(rightMax)*(math.Pi-doubleRrc.GapRadians)
+	rightArcEnd := math.Pi/2 - profile.GapRadians/2
+	rightArcStart := rightArcEnd - float64(rightValue)/float64(rightMax)*(math.Pi-profile.GapRadians)
+	rightBorderStart := rightArcEnd - float64(rightMax)/float64(rightMax)*(math.Pi-profile.GapRadians)
 
 	// Border
 	drawArcOutline(arcImage, rightCenterX, centerY, innerRadius, outerRadius, rightBorderStart, rightArcEnd, borderColor)
@@ -857,15 +862,17 @@ func GenerateAnimationScreenImage(values []float32) []Frames {
 			return nil
 		}
 	}
+	return renderAnimation(val, sensors, separatorColor, margin, workers, values)
+}
 
+// renderAnimation draws the sensor values onto every frame of an animation
+func renderAnimation(val []AnimationFrames, sensors map[int]Sensors, separatorColor rgb.Color, margin, workers int, values []float32) []Frames {
 	z := 0
 	for _, sensor := range sensors {
 		if sensor.Enabled {
 			z++
 		}
 	}
-
-	jpegOptions := jpeg.Options{Quality: 90}
 
 	imageBuffer := make([]Frames, len(val))
 	var wg sync.WaitGroup
@@ -904,69 +911,9 @@ func GenerateAnimationScreenImage(values []float32) []Frames {
 			defer wg.Done()
 			defer func() { pool <- canvas }()
 
-			copy(canvas.Pix, canvasSource.Pix)
-
-			total := z * 125
-			paddingStart := -total / 2
-			paddingStart += margin
-			padding := paddingStart
-
-			for m := 0; m < len(sensors); m++ {
-				sensor := sensors[m]
-				if sensor.Enabled {
-					var valueText string
-
-					switch sensor.Sensor {
-					case SensorDate:
-						valueText = common.GetDate()
-
-					case SensorTime:
-						valueText = common.GetTime()
-
-					default:
-						var sensorValue float32
-						if sensor.Sensor == SensorTemperatureProbe {
-							sensorValue = stats.GetDeviceTemperature(sensor.DeviceId, sensor.ChannelId)
-						} else {
-							if int(sensor.Sensor) < len(values) {
-								sensorValue = values[sensor.Sensor]
-							}
-						}
-
-						sensorMax := sensorMaximumValue(sensor.Sensor)
-						if sensorValue > float32(sensorMax) {
-							sensorValue = float32(sensorMax)
-						}
-
-						if isSensorTemperature(sensor.Sensor) {
-							valueText = dashboard.GetDashboard().TemperatureToString(sensorValue)
-						} else if isSpeedTemperature(sensor.Sensor) {
-							valueText = fmt.Sprintf("%.0f RPM", sensorValue)
-						} else {
-							valueText = fmt.Sprintf("%.1f %%", sensorValue)
-						}
-					}
-					x, y := calculateStringXY(80, valueText)
-					drawColorString(x, y+padding, 80, valueText, canvas, sensor.TextColor)
-
-					sensorText := sensorTextCache[sensor.Sensor]
-					x, y = calculateStringXY(40, sensorText)
-					drawColorString(x, y+padding+55, 40, sensorText, canvas, sensor.TextColor)
-
-					if m != len(sensors)-1 {
-						separator := "-------------------------------------------"
-						x, y = calculateStringXY(20, separator)
-						drawColorString(x, y+padding+88, 20, separator, canvas, separatorColor)
-					}
-					padding += 125
-				}
-			}
-
-			var buf bytes.Buffer
-			err := jpeg.Encode(&buf, canvas, &jpegOptions)
-			if err == nil {
+			if data := drawAnimationFrame(canvas, canvasSource, sensors, separatorColor, margin, z, values); data != nil {
 				imageBuffer[i] = Frames{
-					Buffer: buf.Bytes(),
+					Buffer: data,
 					Delay:  delay,
 				}
 			}
@@ -977,9 +924,81 @@ func GenerateAnimationScreenImage(values []float32) []Frames {
 	return imageBuffer
 }
 
+// drawAnimationFrame draws the enabled sensors onto a copy of the source canvas and returns the encoded frame, or
+// nil when it cannot be encoded. enabled is the number of enabled sensors.
+func drawAnimationFrame(canvas, source *image.RGBA, sensors map[int]Sensors, separatorColor rgb.Color, margin, enabled int, values []float32) []byte {
+	copy(canvas.Pix, source.Pix)
+
+	total := enabled * 125
+	paddingStart := -total / 2
+	paddingStart += margin
+	padding := paddingStart
+
+	for m := 0; m < len(sensors); m++ {
+		sensor := sensors[m]
+		if sensor.Enabled {
+			var valueText string
+
+			switch sensor.Sensor {
+			case SensorDate:
+				valueText = common.GetDate()
+
+			case SensorTime:
+				valueText = common.GetTime()
+
+			default:
+				var sensorValue float32
+				if sensor.Sensor == SensorTemperatureProbe {
+					sensorValue = stats.GetDeviceTemperature(sensor.DeviceId, sensor.ChannelId)
+				} else {
+					if int(sensor.Sensor) < len(values) {
+						sensorValue = values[sensor.Sensor]
+					}
+				}
+
+				sensorMax := sensorMaximumValue(sensor.Sensor)
+				if sensorValue > float32(sensorMax) {
+					sensorValue = float32(sensorMax)
+				}
+
+				if isSensorTemperature(sensor.Sensor) {
+					valueText = dashboard.GetDashboard().TemperatureToString(sensorValue)
+				} else if isSpeedTemperature(sensor.Sensor) {
+					valueText = fmt.Sprintf("%.0f RPM", sensorValue)
+				} else {
+					valueText = fmt.Sprintf("%.1f %%", sensorValue)
+				}
+			}
+			x, y := calculateStringXY(80, valueText)
+			drawColorString(x, y+padding, 80, valueText, canvas, sensor.TextColor)
+
+			sensorText := sensorTextCache[sensor.Sensor]
+			x, y = calculateStringXY(40, sensorText)
+			drawColorString(x, y+padding+55, 40, sensorText, canvas, sensor.TextColor)
+
+			if m != len(sensors)-1 {
+				separator := "-------------------------------------------"
+				x, y = calculateStringXY(20, separator)
+				drawColorString(x, y+padding+88, 20, separator, canvas, separatorColor)
+			}
+			padding += 125
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, canvas, &jpeg.Options{Quality: 90}); err != nil {
+		return nil
+	}
+	return buf.Bytes()
+}
+
 // GenerateDotsScreenImage handles generation of dots screen image
 func GenerateDotsScreenImage(values []float32) []byte {
-	profile := GetDots()
+	return renderDots(GetDots(), values)
+}
+
+// renderDots draws the dots screen image of a profile
+func renderDots(profile *Dots, values []float32) []byte {
 	if int(profile.Sensor) >= len(values) {
 		return nil
 	}
@@ -1025,7 +1044,11 @@ func GenerateDotsScreenImage(values []float32) []byte {
 
 // GenerateFillScreenImage handles generation of fill screen image
 func GenerateFillScreenImage(values []float32) []byte {
-	profile := GetFill()
+	return renderFill(GetFill(), values)
+}
+
+// renderFill draws the fill screen image of a profile
+func renderFill(profile *Fill, values []float32) []byte {
 	if int(profile.Sensor) >= len(values) {
 		return nil
 	}
@@ -1078,7 +1101,12 @@ func GenerateFillScreenImage(values []float32) []byte {
 func GenerateArcScreenImage(arcType, sensor, value int) []byte {
 	mutex.Lock()
 	defer mutex.Unlock()
+	return renderArc(arc, startAngle, arcType, sensor, value)
+}
 
+// renderArc draws the arc screen image of a profile. borderStart is the angle the border starts at. The caller
+// holds mutex.
+func renderArc(profile *Arc, borderStart float64, arcType, sensor, value int) []byte {
 	// Prevent over 100
 	if (arcType == 0 || arcType == 1) && value > 100 {
 		value = 100
@@ -1090,28 +1118,28 @@ func GenerateArcScreenImage(arcType, sensor, value int) []byte {
 	}
 
 	if sensor == 6 {
-		value = int(stats.GetDeviceTemperature(arc.DeviceId, arc.ChannelId))
+		value = int(stats.GetDeviceTemperature(profile.DeviceId, profile.ChannelId))
 	}
 
-	bg := generateColor(arc.Background)
-	arcStartColor := generateColor(arc.StartColor)
-	arcEndColor := generateColor(arc.EndColor)
-	arcThickness := arc.Thickness
-	maxValue := sensorMaximumValue(arc.Sensor)
+	bg := generateColor(profile.Background)
+	arcStartColor := generateColor(profile.StartColor)
+	arcEndColor := generateColor(profile.EndColor)
+	arcThickness := profile.Thickness
+	maxValue := sensorMaximumValue(profile.Sensor)
 	img := image.NewRGBA(image.Rect(0, 0, imgWidth, imgHeight))
 	draw.Draw(img, img.Bounds(), &image.Uniform{C: bg}, image.Point{}, draw.Src)
 	centerX, centerY := float64(imgWidth)/2, float64(imgHeight)/2
-	outerRadius := float64(imgWidth)/2 - arc.Margin
+	outerRadius := float64(imgWidth)/2 - profile.Margin
 	innerRadius := outerRadius - arcThickness
-	arcStart := math.Pi/2 + arc.GapRadians/2
-	arcEnd := arcStart + float64(value)/float64(maxValue)*((math.Pi*2)-arc.GapRadians)
+	arcStart := math.Pi/2 + profile.GapRadians/2
+	arcEnd := arcStart + float64(value)/float64(maxValue)*((math.Pi*2)-profile.GapRadians)
 
 	// Border
-	borderAngle := startAngle + 1*2*math.Pi
-	borderColor := generateColor(arc.BorderColor)
+	borderAngle := borderStart + 1*2*math.Pi
+	borderColor := generateColor(profile.BorderColor)
 
 	// Draw the arc
-	drawArcOutline(img, centerX, centerY, innerRadius, outerRadius, startAngle, borderAngle, borderColor)
+	drawArcOutline(img, centerX, centerY, innerRadius, outerRadius, borderStart, borderAngle, borderColor)
 	if value > 0 {
 		drawSmoothArcGradient(img, centerX, centerY, innerRadius, outerRadius, arcStart, arcEnd, arcStartColor, arcEndColor)
 	}
@@ -1127,30 +1155,30 @@ func GenerateArcScreenImage(arcType, sensor, value int) []byte {
 		// Value
 		v := dashboard.GetDashboard().Temperature(float32(value))
 		x, y := calculateStringXY(250, v[0])
-		drawColorString(x, y, 250, v[0], img, arc.TextColor)
+		drawColorString(x, y, 250, v[0], img, profile.TextColor)
 
 		// Unit
 		unit := fmt.Sprintf("[ %s ]", v[1])
 		x, y = calculateStringXY(40, unit)
-		drawColorString(x, y+120, 40, unit, img, arc.TextColor)
+		drawColorString(x, y+120, 40, unit, img, profile.TextColor)
 	} else if isSpeedTemperature(uint8(sensor)) {
 		// Value
 		v := strconv.Itoa(value)
 		x, y := calculateStringXY(220, strconv.Itoa(value))
-		drawColorString(x, y, 220, v, img, arc.TextColor)
+		drawColorString(x, y, 220, v, img, profile.TextColor)
 
 		// Unit
 		unit := fmt.Sprintf("[ %s ]", "RPM")
 		x, y = calculateStringXY(40, unit)
-		drawColorString(x, y+120, 40, unit, img, arc.TextColor)
+		drawColorString(x, y+120, 40, unit, img, profile.TextColor)
 	} else {
 		// Value
 		x, y := calculateStringXY(280, strconv.Itoa(value))
-		drawColorString(x, y, 280, strconv.Itoa(value), img, arc.TextColor)
+		drawColorString(x, y, 280, strconv.Itoa(value), img, profile.TextColor)
 
 		// Unit
 		x, y = calculateStringXY(40, "[ % ]")
-		drawColorString(x, y+120, 40, "[ % ]", img, arc.TextColor)
+		drawColorString(x, y+120, 40, "[ % ]", img, profile.TextColor)
 	}
 
 	var b bytes.Buffer

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <title>EverHub icon, proposal B: E with a port</title>
+  <!-- Own artwork. The letter E drawn as a hub: a spine with three arms, the middle arm ends in a port (the dot). Dark tile like the UI, white line, accent port. -->
+  <rect width="512" height="512" rx="112" fill="#2a2c30"/>
+  <rect x="8" y="8" width="496" height="496" rx="104" stroke="#fff" stroke-opacity=".10" stroke-width="4"/>
+  <path d="M338 132H168V380H338M168 256H284" stroke="#fff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="352" cy="256" r="32" fill="#6a7ef0"/>
+</svg>
