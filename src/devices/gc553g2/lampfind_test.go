@@ -18,7 +18,7 @@ func TestLampArrayFoundOnAnotherInterface(t *testing.T) {
 			if serial != "SERIAL1" {
 				return nil, nil
 			}
-			return []string{"/dev/hidraw9", "/dev/hidraw8"}, nil
+			return []string{"/dev/hidraw9", "/dev/hidraw8", "/dev/hidraw8", "/dev/hidraw9"}, nil
 		},
 		open: func(path string) (nativeDevice, error) { opened[path]++; return devs[path], nil },
 	}

@@ -3,6 +3,10 @@
     <radialGradient id="grundton" cx="50%" cy="50%" r="76%">
       <stop stop-color="#292e34"/><stop offset=".68" stop-color="#262c32"/><stop offset="1" stop-color="#232930"/>
     </radialGradient>
+    <linearGradient id="rgb-vorschau-verlauf">
+      <stop offset="0"/><stop offset=".125"/><stop offset=".25"/><stop offset=".375"/><stop offset=".5"/>
+      <stop offset=".625"/><stop offset=".75"/><stop offset=".875"/><stop offset="1"/>
+    </linearGradient>
   </defs>
   <g fill="none" stroke="#f5f5f2" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round">
     <g id="lueftungsansicht">
@@ -33,7 +37,7 @@
         <path d="M229 615 225 650M815 615 820 650"/>
       </g>
       <g id="lueftungsblende">
-        <path fill="url(#grundton)" d="M214 553C401 530 644 530 832 553Q843 553 843 565V590Q843 612 826 615C624 634 421 634 219 615Q202 612 202 590V565Q202 553 214 553Z"/>
+        <path id="lueftungsblende-innen" fill="url(#grundton)" d="M214 553C401 530 644 530 832 553Q843 553 843 565V590Q843 612 826 615C624 634 421 634 219 615Q202 612 202 590V565Q202 553 214 553Z"/>
         <path stroke-width="1.9" d="M202 556 162 552M843 556 883 552M202 577H164V588L202 590M843 577H880V588L843 590M205 604 169 630M213 613 179 638M840 604 876 630M832 613 866 638"/>
       </g>
     </g>

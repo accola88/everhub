@@ -6,6 +6,7 @@ import { store, refreshDevice } from '../app.js';
 import { deviceArt, bindDeviceArt } from './device-art.js';
 
 export const titleOf = (dev) => dev.product; // same as the classic sidebar
+export const profileWrites = new Set();
 
 // the user profile menu of a device; in the header by default, a page may place it elsewhere (keyboard studio view)
 export function profileMenu(dev) {
@@ -51,21 +52,26 @@ function bindHead(dev) {
   if (pm.dataset.bound) return;
   pm.dataset.bound = '1';
   const menu = pm.nextElementSibling;
-  pm.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; pm.setAttribute('aria-expanded', !menu.hidden); });
+  pm.addEventListener('click', (e) => { e.stopPropagation(); if (profileWrites.has(dev.serial)) return; menu.hidden = !menu.hidden; pm.setAttribute('aria-expanded', !menu.hidden); });
   document.addEventListener('click', () => { menu.hidden = true; }, { once: true });
   menu.addEventListener('click', async (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.prof) await act(api.userProfileChange(dev.serial, b.dataset.prof));
-    else if (b.dataset.profAct === 'save') {
-      const n = prompt(t('dev.newProfileName'));
-      if (!n || n.trim().length < 3) return;
-      await act(api.userProfileSave(dev.serial, n.trim()));
-    } else if (b.dataset.profDel) {
-      if (!confirm(t('dev.confirmDelete', { name: b.dataset.profDel }))) return;
-      await act(api.userProfileDelete(dev.serial, b.dataset.profDel));
+    const b = e.target.closest('button'); if (!b || profileWrites.has(dev.serial)) return;
+    profileWrites.add(dev.serial);
+    try {
+      if (b.dataset.prof) await act(api.userProfileChange(dev.serial, b.dataset.prof));
+      else if (b.dataset.profAct === 'save') {
+        const n = prompt(t('dev.newProfileName'));
+        if (!n || n.trim().length < 3) return;
+        await act(api.userProfileSave(dev.serial, n.trim()));
+      } else if (b.dataset.profDel) {
+        if (!confirm(t('dev.confirmDelete', { name: b.dataset.profDel }))) return;
+        await act(api.userProfileDelete(dev.serial, b.dataset.profDel));
+      }
+      await refreshDevice(dev.serial);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    } finally {
+      profileWrites.delete(dev.serial);
     }
-    await refreshDevice(dev.serial);
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
 }
 

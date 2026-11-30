@@ -7,7 +7,7 @@
 // Profiles are global in OpenLinkHub: an own curve is shared by every fan that uses it ("used by").
 // Everything goes through the classic /api/temperatures/* endpoints; only the sensor of an existing profile is
 // changed through the additive /api/ui/temperatures/sensor (the classic API sets it on creation only).
-import { $, $$, esc, heat, chanHeatKind, ui, toast, units, tUnit, fmtT, mount, poll } from '../core.js';
+import { $, $$, esc, heat, measuredHeat, chanHeatKind, ui, toast, units, tUnit, fmtT, mount, poll } from '../core.js';
 import { t } from '../i18n.js';
 import { get, post, put, del, putForm, api } from '../api.js';
 import { store, refreshDevice, go } from '../app.js';
@@ -22,7 +22,7 @@ const SENSORS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 let profs = null;
 export let sources = null;
 // live readings for the "now" line; null until really measured (no placeholder values)
-const now = { cpu: null, gpu: null, gpus: {}, storage: {} };
+const now = { cpu: null, gpu: null, gpus: {}, storage: {}, limits: {} };
 
 /* ================================================================ data */
 export async function loadCurves(force) {
@@ -68,14 +68,25 @@ export const liveMissing = (sensors) => [...kindsOf(sensors)].some((k) => !got.h
 export async function refreshLive(sensors = Object.keys(READS)) {
   const want = kindsOf(sensors);
   const [cpu, gpu, gpus, storage] = await Promise.all([
-    want.has('cpu') ? api.cpuTemp().catch(() => null) : null, want.has('gpu') ? api.gpuTemp().catch(() => null) : null,
-    want.has('gpus') ? get('/api/gpuTemps').then((r) => r.data).catch(() => null) : null,
+    want.has('cpu') ? api.temperatureReading('cpu').catch(() => null) : null, want.has('gpu') ? api.temperatureReading('gpu').catch(() => null) : null,
+    want.has('gpus') ? get('/api/gpuTemps?limits=1').then((r) => r.data).catch(() => null) : null,
     want.has('storage') ? get('/api/storageTemp').then((r) => r.data).catch(() => null) : null]);
   const out = {};
-  if (want.has('cpu')) now.cpu = out.cpu = cpu > 0 ? +cpu : null;
-  if (want.has('gpu')) now.gpu = out.gpu = gpu > 0 ? +gpu : null;
-  if (want.has('gpus')) { now.gpus = {}; for (const [k, v] of Object.entries(gpus || {})) { const n = parseFloat(v); if (n > 0) now.gpus[k] = n; } }
-  if (want.has('storage')) { now.storage = {}; for (const s of storage || []) if (s.Temperature > 0) now.storage[s.Key] = s.Temperature; }
+  for (const [kind, reading] of [['cpu', cpu], ['gpu', gpu]]) {
+    if (!want.has(kind)) continue;
+    now[kind] = out[kind] = reading?.data > 0 ? +reading.data : null;
+    now.limits[kind] = reading?.temperatureLimits;
+  }
+  if (want.has('gpus')) now.gpus = Object.fromEntries(Object.entries(gpus || {}).filter(([, reading]) => reading?.value > 0));
+  if (want.has('storage')) {
+    now.storage = {};
+    now.limits.storage = {};
+    for (const s of storage || []) {
+      if (!(s.Temperature > 0)) continue;
+      now.storage[s.Key] = s.Temperature;
+      now.limits.storage[s.Key] = s.temperatureLimits;
+    }
+  }
   want.forEach((k) => got.add(k));
   return out;
 }
@@ -96,8 +107,8 @@ function sensorNow(sd, dev) {
     case 3: return now.storage[sd.deviceId] ?? null;
     case 4: case 9: { const c = channelsOf(store.data[sd.deviceId]).find((x) => x.channelId === sd.channelId); return c?.temperature > 0 ? c.temperature : null; }
     case 6: { const h = (sources?.hwmon || []).find((x) => x.Path === sd.deviceId); return h?.TempC > 0 ? h.TempC : null; }
-    case 8: return now.gpus[sd.gpuIndex ?? 0] ?? null;
-    case 11: return max(...Object.values(now.gpus));
+    case 8: return now.gpus[sd.gpuIndex ?? 0]?.value ?? null;
+    case 11: return max(...Object.values(now.gpus).map((reading) => reading.value));
     default: return null;   // external program, PSU: only the driver reads them
   }
 }
@@ -129,6 +140,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 
 /* ================================================================ chart */
 const SIZES = { big: { w: 640, h: 300, l: 42, r: 16, t: 16, b: 30, fs: 11, dot: 4.5 }, small: { w: 300, h: 200, l: 30, r: 10, t: 8, b: 22, fs: 10, dot: 3.6 } };
+const sensorId = (sensor) => typeof sensor === 'object' ? sensor?.sensor : sensor;
 function axisOf(sensor, xs) {
   const lo = 20; let hi = sensor === 2 ? 60 : 100;
   const inner = xs.filter((x) => x <= 100);
@@ -142,7 +154,7 @@ function geom(V, lo, hi) {
 // o: { size, pts | steps, sensor, cur, val, sel, editable, protect }
 function chartSvg(o) {
   const V = SIZES[o.size || 'small'];
-  const [lo, hi] = axisOf(o.sensor, o.pts?.length ? o.pts.map((p) => p.x) : (o.steps || []).map((s) => s.max));
+  const [lo, hi] = axisOf(sensorId(o.sensor), o.pts?.length ? o.pts.map((p) => p.x) : (o.steps || []).map((s) => s.max));
   const { W, H, X, Y } = geom(V, lo, hi);
   const tick = o.sensor === 2 ? 10 : 20;
   const small = (o.size || 'small') === 'small';
@@ -192,16 +204,24 @@ function chartSvg(o) {
   }
   return `<svg class="chart cv-chart ${o.size === 'big' ? 'big' : ''} ${o.editable ? 'edit' : ''} ${o.flat ? 'flat' : ''}" viewBox="0 0 ${V.w} ${V.h}" role="img" aria-label="${esc(t('fans.curve'))}" data-cv-svg data-lo="${lo}" data-hi="${hi}" data-size="${o.size || 'small'}">
     <defs><linearGradient id="cvf-${o.size || 'small'}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f66e8" stop-opacity=".22"/><stop offset="1" stop-color="#4f66e8" stop-opacity="0"/></linearGradient></defs>
-    ${g}${line}<g data-cv-mark>${markSvg(V, X, Y, H, o.cur, o.val, sensorHeatKind(o.sensor))}</g></svg>`;
+    ${g}${line}<g data-cv-mark>${markSvg(V, X, Y, H, o.cur, o.val, o.sensor)}</g></svg>`;
 }
 // the colour of a curve's live mark by what its sensor measures (sens.0-11: CPU, GPU, coolant, drive, probe, CPU+GPU, hwmon,
 // external program, one GPU, any probe, PSU, all GPUs); the argument is the sensor number or the profile's sensor data
 const SENSOR_HEAT = { 0: 'cpu', 1: 'gpu', 2: 'liquid', 3: 'drive', 5: 'cpu', 8: 'gpu', 10: 'psu', 11: 'gpu' };
-export const sensorHeatKind = (x) => SENSOR_HEAT[typeof x === 'object' && x ? x.sensor : x] || 'air';
-function markSvg(V, X, Y, H, cur, val, kind) {
+export const sensorHeatKind = (x) => SENSOR_HEAT[sensorId(x)] || 'air';
+function markSvg(V, X, Y, H, cur, val, sensor) {
   if (cur == null || !(cur > 0) || val == null || X(cur) < V.l || X(cur) > V.w - V.r) return '';
+  const kind = sensorHeatKind(sensor);
+  const id = sensorId(sensor);
+  const limits = id === 3 ? now.limits.storage?.[sensor?.deviceId]
+    : id === 5 ? now.limits[cur === now.cpu ? 'cpu' : 'gpu']
+    : id === 8 ? now.gpus[sensor?.gpuIndex ?? 0]?.temperatureLimits
+    : id === 11 ? Object.values(now.gpus).find((reading) => reading.value === cur)?.temperatureLimits
+    : now.limits[kind];
+  const color = ['cpu', 'gpu', 'drive'].includes(kind) ? measuredHeat(cur, limits) : heat(cur, kind);
   // faint drop line, dot with a ring in the card colour so it sits on the line cleanly
-  return `<line x1="${X(cur)}" x2="${X(cur)}" y1="${Y(val)}" y2="${V.t + H}" stroke="${heat(cur, kind)}" stroke-dasharray="2 3" opacity=".55"/><circle cx="${X(cur)}" cy="${Y(val)}" r="${V.dot}" fill="${heat(cur, kind)}" stroke="#2a2c30" stroke-width="2"/>`;
+  return `<line x1="${X(cur)}" x2="${X(cur)}" y1="${Y(val)}" y2="${V.t + H}" stroke="${color}" stroke-dasharray="2 3" opacity=".55"/><circle cx="${X(cur)}" cy="${Y(val)}" r="${V.dot}" fill="${color}" stroke="#2a2c30" stroke-width="2"/>`;
 }
 // mini curve of a fan row
 export function miniCurve(name, pump) {
@@ -227,10 +247,10 @@ export function summaryCard(dev, s) {
   let chart;
   if (graphMode() || isFixed(s.profile)) {
     const pts = ptsOf(s.profile, pump ? 0 : 1);
-    chart = chartSvg({ pts, sensor: sd?.sensor, cur: tc, val: tc != null ? (coolingProtected(dev.serial) ? 100 : interp(pts, tc)) : null });
+    chart = chartSvg({ pts, sensor: sd, cur: tc, val: tc != null ? (coolingProtected(dev.serial) ? 100 : interp(pts, tc)) : null });
   } else {
     const steps = (p?.profiles || []).map((x) => ({ min: x.min, max: x.max, v: x[pump ? 'pump' : 'fans'] }));
-    chart = chartSvg({ steps, sensor: sd?.sensor, cur: tc, val: tc != null ? (coolingProtected(dev.serial) ? 100 : stepAt(steps, tc)?.v) : null });
+    chart = chartSvg({ steps, sensor: sd, cur: tc, val: tc != null ? (coolingProtected(dev.serial) ? 100 : stepAt(steps, tc)?.v) : null });
   }
   // chart, then four values in a 2 × 2 grid: what drives the curve (sensor, duty) above, what the fan does below
   return `<div class="cv-sum" data-cv-sum>
@@ -262,7 +282,7 @@ export function updateSummaryLive(root, dev, s) {
   const svg = $('svg[data-cv-svg]', root); if (!svg || tc == null) return;
   const V = SIZES[svg.dataset.size], { H, X, Y } = geom(V, +svg.dataset.lo, +svg.dataset.hi);
   const val = graphMode() ? interp(ptsOf(s.profile, pump ? 0 : 1), tc) : stepAt((p?.profiles || []).map((x) => ({ min: x.min, max: x.max, v: x[pump ? 'pump' : 'fans'] })), tc)?.v;
-  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, coolingProtected(dev.serial) ? 100 : val, sensorHeatKind(sensorOfProfile(p)));
+  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, coolingProtected(dev.serial) ? 100 : val, sensorOfProfile(p));
 }
 
 /* ================================================================ sensor fields */
@@ -394,8 +414,8 @@ function drawEditor(dev, s, fans, assign) {
   const step = !graphMode() && !fixed;
   const stepsV = ed.steps.map((x) => ({ min: x.min, max: x.max, v: x[ed.pump ? 'pump' : 'fans'] }));
   const val = tc == null ? null : step ? stepAt(stepsV, tc)?.v : interp(ed.pts, tc);
-  const chart = step ? chartSvg({ size: 'big', steps: stepsV, sensor: ed.sensor?.sensor, cur: tc, val: coolingProtected(dev.serial) ? 100 : val, protect })
-    : chartSvg({ size: 'big', pts: ed.pts, sensor: fixed ? 0 : ed.sensor?.sensor, cur: tc, val: coolingProtected(dev.serial) ? 100 : val, sel: ed.sel, editable: true, flat: fixed, protect });
+  const chart = step ? chartSvg({ size: 'big', steps: stepsV, sensor: ed.sensor, cur: tc, val: coolingProtected(dev.serial) ? 100 : val, protect })
+    : chartSvg({ size: 'big', pts: ed.pts, sensor: fixed ? 0 : ed.sensor, cur: tc, val: coolingProtected(dev.serial) ? 100 : val, sel: ed.sel, editable: true, flat: fixed, protect });
   const chips = [...builtinNames().map((k) => [k, profLabel(k)]), ['fixed', t('curve.modeFixed')], ...own.map((k) => [k, k])];
   const used = isOwn() ? usersOf(ed.base) : [];
   const primary = ed.base === 'new' ? t('curve.createAssign') : isOwn() ? (dirtyPts() || dirtySensor() ? t('curve.saveAssign') : t('curve.apply')) : t('curve.apply');
@@ -485,7 +505,7 @@ function updateEditorLive(root, dev, s) {
   const info = $('[data-cv-now]', root); if (info) info.innerHTML = editorLiveText(s, tc, val);
   const svg = $('svg[data-cv-svg]', root); if (!svg) return;
   const V = SIZES[svg.dataset.size], { H, X, Y } = geom(V, +svg.dataset.lo, +svg.dataset.hi);
-  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, coolingProtected(dev.serial) ? 100 : val, sensorHeatKind(ed.sensor));
+  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, coolingProtected(dev.serial) ? 100 : val, ed.sensor);
 }
 
 function bindEditor(dev, s, fans, assign) {
@@ -577,7 +597,7 @@ function redrawChart(root, dev) {
   const fixed = ed.base === 'fixed';
   const tmp = document.createElement('div');
   const protect = protectPoint(dev, fixed);
-  tmp.innerHTML = chartSvg({ size: 'big', pts: ed.pts, sensor: fixed ? 0 : ed.sensor?.sensor, sel: ed.sel, editable: true, flat: fixed, protect, cur: null, val: null });
+  tmp.innerHTML = chartSvg({ size: 'big', pts: ed.pts, sensor: fixed ? 0 : ed.sensor, sel: ed.sel, editable: true, flat: fixed, protect, cur: null, val: null });
   svg.innerHTML = tmp.firstElementChild.innerHTML;
   const pt = ed.pts[ed.sel];
   const xi = $(`[data-px="${ed.sel}"]`, root), yi = $(`[data-py="${ed.sel}"]`, root);

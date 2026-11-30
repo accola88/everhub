@@ -165,6 +165,7 @@ export function runEffect(container, selector, effectOf, apply, opts = {}) {
   loop.id = requestAnimationFrame(frame);
   loops.add(loop);
   return {
+    stop: () => { cancelAnimationFrame(loop.id); loops.delete(loop); },
     reset: () => {   // call after profile changes so engines pick them up
       engines.clear(); items.forEach((it) => { it.last = null; });
       if (settled) { settled = false; last = 0; loops.add(loop); loop.id = requestAnimationFrame(frame); }
@@ -222,9 +223,8 @@ export function effectCard(id, p = {}) {
     ${id !== 'off' ? `<span class="fx-saved" data-fx-saved role="status" aria-live="polite"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${t('common.saved')}</span></span>` : ''}`;
 }
 
-// writes changes to the device RGB profile (debounced, same payload as the classic RGB editor);
-// `p` is mutated so the live preview follows at once
-export function bindEffectCard(root, serial, id, p, onChange = null) {
+// `p` is mutated for the preview. The caller can stage settings for an explicit save.
+export function bindEffectCard(root, serial, id, p, onChange = null, stage = null) {
   if (!root) return;
   let timer = null;
   const usesColors = !NO_COLORS.has(id) && !TEMP.has(id);
@@ -243,22 +243,22 @@ export function bindEffectCard(root, serial, id, p, onChange = null) {
       $('[data-fx-random]', root)?.remove();
     }
     onChange?.();   // live preview picks up the change at once
+    const body = {
+      deviceId: serial, profile: id, speed: Math.max(1, +p.speed || 1),
+      // the backend stores every colour it gets (also black): send the colours shown in the card
+      startColor: color(fixed('start')), middleColor: color(p.middle), endColor: color(fixed('end')),
+      rgbDirection: +p.rgbDirection || 0, alternateColors: !!p.alternateColors
+    };
+    if (hasGradient(p)) {
+      body.colorZones = {};
+      Object.values(p.gradients).sort((a, b) => (a.position || 0) - (b.position || 0)).forEach((g, i) => {
+        body.colorZones[i] = { red: g.red | 0, green: g.green | 0, blue: g.blue | 0, brightness: +(g.brightness ?? 1), position: +(+g.position || 0).toFixed(2), Hex: rgbToHex(g) };
+      });
+    }
+    if (id === 'probe-temperature') { body.rgbMinTemp = +p.minTemp || 0; body.rgbMaxTemp = +p.maxTemp || 0; }
+    if (stage) { stage(body); return; }
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      const body = {
-        deviceId: serial, profile: id, speed: Math.max(1, +p.speed || 1),
-        // the backend stores every colour it gets (also black): while the effect still runs with random
-        // colours, the colours shown in the card are sent so it never turns black
-        startColor: color(fixed('start')), middleColor: color(p.middle), endColor: color(fixed('end')),
-        rgbDirection: +p.rgbDirection || 0, alternateColors: !!p.alternateColors
-      };
-      if (hasGradient(p)) {
-        body.colorZones = {};
-        Object.values(p.gradients).sort((a, b) => (a.position || 0) - (b.position || 0)).forEach((g, i) => {
-          body.colorZones[i] = { red: g.red | 0, green: g.green | 0, blue: g.blue | 0, brightness: +(g.brightness ?? 1), position: +(+g.position || 0).toFixed(2), Hex: rgbToHex(g) };
-        });
-      }
-      if (id === 'probe-temperature') { body.rgbMinTemp = +p.minTemp || 0; body.rgbMaxTemp = +p.maxTemp || 0; }
       // the backend writes the effect settings (speed, colours ...) to the RGB profile at once: show that it is kept
       try { const r = await put('/api/color/change', body); if (r.status !== 1) toast(r.message, 'warn'); else flashSaved(); } catch (e) { toast(e.message, 'error'); }
     }, 400);

@@ -3,7 +3,7 @@
 // Every device is drawn from what its data contains, like the classic dashboard cards:
 //   cooling boards (fans, pumps, probes; with arrange mode), memory modules, PSU outputs and rails,
 //   single sensors (LCD cooling blocks) and any other channel with temperature / speed / power values.
-import { $, $$, esc, heat, chanHeatKind, mount, poll, act, ICON, fmtT, tUnit, balanceGrid } from '../core.js';
+import { $, $$, esc, heat, measuredHeat, chanHeatKind, mount, poll, act, ICON, fmtT, tUnit, balanceGrid } from '../core.js';
 import { t } from '../i18n.js';
 import { api, get, post, del } from '../api.js';
 import { store, go, refreshDevice } from '../app.js';
@@ -57,18 +57,18 @@ function draw() {
 const sys = { cpu: null, gpu: null, cpuLoad: null, gpuLoad: null, disks: [] };
 const dash = (k) => store.dashboard?.[k] !== false;
 const sysVisible = () => dash('showCpu') || dash('showGpu') || dash('showDisk');
-function cell(lbl, c, model, load, kind) {
+function cell(lbl, c, model, load, limits) {
   return `<div class="sys-cell"><div class="lbl">${esc(lbl)}</div>
-    <div class="big" style="color:${heat(c, kind)}">${fmtT(c)}<small>${tUnit()}</small></div>
+    <div class="big" style="color:${measuredHeat(c, limits)}">${fmtT(c)}<small>${tUnit()}</small></div>
     <div class="model" title="${esc(model)}">${esc(model || '')}</div>
     ${typeof load === 'number' ? `<div class="load" title="${t('ov.load')} ${Math.round(load)} %"><i style="width:${Math.max(0, Math.min(100, load))}%"></i></div>` : ''}</div>`;
 }
 function sysCells() {
   const s = store.info?.system || {};
   const gpu = s.GPU ? Object.values(s.GPU)[0] : null;
-  return (dash('showCpu') ? cell(t('ov.cpu'), sys.cpu, s.CPU?.Model, sys.cpuLoad, 'cpu') : '')
-    + (dash('showGpu') ? cell(t('ov.gpu'), sys.gpu, gpu?.Model, sys.gpuLoad, 'gpu') : '')
-    + (dash('showDisk') ? sys.disks.map((d) => cell(t('ov.disk'), d.Temperature, d.Model, undefined, 'drive')).join('') : '');
+  return (dash('showCpu') ? cell(t('ov.cpu'), sys.cpu?.data, s.CPU?.Model, sys.cpuLoad, sys.cpu?.temperatureLimits) : '')
+    + (dash('showGpu') ? cell(t('ov.gpu'), sys.gpu?.data, sys.gpu?.model || gpu?.Model, sys.gpuLoad, sys.gpu?.temperatureLimits) : '')
+    + (dash('showDisk') ? sys.disks.map((d) => cell(t('ov.disk'), d.Temperature, d.Model, undefined, d.temperatureLimits)).join('') : '');
 }
 
 /* ---------- device groups ---------- */
@@ -110,7 +110,10 @@ function itemsOf(dev, kind, d) {
 function readings(c, kind) {
   const list = [], num = (v) => typeof v === 'number' && isFinite(v);
   const temp = (label, v, hk) => list.push({ label, v: fmtT(v), unit: tUnit(), color: heat(v, hk) });
-  if (kind === 'memory') { temp(t('ov.temp'), c.temperature, 'memory'); return { list }; }
+  if (kind === 'memory') {
+    list.push({ label: t('ov.temp'), v: fmtT(c.temperature), unit: tUnit(), color: measuredHeat(c.temperature, c.temperatureLimits) });
+    return { list };
+  }
   if (c.MainPSU) {
     list.push({ label: t('ov.fan'), v: String(c.rpm ?? 0), unit: t('unit.rpm') });
     temp(t('ov.vrmTemp'), c.vrmTemperature, 'psu');
@@ -219,7 +222,7 @@ async function tick() {
   const cpuOn = dash('showCpu'), gpuOn = dash('showGpu'), diskOn = dash('showDisk');
   if (cpuOn || gpuOn || diskOn) {
     const [cpu, gpu, cpuLoad, gpuLoad, disks] = await Promise.all([
-      cpuOn ? api.cpuTemp().catch(() => null) : null, gpuOn ? api.gpuTemp().catch(() => null) : null,
+      cpuOn ? api.temperatureReading('cpu').catch(() => null) : null, gpuOn ? api.temperatureReading('gpu').catch(() => null) : null,
       cpuOn ? api.cpuLoad().catch(() => null) : null, gpuOn ? api.gpuLoad().catch(() => null) : null,
       diskOn ? api.storageTemps().catch(() => []) : []]);
     Object.assign(sys, { cpu, gpu, cpuLoad, gpuLoad, disks: Array.isArray(disks) ? disks : Object.values(disks || {}) });

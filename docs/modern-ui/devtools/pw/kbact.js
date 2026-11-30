@@ -42,11 +42,17 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   const fxOpts = await fxNames(p);
   ok(fxOpts.includes('Tippen: Taste') && fxOpts.includes('Regenbogenwelle'), 'receiver: the keyboard\'s own effects offered');
   await pickK('rainbowwave');
+  ok(!sent('/api/color').length && await p.isVisible('[data-ksave-now].dirty'), 'receiver: effect staged before Save');
+  await p.click('[data-ksave-now]');
+  await p.locator('[data-ksave-now]:not(.dirty):enabled').waitFor();
   ok(sent('/api/color')[0]?.b.channelId === 0 && sent('/api/color')[0]?.b.profile === 'rainbowwave', 'receiver: effect sent as classic');
   ok(!await p.$('#nav .sub-item[data-dev="test-k100airw"][data-sec="light"] .val'), 'receiver: navigation shows no effect next to "Lighting" (user wish)');
   ok(/Tastatur selbst/.test(await p.$eval('#main .kb-toolbar', (e) => e.innerText)), 'receiver: keyboard effect note instead of an editor');
   await open('#/d/test-k100airw/light');
-  await pickK('keyboard'); reqs = [];
+  await pickK('keyboard');
+  await p.click('[data-ksave-now]');
+  await p.locator('[data-ksave-now]:not(.dirty):enabled').waitFor();
+  reqs = [];
   await p.uncheck('[data-kauto]'); await p.waitForTimeout(900);
   ok(sent('/api/keyboard/autoBrightness')[0]?.b.autoBrightness === 0, 'auto brightness sent');
   await open('#/d/test-k100airw/device');

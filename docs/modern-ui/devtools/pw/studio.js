@@ -2,7 +2,7 @@ const REAL_K100 = process.env.K100_SERIAL || 'K100-SERIAL';   // serial of a rea
 // Keyboard lighting "Studio" view: switch Kompakt | Studio (kept), effect tiles with icons, colour profile list,
 // effect settings, custom colours.   node studio.js   (test devserver 27014)
 const { chromium } = require('playwright-core');
-const B = 'http://127.0.0.1:27014', K = REAL_K100;
+const B = process.env.TEST_BASE || 'http://127.0.0.1:27014', K = REAL_K100;
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
@@ -27,10 +27,14 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   ok(/^Q$/.test((await p.innerText('.ks-caps')).trim()), 'pressing Q selects Q');
   writes.length = 0;
   await p.click('[data-kfxtile="rainbow"]'); await wait(1200);
-  ok(writes.some(([u, d]) => u === '/api/color' && /"profile":"rainbow"/.test(d)), 'tile sets the effect');
+  ok(!writes.some(([u]) => u === '/api/color') && await p.isVisible('[data-ksave-now].dirty'), 'tile stages the effect');
   ok(await p.locator('[data-kfxtile="rainbow"][aria-checked="true"]').count() === 1 && await p.isVisible('[data-fxcard] [data-fx-speed]'), 'rainbow chosen, its settings shown');
+  await p.click('[data-ksave-now]');
+  await p.locator('[data-ksave-now]:not(.dirty):enabled').waitFor();
+  ok(writes.some(([u, d]) => u === '/api/color' && /"profile":"rainbow"/.test(d)), 'Save activates the effect');
   await p.reload({ waitUntil: 'networkidle' }); await wait(800);
   ok(await p.isVisible('.ks-grid'), 'Studio is kept after reload');
+  ok(await p.isVisible('[data-kfxtile="rainbow"][aria-checked="true"]'), 'effect is kept after reload');
   for (const w of [1100, 1280, 1920]) {
     await p.setViewportSize({ width: w, height: 900 }); await wait(400);
     const over = await p.evaluate(() => { const m = document.querySelector('#main').getBoundingClientRect(); return [...document.querySelectorAll('.ks-top *, .ks-bottom *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > m.right + 1; }).length; });

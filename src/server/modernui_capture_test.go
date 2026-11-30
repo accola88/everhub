@@ -45,7 +45,10 @@ func (f *fakeCapture) SetUsbMode(i, r bool, m string) uint8 {
 }
 func (f *fakeCapture) SetAutoVrr(i, on bool) uint8 { return f.rec("SetAutoVrr %v %v", i, on) }
 func (f *fakeCapture) SetRgbEffect(e string) uint8 { return f.rec("SetRgbEffect %s", e) }
-func (f *fakeCapture) ReadRgb() uint8              { return f.rec("ReadRgb") }
+func (f *fakeCapture) SetRgbAnimation(e string, r, g, b, brightness, speed int) uint8 {
+	return f.rec("SetRgbAnimation %s %d %d %d %d %d", e, r, g, b, brightness, speed)
+}
+func (f *fakeCapture) ReadRgb() uint8 { return f.rec("ReadRgb") }
 func (f *fakeCapture) SetRgbStatic(r, g, b, br int) uint8 {
 	return f.rec("SetRgbStatic %d %d %d %d", r, g, b, br)
 }
@@ -313,14 +316,15 @@ func TestUiCaptureRgb(t *testing.T) {
 		t.Fatalf("a refused request reached the driver: %v", f.calls)
 	}
 	for body, want := range map[string]string{
-		dev + `"mode":"static","color":"#00a0ff","brightness":30}`: "SetRgbStatic 0 160 255 30",
-		dev + `"mode":"static","color":"#FF8000"}`:                 "SetRgbStatic 255 128 0 100",
-		dev + `"mode":"static","color":"#000000","brightness":0}`:  "SetRgbStatic 0 0 0 0",
-		dev + `"mode":"autonomous"}`:                               "SetRgbAutonomous",
-		dev + `"mode":"effect","effect":"rainbow-wave"}`:           "SetRgbEffect rainbow-wave",
-		dev + `"mode":"effect","effect":"static"}`:                 "SetRgbEffect static",
-		dev + `"mode":"effect","effect":"glowing-yoyo"}`:           "SetRgbEffect glowing-yoyo",
-		dev + `"mode":"status"}`:                                   "ReadRgb",
+		dev + `"mode":"static","color":"#00a0ff","brightness":30}`:                                   "SetRgbStatic 0 160 255 30",
+		dev + `"mode":"static","color":"#FF8000"}`:                                                   "SetRgbStatic 255 128 0 100",
+		dev + `"mode":"static","color":"#000000","brightness":0}`:                                    "SetRgbStatic 0 0 0 0",
+		dev + `"mode":"autonomous"}`:                                                                 "SetRgbAutonomous",
+		dev + `"mode":"effect","effect":"rainbow-wave"}`:                                             "SetRgbEffect rainbow-wave",
+		dev + `"mode":"effect","effect":"static"}`:                                                   "SetRgbEffect static",
+		dev + `"mode":"effect","effect":"glowing-yoyo"}`:                                             "SetRgbEffect glowing-yoyo",
+		dev + `"mode":"animated","effect":"breathing","color":"#102030","brightness":72,"speed":25}`: "SetRgbAnimation breathing 16 32 48 72 25",
+		dev + `"mode":"status"}`:                                                                     "ReadRgb",
 	} {
 		f.calls = nil
 		out := capturePost(setUiCaptureRgb, body)

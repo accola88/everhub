@@ -649,12 +649,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         if p.startswith('/api/keyboard/') and is_fake_kb(p.rstrip('/').rsplit('/', 1)[1]):
             # assignment types / modifiers, performance options, dial colours: the K100's answers stand in
             return self._fwd('GET', None, self.path.replace(p.rstrip('/').rsplit('/', 1)[1], K100))
-        if p.startswith('/api/color/') and p.count('/') == 3 and is_fake_kb(p.split('/')[3]):
-            return self._fwd('GET', None, '/api/color/' + K100)
         if p.startswith('/api/color/override/') and p.rsplit('/', 1)[1] in FAKES:
             serial = p.rsplit('/', 1)[1]
             return self.send_json({'code': 200, 'status': 1, 'data': (fake_device(serial).get('DeviceProfile') or {}).get('CommanderDuoOverride') or {}})
-        if p.startswith('/api/color/') and p.count('/') == 3 and p.split('/')[3] in FAKES:
+        if p.startswith('/api/color/') and p.count('/') == 3 and p.split('/')[3] in FAKES and not is_fake_kb(p.split('/')[3]):
             serial = p.split('/')[3]
             hub = json.loads(up('/api/color/' + HUB))['data']['profiles']
             data = FK.rgb_profiles(serial, copy.deepcopy(hub))
@@ -673,7 +671,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_json(patch_device(serial, dev))
         if p.startswith('/api/color/') and p.count('/') == 3 and p.split('/')[3] not in ('', 'zone', 'profile', 'override'):
             serial = p.split('/')[3]
-            try: data = json.loads(up(self.path))
+            try: data = json.loads(up('/api/color/' + K100 if is_fake_kb(serial) else self.path))
             except Exception as e: return self.send_json({'code': 500, 'status': 0, 'message': str(e)})
             profs = (data.get('data') or {}).get('profiles') or {}
             for (sr, prof), v in T['prof'].items():

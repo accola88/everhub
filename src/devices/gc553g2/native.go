@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -118,6 +119,22 @@ type nativeLookup struct {
 	open      func(path string) (nativeDevice, error)
 }
 
+// hidapi can enumerate one node once per top-level HID usage. The node
+// represents one interface even when several entries carry the same path.
+func (l nativeLookup) paths(serial string) ([]string, error) {
+	paths, err := l.enumerate(serial)
+	if err != nil {
+		return nil, err
+	}
+	unique := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if !slices.Contains(unique, path) {
+			unique = append(unique, path)
+		}
+	}
+	return unique, nil
+}
+
 // findLamp opens the one interface that is the card's LampArray. The devices package hands over one HID interface of
 // 07ca:d553, and which one depends on the host (on one machine it was the preset interface): the LampArray is looked
 // for among all interfaces with this USB serial. Of an interface that is not the LampArray only the report descriptor
@@ -126,7 +143,7 @@ func (l nativeLookup) findLamp(serial string) (*LampArray, nativeDevice, string,
 	if serial == "" {
 		return nil, nil, "", errors.New("the USB serial number is required to match the LampArray interface")
 	}
-	paths, err := l.enumerate(serial)
+	paths, err := l.paths(serial)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -172,7 +189,7 @@ func (l nativeLookup) find(serial, skip string) (*NativeRgb, nativeDevice, strin
 	if serial == "" {
 		return nil, nil, "", errors.New("the USB serial number is required to match the lighting preset interface")
 	}
-	paths, err := l.enumerate(serial)
+	paths, err := l.paths(serial)
 	if err != nil {
 		return nil, nil, "", err
 	}

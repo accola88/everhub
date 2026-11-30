@@ -56,6 +56,8 @@ type fakeV4lNode struct {
 	failOn    map[uintptr]error // request -> error
 	queryCaps int               // how often the node was asked what it can do
 	noDevCaps bool              // the driver does not set V4L2_CAP_DEVICE_CAPS
+	format    v4l2Format
+	rate      v4l2StreamParm
 }
 
 type fakeV4l struct {
@@ -148,6 +150,17 @@ func (f *fakeV4l) ioctl(fd int, req uintptr, arg unsafe.Pointer) error {
 		// the whole device (uvcvideo) can capture video and metadata, whichever node this is: only device_caps tell
 		c.Capabilities = v4l2CapDeviceCaps | v4l2CapVideoCapture | 0x00800000
 		c.DeviceCaps = n.caps
+	case vidiocGFmt:
+		if n.format.Pix.Width == 0 {
+			return syscall.ENOTTY
+		}
+		*(*v4l2Format)(arg) = n.format
+	case vidiocSFmt:
+		n.format = *(*v4l2Format)(arg)
+	case vidiocGParm:
+		*(*v4l2StreamParm)(arg) = n.rate
+	case vidiocSParm:
+		n.rate = *(*v4l2StreamParm)(arg)
 	case vidiocEnumFmt:
 		d := (*v4l2FmtDesc)(arg)
 		if d.Type != v4l2BufTypeVideoCapture {

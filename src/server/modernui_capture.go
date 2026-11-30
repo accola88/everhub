@@ -6,9 +6,10 @@ package server
 //	POST /api/ui/capture/read    {deviceId, interruptOk, what, preset?}
 //	POST /api/ui/capture/setting {deviceId, interruptOk, key, value}
 //	POST /api/ui/capture/mode    {deviceId, interruptOk, restartOk, key, value}
-//	POST /api/ui/capture/rgb     {deviceId, mode, color?, brightness?}
+//	POST /api/ui/capture/rgb     {deviceId, mode, color?, brightness?, effect?, speed?}
 //	GET  /api/ui/capture/video?deviceId=<serial>
 //	POST /api/ui/capture/control {deviceId, control, value}
+//	POST /api/ui/capture/format  {deviceId, width, height, fourcc, fps}
 //
 // The first four answer {code, status, message, data}; status 1 = done, data = the device JSON after the call (Capture,
 // Edid, Rgb, Last, Busy ...). Requests are checked strictly (integers must be JSON integers, switches JSON booleans,
@@ -120,6 +121,7 @@ type uiCaptureRgbRequest struct {
 	Color      string `json:"color"`
 	Brightness *int   `json:"brightness"`
 	Effect     string `json:"effect"`
+	Speed      *int   `json:"speed"`
 }
 
 // captureBackend is what the endpoints need from the capture card driver (*gc553g2.Device)
@@ -139,6 +141,7 @@ type captureBackend interface {
 	SetRgbStatic(red, green, blue, brightness int) uint8
 	SetRgbAutonomous() uint8
 	SetRgbEffect(effect string) uint8
+	SetRgbAnimation(effect string, red, green, blue, brightness, speed int) uint8
 	Snapshot() interface{}
 }
 
@@ -395,7 +398,7 @@ func setUiCaptureMode(w http.ResponseWriter, r *http.Request) {
 
 // parseCaptureRgb turns a lighting request into the call into the driver; ok = false when it is not strictly valid
 func parseCaptureRgb(req *uiCaptureRgbRequest) (call func(b captureBackend) uint8, ok bool) {
-	if req.Mode != "effect" && req.Effect != "" {
+	if req.Mode != "effect" && req.Mode != "animated" && req.Effect != "" || req.Mode != "animated" && req.Speed != nil {
 		return nil, false
 	}
 	switch req.Mode {
@@ -413,7 +416,7 @@ func parseCaptureRgb(req *uiCaptureRgbRequest) (call func(b captureBackend) uint
 			return func(b captureBackend) uint8 { return b.ReadRgb() }, true
 		}
 		return func(b captureBackend) uint8 { return b.SetRgbAutonomous() }, true
-	case "static":
+	case "static", "animated":
 		if !captureColorRegex.MatchString(req.Color) {
 			return nil, false
 		}
@@ -431,6 +434,15 @@ func parseCaptureRgb(req *uiCaptureRgbRequest) (call func(b captureBackend) uint
 				return nil, false
 			}
 			rgb[i] = int(v)
+		}
+		if req.Mode == "animated" {
+			if !gc553g2.IsAnimatedEffect(req.Effect) || req.Speed == nil || *req.Speed < 1 || *req.Speed > 100 {
+				return nil, false
+			}
+			effect, speed := req.Effect, *req.Speed
+			return func(b captureBackend) uint8 {
+				return b.SetRgbAnimation(effect, rgb[0], rgb[1], rgb[2], brightness, speed)
+			}, true
 		}
 		return func(b captureBackend) uint8 { return b.SetRgbStatic(rgb[0], rgb[1], rgb[2], brightness) }, true
 	}
@@ -550,6 +562,33 @@ func setUiCaptureControl(w http.ResponseWriter, r *http.Request) {
 	(&Response{Code: http.StatusOK, Status: 1, Message: captureMessage("txtCaptureSettingSaved", "Setting saved"), Data: result}).Send(w)
 }
 
+func setUiCaptureFormat(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		DeviceId string `json:"deviceId"`
+		gc553g2.CaptureFormat
+	}
+	if !captureReadBody(w, r, &req) {
+		return
+	}
+	b, found := captureVideoTarget(w, req.DeviceId)
+	if !found {
+		return
+	}
+	video, ok := b.(interface {
+		SetCaptureFormat(gc553g2.CaptureFormat) (*gc553g2.CaptureFormat, error)
+	})
+	if !ok {
+		captureVideoFailure(w, &gc553g2.VideoError{Reason: gc553g2.VideoUnavailable})
+		return
+	}
+	result, err := video.SetCaptureFormat(req.CaptureFormat)
+	if err != nil {
+		captureVideoFailure(w, err)
+		return
+	}
+	(&Response{Code: http.StatusOK, Status: 1, Message: captureMessage("txtCaptureSettingSaved", "Setting saved"), Data: result}).Send(w)
+}
+
 func setModernUiCaptureRoutes(r *http.ServeMux) {
 	handleFunc(r, "/api/ui/capture/read", http.MethodPost, setUiCaptureRead)
 	handleFunc(r, "/api/ui/capture/setting", http.MethodPost, setUiCaptureSetting)
@@ -557,4 +596,5 @@ func setModernUiCaptureRoutes(r *http.ServeMux) {
 	handleFunc(r, "/api/ui/capture/rgb", http.MethodPost, setUiCaptureRgb)
 	handleFunc(r, "/api/ui/capture/video", http.MethodGet, getUiCaptureVideo)
 	handleFunc(r, "/api/ui/capture/control", http.MethodPost, setUiCaptureControl)
+	handleFunc(r, "/api/ui/capture/format", http.MethodPost, setUiCaptureFormat)
 }

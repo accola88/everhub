@@ -123,9 +123,10 @@ type RgbState struct {
 	Lamps       int
 	Kind        uint32
 	MinUpdateUs uint32
-	Mode        string // static, autonomous or native:<preset>: what OpenLinkHub last set; empty when it did not touch the lighting
-	Color       string // #rrggbb of the last static colour
+	Mode        string // static, animated:<effect>, autonomous or native:<preset>
+	Color       string // #rrggbb of the last colour set by EverHub
 	Brightness  int    // percent
+	Speed       int    // 1–100 for animated effects
 	UpdatedAt   string
 	// the card's own lighting presets (second HID interface of the lighting function)
 	NativeAvailable bool     // the preset interface was found and recognized
@@ -160,6 +161,7 @@ type Device struct {
 	cmd           sync.Mutex // one command to the card at a time (TryLock: a second one is refused as busy)
 	rgbMu         sync.Mutex // the lighting and the HID handle
 	lamp          *LampArray
+	animation     *lightingAnimation
 	dev           handle
 	native        *NativeRgb
 	nativeDev     handle
@@ -364,6 +366,7 @@ func (d *Device) closeHandle() {
 	d.closeOnce.Do(func() {
 		d.rgbMu.Lock()
 		defer d.rgbMu.Unlock()
+		d.stopLightingAnimation()
 		d.lamp, d.native = nil, nil
 		for _, h := range []*handle{&d.dev, &d.nativeDev} {
 			if *h != nil {
@@ -739,8 +742,10 @@ func (d *Device) SetRgbStatic(red, green, blue, brightness int) uint8 {
 		logEvent("error", logger.Fields{"serial": d.Serial, "error": err}, "GC553G2: unable to set the lighting")
 		return ResultFailed
 	}
+	d.stopLightingAnimation()
 	d.mutex.Lock()
 	d.Rgb.Mode, d.Rgb.Color, d.Rgb.Brightness, d.Rgb.UpdatedAt = "static", fmt.Sprintf("#%02x%02x%02x", red, green, blue), brightness, now()
+	d.Rgb.Error = ""
 	d.mutex.Unlock()
 	return ResultOK
 }
@@ -756,8 +761,10 @@ func (d *Device) SetRgbAutonomous() uint8 {
 		logEvent("error", logger.Fields{"serial": d.Serial, "error": err}, "GC553G2: unable to give the lighting back to the card")
 		return ResultFailed
 	}
+	d.stopLightingAnimation()
 	d.mutex.Lock()
 	d.Rgb.Mode, d.Rgb.UpdatedAt = "autonomous", now()
+	d.Rgb.Error = ""
 	d.mutex.Unlock()
 	return ResultOK
 }
@@ -775,13 +782,14 @@ func (d *Device) SetRgbEffect(effect string) uint8 {
 		return ResultUnavailable
 	}
 	d.mutex.Lock()
-	handOver := d.Rgb.Mode == "static"
+	handOver := d.Rgb.Mode == "static" || d.animation != nil
 	d.mutex.Unlock()
 	if handOver && d.lamp != nil {
 		if err := d.lamp.Autonomous(); err != nil {
 			logEvent("error", logger.Fields{"serial": d.Serial, "error": err}, "GC553G2: unable to give the lighting back to the card")
 			return ResultFailed
 		}
+		d.stopLightingAnimation()
 		d.mutex.Lock()
 		d.Rgb.Mode, d.Rgb.UpdatedAt = "autonomous", now()
 		d.mutex.Unlock()
@@ -792,6 +800,9 @@ func (d *Device) SetRgbEffect(effect string) uint8 {
 	}
 	d.mutex.Lock()
 	d.Rgb.Mode, d.Rgb.UpdatedAt = "native:"+effect, now()
+	if d.lamp != nil {
+		d.Rgb.Error = ""
+	}
 	d.mutex.Unlock()
 	return ResultOK
 }

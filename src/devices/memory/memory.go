@@ -44,23 +44,24 @@ type TemperatureProbe struct {
 }
 
 type Devices struct {
-	ChannelId          int     `json:"channelId"`
-	DeviceId           int     `json:"deviceId"`
-	Sku                string  `json:"sku"`
-	Size               uint8   `json:"size"`
-	MemoryType         int     `json:"memoryType"`
-	Amount             int     `json:"amount"`
-	Speed              int     `json:"speed"`
-	Latency            int     `json:"latency"`
-	LedChannels        uint8   `json:"ledChannels"`
-	ColorRegister      uint8   `json:"colorRegister"`
-	Name               string  `json:"name"`
-	Temperature        float32 `json:"temperature"`
-	TemperatureString  string  `json:"temperatureString"`
-	Label              string  `json:"label"`
-	RGB                string  `json:"rgb"`
-	HwmonPath          string  `json:"hwmonPath"`
-	HasTemps           bool    `json:"-"`
+	ChannelId          int                             `json:"channelId"`
+	DeviceId           int                             `json:"deviceId"`
+	Sku                string                          `json:"sku"`
+	Size               uint8                           `json:"size"`
+	MemoryType         int                             `json:"memoryType"`
+	Amount             int                             `json:"amount"`
+	Speed              int                             `json:"speed"`
+	Latency            int                             `json:"latency"`
+	LedChannels        uint8                           `json:"ledChannels"`
+	ColorRegister      uint8                           `json:"colorRegister"`
+	Name               string                          `json:"name"`
+	Temperature        float32                         `json:"temperature"`
+	TemperatureString  string                          `json:"temperatureString"`
+	TemperatureLimits  *temperatures.TemperatureLimits `json:"temperatureLimits,omitempty"`
+	Label              string                          `json:"label"`
+	RGB                string                          `json:"rgb"`
+	HwmonPath          string                          `json:"hwmonPath"`
+	HasTemps           bool                            `json:"-"`
 	HasSpeed           bool
 	ContainsPump       bool
 	IsTemperatureProbe bool
@@ -547,22 +548,11 @@ func (d *Device) getDeviceMetadata(ddrType int, memoryType string) *SupportedDev
 }
 
 // getTemperature will read hwmon temperature file
-func (d *Device) getTemperature(filePath string) (float32, error) {
-	if d.RuntimeMemoryType == 5 {
-		data, err := os.ReadFile(filePath)
-		if err != nil {
-			return 0, err
-		}
-		raw := strings.TrimSpace(string(data))
-		value, err := strconv.Atoi(raw)
-		if err != nil {
-			return 0, err
-		}
-		return float32(value) / 1000.0, nil
-	} else {
+func (d *Device) getTemperature(filePath string) (float32, *temperatures.TemperatureLimits, error) {
+	if d.RuntimeMemoryType != 5 {
 		entries, err := os.ReadDir(filePath)
 		if err != nil {
-			return 0, fmt.Errorf("reading hwmon dir: %w", err)
+			return 0, nil, fmt.Errorf("reading hwmon dir: %w", err)
 		}
 
 		var hwmonDir string
@@ -574,25 +564,19 @@ func (d *Device) getTemperature(filePath string) (float32, error) {
 		}
 
 		if hwmonDir == "" {
-			return 0, fmt.Errorf("no hwmon directory found in %s", filePath)
+			return 0, nil, fmt.Errorf("no hwmon directory found in %s", filePath)
 		}
-
-		tempPath := filepath.Join(filePath, hwmonDir, "temp1_input")
-		data, err := os.ReadFile(tempPath)
-		if err != nil {
-			return 0, fmt.Errorf("reading temp1_input: %w", err)
-		}
-
-		// sysfs files usually end with newline
-		valueStr := strings.TrimSpace(string(data))
-		tempMilliC, err := strconv.Atoi(valueStr)
-		if err != nil {
-			return 0, fmt.Errorf("parsing temperature: %w", err)
-		}
-
-		return float32(tempMilliC) / 1000.0, nil
+		filePath = filepath.Join(filePath, hwmonDir, "temp1_input")
 	}
-
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return 0, nil, fmt.Errorf("reading temperature: %w", err)
+	}
+	tempMilliC, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		return 0, nil, fmt.Errorf("parsing temperature: %w", err)
+	}
+	return float32(tempMilliC) / 1000, temperatures.ReadHwmonTemperatureLimits(filePath), nil
 }
 
 // getDevices will get a list of DIMMs
@@ -751,9 +735,10 @@ func (d *Device) getDevices() int {
 								hwmonTemperatureFile := d.getHwMonTemperatureFile(baseDevice, "spd5118")
 								if len(hwmonTemperatureFile) > 0 {
 									device.HwmonPath = hwmonTemperatureFile
-									hwmonTemp, err := d.getTemperature(hwmonTemperatureFile)
+									hwmonTemp, limits, err := d.getTemperature(hwmonTemperatureFile)
 									if err == nil {
 										device.Temperature = hwmonTemp
+										device.TemperatureLimits = limits
 										device.TemperatureString = dashboard.GetDashboard().TemperatureToString(hwmonTemp)
 										device.HasTemps = true
 									}
@@ -765,9 +750,10 @@ func (d *Device) getDevices() int {
 									d.getI2cSensor(),
 									temperatureAddresses[i],
 								)
-								hwmonTemp, err := d.getTemperature(device.HwmonPath)
+								hwmonTemp, limits, err := d.getTemperature(device.HwmonPath)
 								if err == nil {
 									device.Temperature = hwmonTemp
+									device.TemperatureLimits = limits
 									device.TemperatureString = dashboard.GetDashboard().TemperatureToString(hwmonTemp)
 									device.HasTemps = true
 								}
@@ -2160,9 +2146,10 @@ func (d *Device) setTemperatures() {
 				return
 			}
 			if config.GetConfig().RamTempViaHwmon {
-				hwmonTemp, err := d.getTemperature(device.HwmonPath)
+				hwmonTemp, limits, err := d.getTemperature(device.HwmonPath)
 				if err == nil {
 					device.Temperature = hwmonTemp
+					device.TemperatureLimits = limits
 					device.TemperatureString = dashboard.GetDashboard().TemperatureToString(hwmonTemp)
 				}
 			}
