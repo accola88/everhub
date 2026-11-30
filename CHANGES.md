@@ -4,7 +4,7 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
-## 0.2.0 – unreleased (based on OpenLinkHub 0.9.6)
+## 0.2.0 – 2026-11-30 (based on OpenLinkHub 0.9.6)
 
 ### New
 - **SCUF Envision Pro**: pages after the model of the SCUF OMEGA – key assignment on a drawing with labels and lines,
