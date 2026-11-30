@@ -8,9 +8,13 @@ import { store, refreshDevice, rerenderNav } from '../app.js';
 import { head } from './device.js';
 import { viewSwitchHtml, bindViewSwitch, ASSIGN_CATS, CAT_ICON, KA_ICON, inKey, inLabel, valueLabel, capOf, capOrder, capGroup, DI } from './keyboard.js';
 import * as sb from './sabre.js';
+import { PLACEHOLDER, placeholderKeys, placeholderLight } from './mouse-placeholder.js';
 
-// drawings per classic template: file, visible part, the drawing's elements per button (key = button bit) and the
-// callout of each button: anchor on the button, bend, label position, side the text runs to
+// Drawings per classic template: file, visible part, the drawing's elements per button (key = button bit) and the
+// callout of each button: anchor on the button, bend, label position, side the text runs to.
+// A mouse whose template is NOT in this list gets the generic placeholder drawing (mouse-placeholder.js), put together from the buttons
+// and lighting zones it really has. A model's own drawing is one more entry here and replaces the placeholder: nothing else changes.
+// (An entry without `zones` has no lighting drawing yet: the lighting page of that model stays a list.)
 const DRAWINGS = {
   // top view left (x 150-655, y 100-1062), side view right (x 900-1863, y 547-873)
   'sabrev3pro.html': {
@@ -48,6 +52,11 @@ async function valuesFor(type) {
 const MOUSE_CATS = ASSIGN_CATS.map(([c, ts]) => (c === 'mouse' ? [c, [9, 2, 4, 24, 8]] : c === 'func' ? [c, ts.filter((x) => ![2, 4, 8].includes(x))] : [c, ts]));
 
 let selKey = null;     // selected button (bit)
+// the button chosen on a mouse's key page stays chosen after a reload (per tab and device; without storage it is forgotten)
+export const keyMem = {
+  get: (serial) => { try { return sessionStorage.getItem(`ev.mouseKey.${serial}`); } catch { return null; } },
+  set: (serial, key) => { try { sessionStorage.setItem(`ev.mouseKey.${serial}`, key); } catch { /* private window */ } }
+};
 let openCat = null;    // open category
 // the primary button cannot be reassigned; the SABRE v3 PRO takes an assignment for every button (one keeps the left click)
 const fixedKeys = (dev) => (sb.hasButtonAssign(dev) ? new Set() : new Set(['1']));
@@ -68,14 +77,25 @@ async function buttonTexts(d, dev) {
   return Object.fromEntries(await Promise.all(Object.keys(ka).map(async (key) => [key, await one(key)])));
 }
 
-// The mouse drawing with lines to its buttons, for the compact and the studio view; null without a drawing.
-// bind(onPick) wires it after mounting: a click on a button or its label calls onPick(key).
+// The mouse drawing with lines to its buttons, for the compact and the studio view; null when there is no drawing at all.
+// The model's own drawing (DRAWINGS) or, without one, the placeholder built from the mouse's buttons. `rest` lists the buttons the
+// drawing has no place for (they are shown as a list under it). bind(onPick) wires it after mounting: a click on a button or its
+// label calls onPick(key).
 export async function mouseHero(dev, d, sel) {
-  const spec = DRAWINGS[d.Template || dev.template];
-  const svgText = spec ? await drawing(spec.src) : '';
-  if (!spec || !svgText) return null;
+  const preferred = DRAWINGS[d.Template || dev.template];
   const ka = d.KeyAssignment || {}, foreign = d.KeyAssignmentForeign || {}, FIXED = fixedKeys(dev);
   const texts = await buttonTexts(d, dev);
+  let svgText = preferred ? await drawing(preferred.src) : '';
+  const own = svgText ? preferred : null;
+  let spec = own;
+  if (!own) {
+    const raw = await drawing(PLACEHOLDER);
+    if (!raw) return null;
+    spec = placeholderKeys(raw, ka, (key) => ({ name: btnNameOf(d, key), text: FIXED.has(key) ? t('ms.fixed') : texts[key] }));
+    svgText = spec.svg;
+  }
+  if (!spec || !svgText) return null;
+  const rest = Object.keys(ka).filter((key) => !spec.callouts[key] && !FIXED.has(key)).sort((a, b) => a - b);
   const changed = (key) => !FIXED.has(key) && !!ka[key] && (ka[key].default === false || !!foreign[key]);
   const vb = spec.vb, pos = (x, y) => `left:${((x - vb.x) / vb.w) * 100}%;top:${((y - vb.y) / vb.h) * 100}%`;
   const labels = Object.entries(spec.callouts).filter(([key]) => ka[key]).map(([key, c]) => {
@@ -83,8 +103,8 @@ export async function mouseHero(dev, d, sel) {
     return `<button type="button" class="ms-lab s-${c.side} ${key === sel ? 'sel' : ''} ${changed(key) ? 'changed' : ''} ${isFixed ? 'fixed' : ''}" data-mkey="${key}" style="${pos(x, y)}" ${isFixed ? `disabled title="${esc(t('ms.fixed'))}"` : ''}>
       <span class="ms-lab-n">${esc(btnNameOf(d, key))}</span><span class="ms-lab-a">${esc(isFixed ? t('ms.fixed') : texts[key])}</span></button>`;
   }).join('');
-  const html = `<div class="hero ms-hero"><div class="ms-stage" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${svgText}${labels}</div>
-    <span class="hint">${t(d.OnboardKeys ? 'ms.hintOnboard' : 'ms.hint')}</span></div><style>${CSS}</style>`;
+  const html = `<div class="hero ms-hero ms-keys"><div class="ms-stage" data-stage style="--ms-ratio:${vb.w} / ${vb.h}${vb.maxW ? `;--ms-max:${vb.maxW}px` : ''}">${svgText}<div class="ms-callouts">${labels}</div></div>
+    <span class="hint">${t(d.OnboardKeys ? 'ms.hintOnboard' : 'ms.hint')}</span>${own ? '' : `<span class="hint ms-ph">${t('dev.artPlaceholder')}</span>`}</div><style>${CSS}</style>`;
   const bind = (onPick) => {
     const stage = $('[data-stage]'), svg = stage?.querySelector('svg');
     if (!svg) return;
@@ -101,7 +121,44 @@ export async function mouseHero(dev, d, sel) {
     svg.insertAdjacentHTML('beforeend', `<g class="ms-lines">${lines}</g>`);
     $$('[data-mkey]', stage).forEach((el) => el.addEventListener('click', () => { if (!FIXED.has(el.dataset.mkey)) onPick(el.dataset.mkey); }));
   };
-  return { html, bind };
+  return { html, bind, rest };
+}
+
+// The mouse with its lighting zones, for the lighting page: only for mice without a drawing of their own, only the zones the mouse has
+// (zones = [[index, zone]], extras = keys of the extra colours "DPIColor" / "SniperColor"). null when nothing can be drawn. After mounting,
+// bind(openColour) colours the zones with the colours of the page's colour fields; paint(key, colour) follows a colour (also the preview of
+// an effect); a click on a zone calls openColour(key).
+export async function mouseLightArt(dev, d, zones, extras = []) {
+  const own = DRAWINGS[d.Template || dev.template];
+  if (own && await drawing(own.src)) return null;
+  const raw = await drawing(PLACEHOLDER);
+  if (!raw) return null;
+  const list = [...zones.map(([k, z]) => [k, z.Name || '']), ...extras.map((k) => [k, k === 'DPIColor' ? 'DPI' : 'Sniper'])];
+  const names = Object.fromEntries(list.map(([k, n]) => [k, extras.includes(k) ? t(k === 'DPIColor' ? 'mouse.dpiColor' : 'mouse.sniperColor') : tName('zone', n || `#${k}`)]));
+  const art = placeholderLight(raw, list, d.KeyAssignment);
+  if (!art) return null;
+  const vb = art.vb;
+  const html = `<div class="hero ms-hero ms-light"><div class="ms-stage" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${art.svg}</div>
+    <span class="hint">${t('ms.zonesHint')}</span><span class="hint ms-ph">${t('dev.artPlaceholder')}</span></div><style>${CSS}</style>`;
+  const els = {};
+  const paint = (key, colour) => (els[key] || []).forEach((el) => el.style.setProperty('--zc', colour));
+  const bind = (colourOf, openColour) => {
+    const svg = $('[data-stage] svg');
+    if (!svg) return;
+    svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+    svg.removeAttribute('width'); svg.removeAttribute('height');
+    Object.entries(art.shapes).forEach(([key, ids]) => {
+      els[key] = ids.map((id) => svg.getElementById(id)).filter(Boolean);
+      els[key].forEach((el) => {
+        el.classList.add('ms-zone');
+        el.insertAdjacentHTML('afterbegin', `<title>${esc(names[key] || key)}</title>`);
+        el.addEventListener('click', () => openColour(key));
+      });
+      const c = colourOf(key);
+      if (c) paint(key, c);
+    });
+  };
+  return { html, bind, paint };
 }
 
 export async function renderStudio(dev, d, again) {
@@ -109,6 +166,8 @@ export async function renderStudio(dev, d, again) {
   const FIXED = fixedKeys(dev), sabre = sb.hasButtonAssign(dev);
   const buttons = sorted(ka);
   const assignable = buttons.filter(([k]) => !FIXED.has(k));
+  const mem = keyMem.get(dev.serial);
+  if (mem != null) selKey = mem;
   if (!assignable.some(([k]) => k === selKey)) selKey = assignable[0]?.[0] ?? null;
   const k = ka[selKey] || null;
   const types = d.KeyAssignmentTypes || {};
@@ -125,10 +184,12 @@ export async function renderStudio(dev, d, again) {
   const btnName = (key) => btnNameOf(d, key);
   const texts = await buttonTexts(d, dev);
 
-  // the drawing with its callouts, or a plain list of the buttons when there is no drawing for this model
+  // the drawing with its callouts (the model's own or the placeholder); the buttons it has no place for, or all of them without a drawing,
+  // are a plain list (under the drawing)
   const drawn = await mouseHero(dev, d, selKey);
-  const hero = drawn ? drawn.html : `<div class="ms-list">${assignable.map(([key]) => `<button type="button" class="ms-row ${key === selKey ? 'sel' : ''}" data-mkey="${key}">
+  const rows = (keys) => `<div class="ms-list">${keys.map((key) => `<button type="button" class="ms-row ${key === selKey ? 'sel' : ''}" data-mkey="${key}">
       <span class="ms-lab-n">${esc(btnName(key))}</span><span class="ms-lab-a">${esc(texts[key])}</span></button>`).join('')}</div>`;
+  const hero = drawn ? drawn.html + (drawn.rest.length ? rows(drawn.rest) : '') : rows(assignable.map(([key]) => key));
 
   // the pane of the open category
   const btn = (type, value, label, icon = '') => `<button type="button" class="ka-btn" data-ka-type="${type}" data-ka-val="${esc(value)}" aria-pressed="${!!isCur(type, value)}">${icon}<span>${esc(label)}</span></button>`;
@@ -183,9 +244,9 @@ export async function renderStudio(dev, d, again) {
 
   bindViewSwitch(again);
   // drawing (or list): a click on a button or its label selects it
-  const pick = (key) => { selKey = key; openCat = null; again(); };
-  if (drawn) drawn.bind(pick);
-  else $$('.ms-row[data-mkey]').forEach((el) => el.addEventListener('click', () => pick(el.dataset.mkey)));
+  const pick = (key) => { selKey = key; keyMem.set(dev.serial, key); openCat = null; again(); };
+  drawn?.bind(pick);
+  $$('.ms-row[data-mkey]').forEach((el) => el.addEventListener('click', () => pick(el.dataset.mkey)));
   $$('[data-ka-cat]').forEach((b) => b.addEventListener('click', () => { openCat = b.dataset.kaCat; again(); }));
 
   // a click on a choice assigns at once (the same request as the compact view)
@@ -228,7 +289,10 @@ export async function renderStudio(dev, d, again) {
 // lines and labels in the line of the OMEGA drawing: white hairlines, the selected button in the accent colour
 const CSS = `
   .ms-hero { grid-column: 1 / -1; display: grid; justify-items: center; gap: 28px; margin-bottom: 12px; }
-  .ms-stage { position: relative; width: min(100%, 720px); }   /* about 330 px high: the categories below stay in view */
+  .ms-stage { position: relative; width: min(100%, var(--ms-max, 720px)); }   /* about 330 px high: the categories below stay in view */
+  .ms-keys { container-type: inline-size; }
+  .ms-keys .ms-stage { aspect-ratio: var(--ms-ratio); }
+  .ms-callouts { display: contents; }
   .ms-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .ms-stage .ms-part { cursor: pointer; transition: stroke .2s, fill .2s; }
   .ms-stage .ms-part, .ms-stage .ms-part * { pointer-events: visibleFill; }
@@ -242,13 +306,29 @@ const CSS = `
   .ms-lab { position: absolute; transform: translateY(-50%); display: grid; gap: 1px; padding: 2px 8px; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; white-space: nowrap; font: inherit; }
   .ms-lab.s-l { transform: translate(-100%, -50%); text-align: right; }
   .ms-lab.s-t { transform: translate(-50%, -100%); text-align: center; justify-items: center; }
-  @media (max-width: 640px) { .ms-stage { width: 78%; } .ms-lab { padding: 2px 4px; } .ms-lab-a { display: none; } .ms-lab-n { font-size: 12px; } }
+  .ms-lab.s-b { transform: translate(-50%, 0); text-align: center; justify-items: center; }
+  @container (max-width: 760px) {
+    .ms-keys .ms-stage { width: 100%; aspect-ratio: auto; }
+    .ms-keys .ms-stage > svg { position: relative; display: block; height: auto; aspect-ratio: var(--ms-ratio); }
+    .ms-keys .ms-lines { display: none; }
+    .ms-keys .ms-callouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 4px; }
+    .ms-keys .ms-lab { position: static; transform: none; text-align: left; justify-items: start; white-space: normal; overflow-wrap: anywhere; padding: 6px 8px; }
+    .ms-keys .ms-lab.sel { border-radius: 6px; background: var(--surface-hi); }
+  }
   .ms-lab-n { font-size: 13px; font-weight: 500; }
   .ms-lab-a { font-size: 12px; color: var(--muted); }
   .ms-lab.changed .ms-lab-a { color: var(--accent); }
   .ms-lab.sel .ms-lab-n { color: var(--accent); }
   .ms-lab.fixed { cursor: default; opacity: .45; }
   .ms-lab:hover:not(.fixed) .ms-lab-n { color: var(--accent); }
+  .ms-ph { max-width: 56ch; margin-top: -18px; text-align: center; }
+  /* lighting zones of the placeholder: a strip is a thick line, an area a filled shape, both in the zone's colour */
+  .ms-stage .ms-zone { cursor: pointer; transition: stroke-width .15s; }
+  .ms-stage .strip { stroke: var(--zc, #6b6e76); stroke-width: 10; fill: none; }
+  .ms-stage .area { stroke: var(--zc, #f1f2ef); fill: var(--zc, transparent); fill-opacity: .6; }
+  .ms-stage .strip.ms-zone:hover { stroke-width: 15; }
+  .ms-stage .area.ms-zone:hover { fill-opacity: .85; }
+  .ms-light .ms-stage { width: min(100%, 560px); }
   .ms-list { display: grid; gap: 2px; width: min(100%, 520px); margin: 8px auto 0; }
   .ms-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 14px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; }
   .ms-row:hover { background: var(--surface); }

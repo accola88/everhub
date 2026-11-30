@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1300" viewBox="0 0 2400 1300" aria-hidden="true">
+  <!-- Generic mouse (placeholder for models without a drawing of their own): top view and side view, thin lines, no fill, no logo.
+       The page (static/ui/js/pages/mouse-placeholder.js) keeps only the shapes of the buttons and the lighting zones the mouse really has.
+       Buttons: taste-*, mausrad*, dpi-*, profil-*, daumen-*, sniper-taste, kipp-* (tilt). Zones: zone-*. Empty groups: seitentasten, zusatztasten. -->
+  <g fill="none" stroke="#f1f2ef" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <g id="draufsicht">
+      <path id="aussenkontur-oben" d="M600 118C500 118 430 150 385 230C355 290 350 400 350 520C350 640 335 760 345 880C355 990 450 1085 600 1090C750 1085 845 990 855 880C865 760 850 640 850 520C850 400 845 290 815 230C770 150 700 118 600 118Z"/>
+      <path id="taste-links" fill="transparent" pointer-events="visibleFill" d="M600 118C500 118 430 150 385 230C359.1 281.9 351.8 371.2 350.3 472Q450.3 506 592 480L558 452L558 206Q558 192 600 190Z"/>
+      <path id="taste-rechts" fill="transparent" pointer-events="visibleFill" d="M600 118C700 118 770 150 815 230C840.9 281.9 848.2 371.2 849.7 472Q749.7 506 608 480L642 452L642 206Q642 192 600 190Z"/>
+      <g id="mausrad"><path fill="transparent" pointer-events="visibleFill" d="M596 205H604Q620 205 620 221V329Q620 345 604 345H596Q580 345 580 329V221Q580 205 596 205Z"/><path stroke-width=".85" pointer-events="none" d="M587 222H613M587 232H613M587 242H613M587 252H613M587 262H613M587 272H613M587 282H613M587 292H613M587 302H613M587 312H613M587 322H613M587 332H613"/></g>
+      <path id="mausrad-links" fill="transparent" pointer-events="visibleFill" d="M569 240H570Q576 240 576 246V314Q576 320 570 320H569Q563 320 563 314V246Q563 240 569 240Z"/>
+      <path id="mausrad-rechts" fill="transparent" pointer-events="visibleFill" d="M630 240H631Q637 240 637 246V314Q637 320 631 320H630Q624 320 624 314V246Q624 240 630 240Z"/>
+      <g id="dpi-hoch"><path fill="transparent" pointer-events="visibleFill" d="M592 360H608Q616 360 616 368V372Q616 380 608 380H592Q584 380 584 372V368Q584 360 592 360Z"/><path stroke-width="1.2" pointer-events="none" d="M600 365V375M595 370H605"/></g>
+      <g id="dpi-taste"><path fill="transparent" pointer-events="visibleFill" d="M596 387H604Q616 387 616 399V401Q616 413 604 413H596Q584 413 584 401V399Q584 387 596 387Z"/><path stroke-width="1.2" pointer-events="none" d="M596.5 400a3.5 3.5 0 1 0 7.0 0a3.5 3.5 0 1 0 -7.0 0Z"/></g>
+      <g id="dpi-runter"><path fill="transparent" pointer-events="visibleFill" d="M592 420H608Q616 420 616 428V432Q616 440 608 440H592Q584 440 584 432V428Q584 420 592 420Z"/><path stroke-width="1.2" pointer-events="none" d="M595 430H605"/></g>
+      <g id="profil-runter"><path fill="transparent" pointer-events="visibleFill" d="M532 532a16 16 0 1 0 32 0a16 16 0 1 0 -32 0Z"/><path stroke-width="1.2" pointer-events="none" d="M542 529 548 535 554 529"/></g>
+      <g id="profil-taste"><path fill="transparent" pointer-events="visibleFill" d="M584 532a16 16 0 1 0 32 0a16 16 0 1 0 -32 0Z"/><path stroke-width="1.2" pointer-events="none" d="M596 532a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z"/></g>
+      <g id="profil-hoch"><path fill="transparent" pointer-events="visibleFill" d="M636 532a16 16 0 1 0 32 0a16 16 0 1 0 -32 0Z"/><path stroke-width="1.2" pointer-events="none" d="M646 535 652 529 658 535"/></g>
+      <path id="daumen-oben-vorne" fill="transparent" pointer-events="visibleFill" d="M345 470H349Q357 470 357 478V540Q357 548 349 548H345Q337 548 337 540V478Q337 470 345 470Z"/>
+      <path id="daumen-oben-hinten" fill="transparent" pointer-events="visibleFill" d="M345 562H349Q357 562 357 570V642Q357 650 349 650H345Q337 650 337 642V570Q337 562 345 562Z"/>
+      <path id="daumen-oben-rechts-vorne" fill="transparent" pointer-events="visibleFill" d="M851 470H855Q863 470 863 478V540Q863 548 855 548H851Q843 548 843 540V478Q843 470 851 470Z"/>
+      <path id="daumen-oben-rechts-hinten" fill="transparent" pointer-events="visibleFill" d="M851 562H855Q863 562 863 570V642Q863 650 855 650H851Q843 650 843 642V570Q843 562 851 562Z"/>
+      <g id="zusatztasten"/>
+      <path id="kipp-vorne" fill="transparent" pointer-events="visibleFill" d="M570 78L600 46L630 78L614 78L600 64L586 78Z"/>
+      <path id="kipp-hinten" fill="transparent" pointer-events="visibleFill" d="M630 1134L600 1166L570 1134L586 1134L600 1148L614 1134Z"/>
+      <path id="kipp-links" fill="transparent" pointer-events="visibleFill" d="M306 670L274 640L306 610L306 626L292 640L306 654Z"/>
+      <path id="kipp-rechts" fill="transparent" pointer-events="visibleFill" d="M894 610L926 640L894 670L894 654L908 640L894 626Z"/>
+    </g>
+    <g id="zonen" class="zonen">
+      <path id="zone-front-links" class="strip" d="M587.8 104.2C585.8 104.2 580 104.4 576.2 104.6C572.4 104.8 568.6 105.1 564.8 105.4C561.1 105.7 557.4 106.1 553.7 106.5C550 106.9 546.4 107.4 542.8 107.9C539.3 108.5 535.7 109 532.2 109.7C528.7 110.3 525.2 111 521.8 111.8C518.4 112.5 515 113.4 511.6 114.2C508.3 115.1 505 116.1 501.7 117.1C498.4 118.1 495.2 119.1 492 120.2C488.8 121.4 485.7 122.6 482.6 123.8C479.5 125.1 476.4 126.4 473.4 127.8C470.4 129.1 467.4 130.6 464.4 132.1C461.5 133.6 458.6 135.2 455.7 136.8C452.8 138.5 450 140.2 447.3 141.9C444.5 143.7 441.7 145.6 439.1 147.5C436.4 149.4 433.7 151.4 431.1 153.4C428.5 155.5 425.9 157.6 423.4 159.8C420.9 161.9 418.4 164.2 416 166.5C413.6 168.8 411.2 171.2 408.9 173.7C406.5 176.1 404.2 178.7 402 181.3C399.7 183.9 397.5 186.5 395.4 189.2C393.2 192 391.1 194.8 389 197.7C387 200.5 384.9 203.5 383 206.5C381 209.5 378.1 214.2 377.1 215.7"/>
+      <path id="zone-front-rechts" class="strip" d="M612.2 104.2C614.2 104.2 620 104.4 623.8 104.6C627.6 104.8 631.4 105.1 635.2 105.4C638.9 105.7 642.6 106.1 646.3 106.5C650 106.9 653.6 107.4 657.2 107.9C660.7 108.5 664.3 109 667.8 109.7C671.3 110.3 674.8 111 678.2 111.8C681.6 112.5 685 113.4 688.4 114.2C691.7 115.1 695 116.1 698.3 117.1C701.6 118.1 704.8 119.1 708 120.2C711.2 121.4 714.3 122.6 717.4 123.8C720.5 125.1 723.6 126.4 726.6 127.8C729.6 129.1 732.6 130.6 735.6 132.1C738.5 133.6 741.4 135.2 744.3 136.8C747.2 138.5 750 140.2 752.7 141.9C755.5 143.7 758.3 145.6 760.9 147.5C763.6 149.4 766.3 151.4 768.9 153.4C771.5 155.5 774.1 157.6 776.6 159.8C779.1 161.9 781.6 164.2 784 166.5C786.4 168.8 788.8 171.2 791.1 173.7C793.5 176.1 795.8 178.7 798 181.3C800.3 183.9 802.5 186.5 804.6 189.2C806.8 192 808.9 194.8 811 197.7C813 200.5 815.1 203.5 817 206.5C819 209.5 821.9 214.2 822.9 215.7"/>
+      <path id="zone-handballen-links-1" class="strip" d="M330.5 681.4C330.5 683.1 330.2 688.3 330.1 691.7C329.9 695.2 329.8 698.7 329.7 702.1C329.5 705.6 329.4 709.1 329.2 712.5C329.1 716 329 719.4 328.9 722.9C328.7 726.4 328.6 729.8 328.5 733.3C328.4 736.8 328.3 740.3 328.2 743.7C328.1 747.2 328 750.7 328 754.1C327.9 757.6 327.8 762.8 327.8 764.6"/>
+      <path id="zone-handballen-links-2" class="strip" d="M327.6 779.1C327.6 780.8 327.6 786.1 327.6 789.5C327.6 793 327.6 796.5 327.6 800C327.6 803.5 327.7 807 327.7 810.5C327.8 814 327.8 817.4 327.9 820.9C328 824.4 328.1 827.9 328.2 831.4C328.3 834.9 328.5 838.4 328.6 841.9C328.8 845.4 328.9 848.9 329.1 852.4C329.3 855.9 329.6 861.1 329.7 862.9"/>
+      <path id="zone-handballen-links-3" class="strip" d="M330.8 877.5C330.9 879.2 331.3 884.5 331.8 887.8C332.2 891.2 332.6 894.5 333.2 897.9C333.7 901.2 334.4 904.5 335.1 907.8C335.8 911.1 336.5 914.3 337.4 917.6C338.2 920.8 339.1 924.1 340.1 927.3C341.1 930.5 342.2 933.7 343.3 936.8C344.4 940 345.6 943.1 346.9 946.2C348.2 949.3 350.2 953.9 350.9 955.5"/>
+      <path id="zone-handballen-rechts-1" class="strip" d="M872.2 764.6C872.2 762.8 872.1 757.6 872 754.1C872 750.7 871.9 747.2 871.8 743.7C871.7 740.3 871.6 736.8 871.5 733.3C871.4 729.8 871.3 726.4 871.1 722.9C871 719.4 870.9 716 870.8 712.5C870.6 709.1 870.5 705.6 870.3 702.1C870.2 698.7 870.1 695.2 869.9 691.7C869.8 688.3 869.5 683.1 869.5 681.4"/>
+      <path id="zone-handballen-rechts-2" class="strip" d="M870.3 862.9C870.4 861.1 870.7 855.9 870.9 852.4C871.1 848.9 871.2 845.4 871.4 841.9C871.5 838.4 871.7 834.9 871.8 831.4C871.9 827.9 872 824.4 872.1 820.9C872.2 817.4 872.2 814 872.3 810.5C872.3 807 872.4 803.5 872.4 800C872.4 796.5 872.4 793 872.4 789.5C872.4 786.1 872.4 780.8 872.4 779.1"/>
+      <path id="zone-handballen-rechts-3" class="strip" d="M849.1 955.5C849.8 953.9 851.8 949.3 853.1 946.2C854.4 943.1 855.6 940 856.7 936.8C857.8 933.7 858.9 930.5 859.9 927.3C860.9 924.1 861.8 920.8 862.6 917.6C863.5 914.3 864.2 911.1 864.9 907.8C865.6 904.5 866.3 901.2 866.8 897.9C867.4 894.5 867.8 891.2 868.2 887.8C868.7 884.5 869.1 879.2 869.2 877.5"/>
+      <path id="zone-hinten-1" class="strip" d="M390 1014.5C391.2 1015.8 394.9 1019.8 397.5 1022.4C400 1025 402.6 1027.5 405.3 1030C408 1032.5 410.8 1034.9 413.6 1037.3C416.4 1039.7 419.3 1042.1 422.3 1044.3C425.2 1046.6 428.2 1048.9 431.3 1051C434.4 1053.2 437.5 1055.3 440.8 1057.4C444 1059.4 447.2 1061.4 450.6 1063.4C453.9 1065.3 457.3 1067.2 460.7 1069C464.2 1070.8 467.7 1072.6 471.3 1074.3C474.8 1076 478.4 1077.6 482.1 1079.2C485.8 1080.7 489.6 1082.2 493.4 1083.7C497.2 1085.1 503 1087 504.9 1087.7"/>
+      <path id="zone-hinten-2" class="strip" d="M520.9 1092.5C522.9 1093 529 1094.6 533.2 1095.6C537.4 1096.5 541.6 1097.4 545.9 1098.2C550.1 1099 554.4 1099.7 558.8 1100.4C563.2 1101 567.6 1101.6 572.1 1102.1C576.6 1102.5 580.9 1103 585.7 1103.3C590.4 1103.6 595.7 1104 600.5 1104C605.3 1104 609.8 1103.6 614.3 1103.3C618.9 1103 623.4 1102.5 627.9 1102.1C632.4 1101.6 636.8 1101 641.2 1100.4C645.6 1099.7 649.9 1099 654.1 1098.2C658.4 1097.4 662.6 1096.5 666.8 1095.6C671 1094.6 677.1 1093 679.1 1092.5"/>
+      <path id="zone-hinten-3" class="strip" d="M695.1 1087.7C697 1087 702.8 1085.1 706.6 1083.7C710.4 1082.2 714.2 1080.7 717.9 1079.2C721.6 1077.6 725.2 1076 728.7 1074.3C732.3 1072.6 735.8 1070.8 739.3 1069C742.7 1067.2 746.1 1065.3 749.4 1063.4C752.8 1061.4 756 1059.4 759.2 1057.4C762.5 1055.3 765.6 1053.2 768.7 1051C771.8 1048.9 774.8 1046.6 777.7 1044.3C780.7 1042.1 783.6 1039.7 786.4 1037.3C789.2 1034.9 792 1032.5 794.7 1030C797.4 1027.5 800 1025 802.5 1022.4C805.1 1019.8 808.8 1015.8 810 1014.5"/>
+      <path id="zone-logo" class="area" d="M554 800a46 46 0 1 0 92 0a46 46 0 1 0 -92 0Z"/>
+      <path id="zone-rad" class="area" d="M598 212H602Q613 212 613 223V327Q613 338 602 338H598Q587 338 587 327V223Q587 212 598 212Z"/>
+      <path id="zone-dpi" class="strip" d="M580 452H620"/>
+    </g>
+    <g id="seitenansicht" transform="translate(1400 560)">
+      <path id="gehaeuse-seitlich" d="M0 239.9C60 200.7 150 150.3 235 99.9C330 43.9 440 -6.5 560 -19.9C680 -31.1 800 4.7 880 94.3C930 155.9 955 223.1 960 284.7Q958 320.6 930 334L90 334C30 329.5 5 295.9 0 239.9Z"/>
+      <path id="seitenkontur" d="M40 253.4C150 208.6 280 139.1 360 92.1C450 40.6 560 18.2 640 22.6C740 29.4 830 85.4 890 172.7"/>
+      <g id="mausrad-seitlich"><path d="M178.5 133.1C172.5 83.8 259.8 9 293.8 67.2"/><path stroke-width="1.35" stroke-dasharray="2.4 3.5" d="M186.5 128.6C182.5 95 263.8 22.4 287.8 60.5"/></g>
+      <path id="daumen-vorne" fill="transparent" pointer-events="visibleFill" d="M500 148H572Q592 148 592 168V174Q592 194 572 194H500Q480 194 480 174V168Q480 148 500 148Z"/>
+      <path id="daumen-hinten" fill="transparent" pointer-events="visibleFill" d="M632 160H724Q744 160 744 180V186Q744 206 724 206H632Q612 206 612 186V180Q612 160 632 160Z"/>
+      <path id="sniper-taste" fill="transparent" pointer-events="visibleFill" d="M494 214H552Q566 214 566 228V230Q566 244 552 244H494Q480 244 480 230V228Q480 214 494 214Z"/>
+      <g id="seitentasten"/>
+      <g id="zonen-seite" class="zonen">
+        <path id="zone-seite-1" class="strip" d="M110 319H218"/>
+        <path id="zone-seite-2" class="strip" d="M230 319H338"/>
+        <path id="zone-seite-3" class="strip" d="M350 319H458"/>
+        <path id="zone-seite-4" class="strip" d="M470 319H578"/>
+        <path id="zone-seite-5" class="strip" d="M590 319H698"/>
+        <path id="zone-seite-6" class="strip" d="M710 319H818"/>
+        <path id="zone-unterseite" class="strip" d="M110 354H870"/>
+        <path id="zone-rad-seite" class="area" d="M178.5 133.1C172.5 83.8 259.8 9 293.8 67.2"/>
+        <path id="zone-sniper" class="strip" d="M484 258H562"/>
+      </g>
+    </g>
+  </g>
+</svg>
