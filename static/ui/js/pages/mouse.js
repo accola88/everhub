@@ -132,11 +132,15 @@ async function renderKeys(dev, d) {
   // SABRE v3 PRO: every button can be assigned (one of them must keep the left click, the backend checks it)
   const sabre = sb.hasButtonAssign(dev);
   const hidden = sabre ? null : String(prof(d).LeftHandMode ? 2 : 1);
+  const studio = await import('./mouse-studio.js').catch(() => null);
+  const mem = studio?.keyMem.get(dev.serial);
+  if (mem != null) keySel = mem;   // the button chosen before a reload stays chosen
   if (!Object.keys(d.KeyAssignment || {}).some((k) => k !== hidden && k === keySel)) keySel = sorted(d.KeyAssignment).find(([k]) => k !== hidden)?.[0] ?? null;
-  // the mouse drawing with its callouts on top, as in the studio view (when there is a drawing for the model)
-  const hero = await import('./mouse-studio.js').then((m) => m.mouseHero(dev, d, keySel)).catch(() => null);
+  // the mouse drawing with its callouts on top, as in the studio view (the model's own, or the placeholder built from the mouse's buttons)
+  const hero = studio ? await studio.mouseHero(dev, d, keySel).catch(() => null) : null;
   return renderAssign(dev, d, {
     url: '/api/mouse/updateKeyAssignment', release: !d.OnboardKeys, key: 'mouse', viewSwitch: true, hidden, hero, sabre,
+    remember: (key) => studio?.keyMem.set(dev.serial, key),
     rerender: () => renderKeys(dev, store.data[dev.serial])
   });
 }
@@ -186,8 +190,9 @@ export async function renderAssign(dev, d, opts) {
       <div class="actions"><button type="button" class="btn primary" data-m-save>${t('keys.save')}</button></div>`)}`);
   const again = opts.rerender || (() => renderAssign(dev, store.data[dev.serial], opts));
   if (opts.viewSwitch) bindViewSwitch(() => render({ dev, sec: 'keys' }));
-  opts.hero?.bind((key) => { keySel = key; again(); });
-  $$('[data-mk]').forEach((r) => r.addEventListener('click', () => { keySel = r.dataset.mk; again(); }));
+  const pick = (key) => { keySel = key; opts.remember?.(key); again(); };
+  opts.hero?.bind(pick);
+  $$('[data-mk]').forEach((r) => r.addEventListener('click', () => pick(r.dataset.mk)));
   if (keySel === null) return;
   const typeSel = $('[data-m-type]'), box = $('[data-m-val]');
   const text = sabre ? sb.bindText(sb.TEXT_MAX) : null;
@@ -238,8 +243,12 @@ async function renderLight(dev, d) {
   const extraCols = [['DPIColor', t('mouse.dpiColor')], ['SniperColor', t('mouse.sniperColor')]].filter(([k]) => p[k] && zonesSave(dev));
   const profiles = canFx ? ((await api.rgbProfiles(dev.serial).catch(() => ({}))).profiles || {}) : {};
   const bright = typeof p.BrightnessSlider === 'number' && has(dev, 'ChangeDeviceBrightnessValue');
+  // mice without a drawing of their own: the placeholder with the zones the mouse has (mouse-studio.js / mouse-placeholder.js)
+  const art = canZones || extraCols.length
+    ? await import('./mouse-studio.js').then((m) => m.mouseLightArt(dev, d, zones, extraCols.map(([k]) => k))).catch(() => null) : null;
   mount(`ms-${dev.serial}-light`, `
     ${head(dev)}${clusterBanner(dev)}
+    ${art?.html || ''}
     <section>
       ${canFx || bright ? `<h2 class="section-title">${t('nav.light')}</h2>
       <div class="set-list">
@@ -259,7 +268,10 @@ async function renderLight(dev, d) {
     </section>
     ${ui.side(`<h3>${esc(fxOpts.find(([v]) => v === effect)?.[1] || t('mouse.custom'))}</h3>
       <p class="small">${effect === 'mouse' || !canFx ? t('mouse.zonesHint') : t('mouse.fxHint')}</p>`)}`);
-  $$('#main [data-zcol], #main [data-xcol]').forEach((i) => i.addEventListener('input', () => { i.parentElement.style.background = i.value; }));
+  // the drawing's zones show the colour of their field; a click on a zone opens that field's colour picker
+  const field = (key) => $(`#main [data-zcol="${key}"], #main [data-xcol="${key}"]`);
+  art?.bind((key) => field(key)?.value, (key) => { const f = field(key); if (f) { try { f.showPicker(); } catch { f.click(); } } });
+  $$('#main [data-zcol], #main [data-xcol]').forEach((i) => i.addEventListener('input', () => { i.parentElement.style.background = i.value; art?.paint(i.dataset.zcol ?? i.dataset.xcol, i.value); }));
   const after = async () => { await refreshDevice(dev.serial); rerenderNav(); renderLight(dev, store.data[dev.serial]); };
   $('[data-mfx]')?.addEventListener('change', async (e) => { if (await act(api.setColor(dev.serial, 0, e.target.value))) await after(); });
   let bt = null;
@@ -283,7 +295,7 @@ async function renderLight(dev, d) {
       return ci.length >= 3 && ci[1] - ci[0] === 1 ? Math.floor(ci[0] / 3) : ci[0];
     };
     const byKey = Object.fromEntries(zones.map(([k, z], i) => [k, ledOfZone(z, i)]));
-    runEffect($('#main [data-zones]'), '[data-zone] .cpick', () => ({ id: effect, profile: profiles[effect] || {} }), (el, c) => { el.style.background = c; },
+    runEffect($('#main [data-zones]'), '[data-zone] .cpick', () => ({ id: effect, profile: profiles[effect] || {} }), (el, c) => { el.style.background = c; art?.paint(el.closest('[data-zone]').dataset.zone, c); },
       { ledOf: (el) => { const i = byKey[el.closest('[data-zone]').dataset.zone]; return i === undefined || i >= n ? null : { group: 'mouse', index: i, n }; } });
   }
 }
