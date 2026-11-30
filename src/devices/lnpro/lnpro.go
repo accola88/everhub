@@ -74,6 +74,8 @@ type Devices struct {
 }
 
 type Device struct {
+	identifyRGB             rgb.Identify
+	identifyLock            sync.Mutex
 	dev                     *hid.Device
 	Manufacturer            string                    `json:"manufacturer"`
 	Product                 string                    `json:"product"`
@@ -1551,8 +1553,8 @@ func (d *Device) setAutoRefresh() {
 	}()
 }
 
-// writeColor will write color data to the device
-func (d *Device) writeColor(buffer map[byte][]byte) {
+// writeColorFrames will write color data to the device. writeColor (identify.go) wraps it.
+func (d *Device) writeColorFrames(buffer map[byte][]byte) {
 	if d.Exit {
 		return
 	}

@@ -3,6 +3,7 @@ import { $, $$, esc, ui, mount, toast, act, battIcon, heat, fmtT, tUnit } from '
 import { t, tName, layoutName } from '../i18n.js';
 import { api, post } from '../api.js';
 import { store, refreshDevice } from '../app.js';
+import { deviceArt, bindDeviceArt } from './device-art.js';
 
 export const titleOf = (dev) => dev.product; // same as the classic sidebar
 
@@ -99,10 +100,12 @@ export function render({ dev }) {
   Object.entries(d.RailVoltages || {}).sort((a, b) => a[0] - b[0]).forEach(([, r]) => rows.push(ui.set(`${t('dev.rail')} ${esc(r.Name)}`, `<span class="ro">${(+r.Value || 0).toFixed(2)} V</span>`)));
   mount(`device-${dev.serial}`, `
     ${head(dev)}
+    ${deviceArt(dev)}
     <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
       <h2 class="section-title">${t('nav.device')}</h2>
       ${rows.length ? `<div class="set-list">${rows.join('')}</div>` : `<p class="empty-note">${t('generic.none')}</p>`}
     </section>`);
+  bindDeviceArt();
   let bt = null;
   $('[data-bright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
   $('[data-layout]')?.addEventListener('change', async (e) => { if (await act(post('/api/keyboard/layout', { deviceId: dev.serial, keyboardLayout: e.target.value }))) await refreshDevice(dev.serial); });

@@ -118,6 +118,7 @@ type TemperatureProbe struct {
 }
 
 type Device struct {
+	identifyRGB       rgb.Identify
 	dev               *hid.Device
 	ProductId         uint16
 	Manufacturer      string                    `json:"manufacturer"`
@@ -2569,6 +2570,10 @@ func (d *Device) writeColor(data []byte) {
 	d.deviceLock.Lock()
 	defer d.deviceLock.Unlock()
 
+	d.writeIdentifyFrame(0, d.identifyRGB.Frame(0, data))
+}
+
+func (d *Device) writeIdentifyFrame(_ byte, data []byte) {
 	chunks := common.ProcessMultiChunkPacket(data, 60)
 	for i, chunk := range chunks {
 		command := cmdWriteColor + byte(i)
@@ -2594,6 +2599,7 @@ func (d *Device) writeColorCluster(data []byte, _ int) {
 		return
 	}
 
+	data = d.identifyRGB.Frame(0, data)
 	chunks := common.ProcessMultiChunkPacket(data, 60)
 	for i, chunk := range chunks {
 		command := cmdWriteColor + byte(i)
@@ -2652,6 +2658,7 @@ func (d *Device) startQueueWorker() {
 				return
 			}
 
+			data = d.identifyRGB.Frame(0, data)
 			chunks := common.ProcessMultiChunkPacket(data, 60)
 			for i, chunk := range chunks {
 				command := cmdWriteColor + byte(i)

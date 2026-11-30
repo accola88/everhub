@@ -64,6 +64,8 @@ Checks that exist for this (all of them found something or proved nothing was ne
 | `src/server/requests/requests.go` | arc margin bound typo (`req.Margin > 50`) |
 | `src/devices/lcd/lcd.go`, `animation.go` | hooks for the modern LCD layouts (overlays rendered by the fork's `uilayout*.go`) |
 | `src/devices/lsh/lsh.go`, `cc/cc.go`, `xc7/xc7.go`, `nautilusLcd/nautilusLcd.go` | apply LCD layouts, `GetLcdImagesInUse`, `ForgetUiDevice` on stop |
+| `src/devices/{lsh,cc,ccxt,cduo,cpro,lncore,lnpro,elite,platinum}/*.go` | RGB frame hooks for temporary fan identification, with the original frame restored on release |
+| `src/devices/lsh/lsh.go` | **safety divergence:** upstream's `protectLiquidCooler` is replaced by the fork's AIO coolant protection in `coolant_protection.go` (above 57 °C coolant every fan / pump channel is written at 100 % at the speed write, `speedForWrite` under `speedCommandLock`; released when every AIO reports a valid reading below 52 °C); `setSpeed` takes `speedCommandLock`, `updateDeviceSpeed` has the critical / revision branch. When upstream changes `protectLiquidCooler`, the speed loop or `setSpeed`, merge by hand and keep the fork's behaviour |
 | `99-openlinkhub.rules` | udev rules for SABRE v3 PRO, SCUF OMEGA, AVerMedia (narrow rule for 07ca:2553 so OBS keeps /dev/video*). The package makes `99-everhub.rules` from it at build time (owner `everhub`); there is no second copy |
 | `README.md` | the EverHub README. Upstream's README is kept unchanged as `docs/upstream-README.md` (credit and history); on a merge conflict keep ours and refresh that copy |
 | `.gitignore` | development tool output |
@@ -127,3 +129,13 @@ What the package ships from `web/`: `login.html`, `xeneon.html`, `404.html`, the
 (computed by the PKGBUILD). `TestWebTemplatesStandAlone` (`src/templates/fork_web_test.go`) checks that such a set parses and is
 complete; the PKGBUILD runs it on the files it is about to ship. After an upstream update that adds a template the login or kiosk page
 uses, the test and the build show it.
+
+## Device drawings
+
+Model drawings live in `static/ui/img/`. Register them by driver template in
+`static/ui/js/pages/mouse-studio.js` for mouse buttons, or in
+`static/ui/js/pages/device-art.js` for the shared device page. Mouse buttons
+and lighting zones use the generic mouse drawing when no model artwork is available.
+Keyboard drawings use the active layout's keys and rows. The K100 skin in
+`static/ui/js/pages/k100skin.js` shows how to add a model drawing while keeping
+the generated view as a fallback for layouts the skin does not cover.

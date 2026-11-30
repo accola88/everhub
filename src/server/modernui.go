@@ -35,6 +35,7 @@ func setModernUiApiRoutes(r *http.ServeMux) {
 	handleFunc(r, "/api/ui/devices", http.MethodGet, getUiDevices)
 	handleFunc(r, "/api/ui/layout", http.MethodGet, getUiLayout)
 	handleFunc(r, "/api/ui/layout/update", http.MethodPost, setUiLayout)
+	handleFunc(r, "/api/ui/identify", http.MethodPost, setUiIdentify)
 	setModernUiLcdRoutes(r)
 	setModernUiTemperatureRoutes(r)
 	setModernUiSettingsRoutes(r)
