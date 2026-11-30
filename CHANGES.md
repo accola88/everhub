@@ -1,0 +1,50 @@
+# EverHub changes
+
+What changed in each EverHub version. The changes of OpenLinkHub itself are in [CHANGELOG.md](CHANGELOG.md) (kept as
+upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
+How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
+
+## 0.2.0 – unreleased (based on OpenLinkHub 0.9.6)
+
+### New
+- **SCUF Envision Pro**: pages after the model of the SCUF OMEGA – key assignment on a drawing with labels and lines,
+  sticks & triggers panels, lighting, device page (the OMEGA drawing is a placeholder until an own drawing exists).
+- **AVerMedia Live Gamer Ultra 2.1**: the page is split into Video · Audio · RGB · Info; new image controls (brightness,
+  contrast, saturation, hue, gamma, sharpness, white balance, power line frequency, backlight compensation) and the list
+  of capture formats, both through V4L2 without interrupting the video.
+- **Mice without an own drawing** show a placeholder assembled from the buttons and light zones the mouse really has
+  (side key grids, DPI buttons, tilt wheel, …).
+- **SCUF OMEGA**: the fixed buttons (PS, Create, Options, Profile) are shown greyed in the drawing and light up when
+  pressed; sticks and triggers follow the controller smoothly through a live stream.
+- **Fan identification**: press and hold a fan tile or RGB port to make its LEDs blink.
+- **AIO coolant protection** on the iCUE LINK hub: above 57 °C coolant every fan and pump runs at 100 % until every AIO
+  is below 52 °C again (replaces OpenLinkHub's protection, which could be cleared by a second, cool AIO).
+- **Start with the system**: a switch in the settings (start helper `everhub-autostart.service`).
+- Mouse DPI studio: the stage markers can be dragged on the scale.
+- Battery levels as a traffic light; temperature colours depend on what a sensor measures (a CPU at 60 °C is no longer
+  red).
+- Navigation like the original sidebar (tools at the bottom, GitHub link), devices that wake up appear by themselves.
+- All new texts in the 17 languages of the interface (the newest pages in German and English first).
+
+### Fixed
+- AVerMedia lighting was missing when the system handed over the card's preset interface instead of its LampArray.
+- SCUF OMEGA: sticks were shown upside down; the HID handle was not closed on unplug; the profile file is written
+  atomically.
+- Memory modules were missing after the switch from OpenLinkHub: the user `everhub` is now a member of the groups `i2c`
+  and `video`.
+- Stale page files after an update (the interface files are now revalidated on every load).
+- The fork's handlers read the device list under its lock (a device plugged in at the same moment could stop the
+  service); LCD value overlays no longer wait for a hanging `nvidia-smi`.
+
+### Efficiency
+- SABRE v3 PRO: far less radio traffic (48 exchanges per hour while the interface is closed instead of several
+  thousand), a sleeping mouse is left alone.
+- The interface asks the service much less often (no duplicate sensor reads, LCD previews cached, live views paused in
+  a background tab). Measured with the interface closed: EverHub 2.0 % CPU and 89 MB against OpenLinkHub 0.9.6 2.2 % and
+  97 MB on the same machine.
+
+## 0.1.0 – 2026-11-29 (based on OpenLinkHub 0.9.5)
+
+First release: the new web interface (the only one), drivers for the CORSAIR SABRE v3 PRO ergo, the SCUF OMEGA and the
+AVerMedia Live Gamer Ultra 2.1, keyboard layouts for every language, the Arch Linux package that takes over the data of
+an installed OpenLinkHub.

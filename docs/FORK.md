@@ -6,6 +6,8 @@ with few or no conflicts.
 
 ## Rules
 
+- `CHANGELOG.md` stays exactly as upstream ships it; EverHub's own changes per version go into `CHANGES.md` (versions and
+  tags: `docs/RELEASING.md`). A merged upstream release is named in the heading of the next EverHub version.
 - New code goes into new files: device drivers in their own packages, server endpoints in `src/server/modernui_*.go`,
   the modern UI in `static/ui/`, development tools in `docs/modern-ui/devtools/`.
 - A fork device needs no classic template: its `Template` value (`sabrev3pro.html`, `scufomega.html`, `gc553g2.html`) is only an
