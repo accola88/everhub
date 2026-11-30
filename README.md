@@ -116,6 +116,11 @@ shows as a development build. The program reads `static/`, `web/` and `database/
 `config.json` and its data there; the udev rules are in `99-openlinkhub.rules` (the package installs them as
 `99-everhub.rules` with the owner `everhub`).
 
+## Versions
+
+What changed in each version: [CHANGES.md](CHANGES.md). Versions follow semantic versioning and are tagged
+`everhub-X.Y.Z`; how a release is made: [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Project and credits
 
 I started EverHub after moving my workstations to Linux and wanting one place to control my cooling, lighting and peripherals.
