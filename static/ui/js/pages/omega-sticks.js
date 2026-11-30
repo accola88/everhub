@@ -165,9 +165,10 @@ export async function renderSticks({ dev, d, again }) {
   const fmt = (n) => { const r = Math.round(n * 100); return r > 0 ? `+${r}` : String(r); };
   const put = (sel, s) => { const el = $(sel); if (el && el.textContent !== s) el.textContent = s; };
   const pos = (el, x, y, attrX = 'cx', attrY = 'cy') => { if (el) { el.setAttribute(attrX, (x * R).toFixed(2)); el.setAttribute(attrY, (y * R).toFixed(2)); } };
-  // the controller sends about 26 positions per second: the drawing glides to each new one at every frame (time
-  // constant SMOOTH_MS, about the time between two reports) instead of jumping; the numbers show the exact values
-  const SMOOTH_MS = 35, sm = [{}, {}];
+  // the live stream delivers the controller's positions at up to 60 per second (measured on the owner's OMEGA while
+  // moving: one every 16 ms): the drawing shows each value as it comes. A glide between values (SMOOTH_MS > 0) only
+  // added lag, so it is off; the helper stays for a slower source.
+  const SMOOTH_MS = 0, sm = [{}, {}];
   let lastFrame = performance.now();
   const glide = (st, key, v, k) => {
     if (v === null || v === undefined) { st[key] = null; return v; }
@@ -177,7 +178,7 @@ export async function renderSticks({ dev, d, again }) {
   };
   startLive({
     stage, svg, serial: dev.serial, analog: true, onFrame: (gp, raw) => {
-      const now = performance.now(), k = 1 - Math.exp(-Math.min(100, now - lastFrame) / SMOOTH_MS);
+      const now = performance.now(), k = SMOOTH_MS > 0 ? 1 - Math.exp(-Math.min(100, now - lastFrame) / SMOOTH_MS) : 1;
       lastFrame = now;
       [0, 1].forEach((side) => {
         let out, sens = null, tOut, tSens = null;
