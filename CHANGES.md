@@ -28,6 +28,8 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Fixed
 - AVerMedia lighting was missing when the system handed over the card's preset interface instead of its LampArray.
+- SCUF OMEGA: the live view froze for half a second several times a minute (a read interrupted by a signal counted as
+  a device error).
 - SCUF OMEGA: sticks were shown upside down; the HID handle was not closed on unplug; the profile file is written
   atomically.
 - Memory modules were missing after the switch from OpenLinkHub: the user `everhub` is now a member of the groups `i2c`

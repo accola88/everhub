@@ -71,6 +71,9 @@ const (
 	maxPayload   = 504
 	replyTimeout = 1500 * time.Millisecond
 	readTimeout  = 200 * time.Millisecond
+	// read errors in a row before the reader slows down to one read per readFailPause (device gone)
+	readFailRetries = 5
+	readFailPause   = 500 * time.Millisecond
 	// a keep-alive goes out after 60 s without a command (and is given up 3 s later)
 	keepAliveIdle = 60 * time.Second
 	// how long a stopping owner waits for the reader before it leaves the HID handle open (a read lasts readTimeout)
@@ -290,22 +293,31 @@ func (t *transport) readLoop() {
 	defer close(t.done)
 	buf := make([]byte, reportSize)
 	var acc []byte
+	fails := 0
 	for {
 		if t.isClosed() {
 			return
 		}
 		n, err := t.dev.ReadWithTimeout(buf, readTimeout)
 		if err != nil || n == 0 {
-			if err != nil && !errors.Is(err, hid.ErrTimeout) {
-				// device gone or read error: give the owner a chance to notice, then retry slowly
-				select {
-				case <-t.closed:
-					return
-				case <-time.After(500 * time.Millisecond):
+			// a read interrupted by a signal (EINTR: Go's runtime interrupts the poll of HIDAPI with its own signals, on a
+			// busy controller several times a second) is read again at once; it used to cost a 500 ms pause each time,
+			// which the live view showed as the stick freezing and jumping
+			if err != nil && !errors.Is(err, hid.ErrTimeout) && !interrupted(err) {
+				// another read error: retry a few times at once, then slowly (the device is gone; the owner notices)
+				if fails++; fails >= readFailRetries {
+					select {
+					case <-t.closed:
+						return
+					case <-time.After(readFailPause):
+					}
 				}
+			} else if err != nil && errors.Is(err, hid.ErrTimeout) {
+				fails = 0
 			}
 			continue
 		}
+		fails = 0
 		acc = append(acc, buf[:n]...)
 		if len(acc) < 3 {
 			continue
