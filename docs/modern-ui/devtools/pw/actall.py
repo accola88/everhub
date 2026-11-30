@@ -462,7 +462,7 @@ class Tab:
 # per page
 # ---------------------------------------------------------------------------------------------------------------------------------
 # value controls that are page state only (nothing to send): the settings table's page size, the filter fields of lists, drafts of the curve editor
-LOCAL_OK = re.compile(r'^(select\|(size|lcdTarget|hwPick|ntTarget)\||text\|(kaQ|[^|]*search)|search|b\|cdot\|cdot)', re.I)
+LOCAL_OK = re.compile(r'^(select\|(size|lcdTarget|hwPick|ntTarget|nlayout)\||text\|(kaQ|[^|]*search)|search|b\|cdot\|cdot)', re.I)
 # editors whose controls change what the other controls edit (the Nexus screen editor: layout, tile, tile type): the controls are put back, the result
 # is not compared (the same key means another object after a layout / tile was chosen); pw/nxact.js tests that editor in detail
 NO_RESTORE_CHECK = {('p5-nexus', 'nexus')}
@@ -984,9 +984,30 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
                 await tab.ev(f"window.__T.act({json.dumps(key)}, {json.dumps(ch['orig'])})")
                 await tab.drain(0.3)
         await tab.goto(hash_)
+        # NEXUS fields describe the layout and tile currently selected in the editor.
+        # A reload resets that selection, so reopen the same tile before comparing its fields.
+        nexus_context = """[
+            document.querySelector('[data-nlayout]')?.value,
+            document.querySelector('[data-ntile].sel')?.dataset.ntile
+        ]"""
+        selection = await tab.ev(nexus_context) if (serial, sec) == ('p5-nexus', 'nexus') else None
         before = {k['key']: k['value'] for k in (await tab.ev('window.__T.keys()') or [])}
         await tab.reload()
         await tab.assert_fake()
+        if selection and None not in selection:
+            layout, tile = selection
+            if (await tab.ev(nexus_context))[0] != layout:
+                await tab.ev(f"""(() => {{
+                    const select = document.querySelector('[data-nlayout]');
+                    select.value = {json.dumps(layout)};
+                    select.dispatchEvent(new Event('change', {{bubbles: true}}));
+                }})()""")
+                await tab.stable()
+            if (await tab.ev(nexus_context))[1] != tile:
+                await tab.ev(f"document.querySelector('[data-ntile={json.dumps(tile)}]')?.click()")
+                await tab.stable()
+            if await tab.ev(nexus_context) != selection:
+                raise RuntimeError(f'NEXUS layout or tile missing after reload: {selection}')
         after = {k['key']: k['value'] for k in (await tab.ev('window.__T.keys()') or [])}
         page['reload'] = {'compared': 0, 'mismatch': []}
         for rec in page['controls']:
