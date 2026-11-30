@@ -47,13 +47,15 @@ import (
 // Response contains data what is sent back to a client
 type Response struct {
 	sync.Mutex
-	Code      int         `json:"code"`
-	Status    int         `json:"status"`
-	Message   string      `json:"message,omitempty"`
-	Device    interface{} `json:"device,omitempty"`
-	Devices   interface{} `json:"devices,omitempty"`
-	Dashboard interface{} `json:"dashboard,omitempty"`
-	Data      interface{} `json:"data,omitempty"` // For dataTables
+	Code              int                             `json:"code"`
+	Status            int                             `json:"status"`
+	Message           string                          `json:"message,omitempty"`
+	Device            interface{}                     `json:"device,omitempty"`
+	Devices           interface{}                     `json:"devices,omitempty"`
+	Dashboard         interface{}                     `json:"dashboard,omitempty"`
+	Data              interface{}                     `json:"data,omitempty"` // For dataTables
+	TemperatureLimits *temperatures.TemperatureLimits `json:"temperatureLimits,omitempty"`
+	Model             string                          `json:"model,omitempty"`
 }
 
 type Header struct {
@@ -107,11 +109,21 @@ func getCpuTemperature(w http.ResponseWriter, _ *http.Request) {
 }
 
 // getCpuTemperatureClean will return current cpu temperature in float value
-func getCpuTemperatureClean(w http.ResponseWriter, _ *http.Request) {
+func getCpuTemperatureClean(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("limits") != "1" {
+		(&Response{Code: http.StatusOK, Status: 1, Data: temperatures.GetCpuTemperature()}).Send(w)
+		return
+	}
+	var model string
+	if info := systeminfo.GetInfo(); info != nil && info.CPU != nil {
+		model = info.CPU.Model
+	}
+	reading := temperatures.GetCpuTemperatureReading(model)
 	resp := &Response{
-		Code:   http.StatusOK,
-		Status: 1,
-		Data:   temperatures.GetCpuTemperature(),
+		Code:              http.StatusOK,
+		Status:            1,
+		Data:              reading.Value,
+		TemperatureLimits: reading.Limits,
 	}
 	resp.Send(w)
 }
@@ -127,9 +139,17 @@ func getGpuTemperature(w http.ResponseWriter, _ *http.Request) {
 }
 
 // getGpuTemperatures will return current gpu temperature in string format
-func getGpuTemperatures(w http.ResponseWriter, _ *http.Request) {
+func getGpuTemperatures(w http.ResponseWriter, r *http.Request) {
 	data := make(map[int]interface{})
 	for key, val := range systeminfo.GetInfo().GPU {
+		if r.URL.Query().Get("limits") == "1" {
+			reading := temperatures.GetGpuTemperatureReadingForIndex(val.Index, val.IsNvidia)
+			data[val.Index] = struct {
+				Value  float32                         `json:"value"`
+				Limits *temperatures.TemperatureLimits `json:"temperatureLimits,omitempty"`
+			}{Value: reading.Value, Limits: reading.Limits}
+			continue
+		}
 		data[key] = dashboard.GetDashboard().TemperatureToString(temperatures.GetGpuTemperatureIndex(val.Index))
 	}
 	resp := &Response{
@@ -161,11 +181,18 @@ func getGpuLoad(w http.ResponseWriter, _ *http.Request) {
 }
 
 // getGpuTemperatureClean will return current gpu temperature in float value
-func getGpuTemperatureClean(w http.ResponseWriter, _ *http.Request) {
+func getGpuTemperatureClean(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("limits") != "1" {
+		(&Response{Code: http.StatusOK, Status: 1, Data: temperatures.GetGpuTemperature()}).Send(w)
+		return
+	}
+	reading := temperatures.GetGpuTemperatureReading()
 	resp := &Response{
-		Code:   http.StatusOK,
-		Status: 1,
-		Data:   temperatures.GetGpuTemperature(),
+		Code:              http.StatusOK,
+		Status:            1,
+		Data:              reading.Value,
+		TemperatureLimits: reading.Limits,
+		Model:             reading.Model,
 	}
 	resp.Send(w)
 }

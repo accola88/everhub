@@ -4,6 +4,21 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
+## 0.3.0 – 2026-11-30 (based on OpenLinkHub 0.9.6)
+
+### New
+- **AVerMedia Live Gamer Ultra 2.1**: choose the capture resolution, frame rate and pixel format from the Video tab.
+  RGB adds adjustable breathing, blinking and colour cycling, with a live preview in the card drawing.
+- **Keyboard, mouse and AVerMedia lighting**: preview effects before saving them to the device.
+- **Temperature colours** use the limits reported for the CPU, GPU, drive or memory sensor when available.
+  Fan curves also use the limits of the selected GPU or the GPU supplying the highest temperature.
+
+### Fixed
+- **SCUF OMEGA**: the receiver retries after wake-up and reports the connection before loading settings in the background.
+- **Fan identification** also works when pressing and holding the fan's name.
+- **Keyboard lighting**: switching profiles in the interface waits until the current save is complete.
+- **AVerMedia lighting**: recognize HID interfaces that appear more than once and show the actual lighting state after a failed preset change.
+
 ## 0.2.0 – 2026-11-30 (based on OpenLinkHub 0.9.6)
 
 ### New

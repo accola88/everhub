@@ -38,6 +38,7 @@ export const api = {
   systemInfo: () => get('/api/systemInfo').then((r) => r.data),
   cpuTemp: () => get('/api/cpuTemp/clean').then((r) => r.data),
   gpuTemp: () => get('/api/gpuTemp/clean').then((r) => r.data),
+  temperatureReading: (kind) => get(`/api/${kind}Temp/clean?limits=1`),
   cpuLoad: () => get('/api/cpuLoad').then((r) => r.data),
   gpuLoad: () => get('/api/gpuLoad').then((r) => r.data),
   storageTemps: () => get('/api/storageTemp').then((r) => r.data),

@@ -228,6 +228,10 @@ func colorReports(lamps []lampAttrs, rgb [3]uint8, brightness int) [][]byte {
 
 // SetColor gives every lamp one colour at a brightness of 0 to 100 percent and takes the lighting over from the card
 func (l *LampArray) SetColor(red, green, blue uint8, brightness int) error {
+	return l.setColor([3]uint8{red, green, blue}, brightness, true)
+}
+
+func (l *LampArray) setColor(color [3]uint8, brightness int, takeControl bool) error {
 	if brightness < 0 || brightness > 100 {
 		return errors.New("brightness must be from 0 to 100")
 	}
@@ -243,10 +247,12 @@ func (l *LampArray) SetColor(red, green, blue uint8, brightness int) error {
 			return err
 		}
 	}
-	if _, err := l.feature([]byte{reportControl, 0}, false); err != nil {
-		return err
+	if takeControl {
+		if _, err := l.feature([]byte{reportControl, 0}, false); err != nil {
+			return err
+		}
 	}
-	for i, report := range colorReports(l.attrs, [3]uint8{red, green, blue}, brightness) {
+	for i, report := range colorReports(l.attrs, color, brightness) {
 		if i > 0 && l.minUpdateUs > 0 {
 			l.pause(time.Duration(l.minUpdateUs) * time.Microsecond)
 		}

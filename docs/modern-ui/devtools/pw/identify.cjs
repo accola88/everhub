@@ -31,17 +31,11 @@ const base = process.argv[2] || 'http://127.0.0.1:27019';
       await target.hover();
       await page.mouse.down();
     };
-    const checkHold = async (target, deviceId) => {
+    const checkHold = async (target, deviceId, hit = target) => {
       const first = requests.length;
       const channelId = +(await target.getAttribute('data-identify'));
-      await hold(target);
-      await target.evaluate((el) => new Promise((resolve) => {
-        if (el.classList.contains('identify')) return resolve();
-        const observer = new MutationObserver(() => {
-          if (el.classList.contains('identify')) { observer.disconnect(); resolve(); }
-        });
-        observer.observe(el, { attributes: true });
-      }));
+      await hold(hit);
+      await target.and(page.locator('.identify')).waitFor({ timeout: 5000 });
       assert.deepEqual(requests[first], { deviceId, channelId });
       const stopped = page.waitForResponse((r) => r.url().endsWith('/api/ui/identify') && r.request().postDataJSON()?.stop);
       await page.mouse.up();
@@ -58,8 +52,16 @@ const base = process.argv[2] || 'http://127.0.0.1:27019';
     await hold(target);
     await page.mouse.up();
     assert.equal(requests.length, 0, 'disabled mode does not send requests');
+    await target.locator('[data-rename]').click();
+    await target.locator('.rename-input').press('Escape');
+    assert.equal(requests.length, 0, 'renaming with identify mode off does not send identify requests');
     await mode.check();
-    await checkHold(target, hub.serial);
+    const tiles = await page.locator('.tile[draggable][data-identify]').all();
+    for (const tile of tiles) {
+      assert.equal(await tile.getAttribute('data-identify'), await tile.getAttribute('data-ch'));
+      await checkHold(tile, hub.serial, tile.locator('[data-rename]'));
+      assert.equal(await tile.locator('.rename-input').count(), 0);
+    }
     assert(await page.locator('.tile [data-rename]').count() > 0);
     assert(await page.locator('.tile[draggable="true"]').count() > 0);
 
@@ -67,7 +69,11 @@ const base = process.argv[2] || 'http://127.0.0.1:27019';
     await page.locator('.lrow[data-identify]').first().waitFor();
     assert.equal(await mode.count(), 1);
     await mode.check();
-    await checkHold(page.locator('.lrow[data-identify]').first(), hub.serial);
+    const rows = await page.locator('.lrow[data-identify]').all();
+    for (const row of rows) {
+      assert.equal(await row.getAttribute('data-identify'), await row.getAttribute('data-ch'));
+      await checkHold(row, hub.serial);
+    }
 
     const core = list.data.find((d) => d.template === 'ccxt.html' && d.rgbChannels?.some((c) => c.fields.LedChannels > 0));
     if (core) {
@@ -99,6 +105,6 @@ const base = process.argv[2] || 'http://127.0.0.1:27019';
     await stopping;
     assert.deepEqual(requests.slice(first).map((r) => !!r.stop), [false, true]);
     assert.deepEqual(errors, []);
-    console.log('Identify mode passed in arrange and RGB, including hold, release and separate RGB ports.');
+    console.log(`Identify mode passed for ${tiles.length} arrange tiles and ${rows.length} RGB rows, including hold, release and separate RGB ports.`);
   } finally { await browser.close(); }
 })().catch((err) => { console.error(err); process.exitCode = 1; });

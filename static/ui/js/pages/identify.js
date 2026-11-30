@@ -62,8 +62,15 @@ export function bindIdentify(root, dev, view) {
   setMode();
   $$('[data-identify]', root).forEach((target) => {
     target.addEventListener('dragstart', () => { if (hold?.target === target) hold.dragging = true; });
+    target.addEventListener('click', (event) => {
+      // In identify mode the fan's name is part of the hold target.
+      if (mode.checked && event.detail > 0 && event.target.closest('[data-rename]')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
     target.addEventListener('pointerdown', (event) => {
-      if (!mode.checked || event.button !== 0 || event.target.closest('input, select, a, [data-rename]')) return;
+      if (!mode.checked || event.button !== 0 || event.target.closest('input, select, a')) return;
       if (event.target.closest('[data-identify]') !== target) return;
       release();
       const body = { deviceId: dev.serial, channelId: +target.dataset.identify };

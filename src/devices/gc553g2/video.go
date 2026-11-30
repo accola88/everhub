@@ -31,6 +31,7 @@ type VideoInfo struct {
 	Card     string         `json:"card"`     // the name the video driver gives the card
 	Formats  []VideoFormat  `json:"formats"`  // largest picture first
 	Controls []VideoControl `json:"controls"` // the image controls the driver has, in a fixed order
+	Current  *CaptureFormat `json:"current,omitempty"`
 }
 
 // VideoFormat is one pixel format of the capture node
@@ -369,7 +370,8 @@ func (v *v4l2Video) Info() (*VideoInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &VideoInfo{Node: node.path, Card: cString(capability.Card[:]), Formats: formats, Controls: controls}, nil
+	current, _ := node.captureFormat()
+	return &VideoInfo{Node: node.path, Card: cString(capability.Card[:]), Formats: formats, Controls: controls, Current: current}, nil
 }
 
 // readControls reads the allow-listed image controls the driver has. A control the driver does not have, or has disabled,

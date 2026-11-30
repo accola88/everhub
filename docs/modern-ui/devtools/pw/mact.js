@@ -1,16 +1,17 @@
 // Mouse test against the devserver with fake mice (m-<driver>, DEVFAKES=1, :27015).
 // Operates the mouse controls and checks the payloads against the classic pages (static/js/mouse.js).
 const { chromium } = require('playwright-core');
-const BASE = 'http://127.0.0.1:27015/ui/';
+const ORIGIN = process.env.TEST_BASE || 'http://127.0.0.1:27015';
+const BASE = ORIGIN + '/ui/';
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
-  await fetch('http://127.0.0.1:27015/__reset', { method: 'POST' });
+  await fetch(ORIGIN + '/__reset', { method: 'POST' });
   const b = await chromium.launch({ executablePath: '/usr/bin/chromium' });
   const p = await b.newPage({ viewport: { width: 1440, height: 1000 } });
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   let reqs = [];
-  p.on('request', (r) => { if (['POST', 'PUT', 'DELETE'].includes(r.method())) reqs.push({ u: r.url().replace('http://127.0.0.1:27015', ''), b: JSON.parse(r.postData() || '{}') }); });
+  p.on('request', (r) => { if (['POST', 'PUT', 'DELETE'].includes(r.method())) reqs.push({ u: r.url().replace(ORIGIN, ''), b: JSON.parse(r.postData() || '{}') }); });
   const open = async (hash) => { await p.goto(BASE + hash, { waitUntil: 'load' }); await p.waitForTimeout(1500); reqs = []; };
   const sent = (u) => reqs.filter((r) => r.u === u);
   const pick = async (sel, v) => { await p.selectOption(sel, v); await p.waitForTimeout(1000); };
@@ -40,6 +41,7 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   ok(await p.$eval('[data-zcol="0"]', (i) => i.value) === '#ff0000', 'zone colour shown after save');
   // 3. sniper colour (Glaive RGB PRO sets one up; the Glaive RGB driver does not, like its classic page) + button optimization select
   await open('#/d/m-glaivergbpro/light');
+  await setColor('[data-xcol="SniperColor"]', '#123456');
   await p.click('[data-zsave]'); await p.waitForTimeout(1000);
   ok(sent('/api/mouse/zoneColors')[0]?.b.isSniper === true && !!sent('/api/mouse/zoneColors')[0]?.b.colorSniper && !!sent('/api/mouse/zoneColors')[0]?.b.colorDpi, 'Glaive PRO: DPI + sniper colour sent');
   await open('#/d/m-glaivergb/light');
@@ -99,15 +101,21 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   // 9. effects: own colours vs software effect with live preview
   await open('#/d/m-scimitarw/light');
   await pick('[data-mfx]', 'rainbow');
-  ok(sent('/api/color')[0]?.b.channelId === 0 && sent('/api/color')[0]?.b.profile === 'rainbow', 'effect sent as classic');
+  ok(!sent('/api/color').length && await p.locator('[data-zsave]').isEnabled(), 'effect changed locally before Save');
   ok(!await p.$('#nav .sub-item[data-dev="m-scimitarw"][data-sec="light"] .val'), 'navigation shows no effect next to "Lighting" (user wish)');
   const c1 = await p.$$eval('[data-zone] .cpick', (x) => x.map((e) => e.style.background).join()); await p.waitForTimeout(700);
   const c2 = await p.$$eval('[data-zone] .cpick', (x) => x.map((e) => e.style.background).join());
   ok(c1 !== c2, 'zones show the effect live');
+  await p.click('[data-zsave]');
+  await p.locator('[data-zsave]:disabled').waitFor();
+  ok(sent('/api/color')[0]?.b.channelId === 0 && sent('/api/color')[0]?.b.profile === 'rainbow', 'Save sends the selected effect');
+  await p.reload({ waitUntil: 'networkidle' });
+  ok(await p.locator('[data-mfx]').inputValue() === 'rainbow', 'saved effect survives reload');
   // 10. sections per model
   ok(await secs('m-m55') === 'dpi,keys,perf,device', 'M55: no lighting (no RGB effects)');
   ok(await secs('m-sabrev2prow') === 'dpi,keys,perf,device', 'Sabre V2 Pro: no lighting');
   ok(!errs.length, 'no page errors ' + errs.join(' / '));
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
   await b.close();
+  process.exitCode = fails ? 1 : 0;
 })();

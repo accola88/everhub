@@ -84,6 +84,7 @@ type StorageTemperatures struct {
 	Model             string
 	Temperature       float32
 	TemperatureString string
+	Limits            *TemperatureLimits `json:"temperatureLimits,omitempty"`
 }
 
 type MemoryTemperatures struct {
@@ -318,7 +319,7 @@ func Init() {
 		if !value.Internal {
 			continue
 		}
-		
+
 		value.Internal = false
 
 		err := saveProfileToDisk(key, value)
@@ -786,10 +787,15 @@ func friendlyTempLabel(file string) string {
 
 // GetAMDGpuTemperature will return AMD GPU temperature
 func GetAMDGpuTemperature() float32 {
+	value, _ := amdGpuTemperature()
+	return value
+}
+
+func amdGpuTemperature() (float32, string) {
 	hwmonDir := "/sys/class/hwmon"
 	entries, err := os.ReadDir(hwmonDir)
 	if err != nil {
-		return 0
+		return 0, ""
 	}
 
 	for _, entry := range entries {
@@ -812,10 +818,10 @@ func GetAMDGpuTemperature() float32 {
 				continue
 			}
 			tempCelsius := float32(tempValue) / 1000.0
-			return tempCelsius
+			return tempCelsius, tempFile
 		}
 	}
-	return 0
+	return 0, ""
 }
 
 // GetNVIDIAGpuTemperature will return NVIDIA gpu temperature
@@ -865,9 +871,8 @@ func GetGpuTemperatureIndex(index int) float32 {
 	return temp
 }
 
-// getHwMonTemperature will return temperature for given entry
-func getHwMonTemperature(hwmonDir string, entry os.DirEntry) float32 {
-	tempFile := filepath.Join(hwmonDir, entry.Name(), defaultTempFile)
+// getHwMonTemperature will return temperature for the configured CPU input.
+func getHwMonTemperature(tempFile string) float32 {
 	temp, err := os.ReadFile(tempFile)
 	if err != nil {
 		return 0
@@ -888,13 +893,22 @@ func getHwMonTemperature(hwmonDir string, entry os.DirEntry) float32 {
 
 // GetCpuTemperature will return CPU temperature
 func GetCpuTemperature() float32 {
+	value, _, _ := cpuTemperature()
+	return value
+}
+
+func cpuTemperature() (float32, string, string) {
 	hwmonDir := "/sys/class/hwmon"
 	entries, err := os.ReadDir(hwmonDir)
 	if err != nil {
 		logger.Log(logger.Fields{"dir": hwmonDir, "error": err, "caller": "GetCpuTemperature()"}).Error("Unable to read hwmon directory")
-		return 0
+		return 0, "", ""
 	}
 
+	chips := cpuPackages
+	if chip := config.GetConfig().CPUSensorChip; chip != "" {
+		chips = []string{chip}
+	}
 	for _, entry := range entries {
 		nameFile := filepath.Join(hwmonDir, entry.Name(), "name")
 		name, e := os.ReadFile(nameFile)
@@ -903,29 +917,17 @@ func GetCpuTemperature() float32 {
 		}
 		cpuPackage := strings.TrimSpace(string(name))
 
-		// Manual package definition
-		if len(config.GetConfig().CPUSensorChip) > 0 {
-			if cpuPackage == config.GetConfig().CPUSensorChip {
-				temp := getHwMonTemperature(hwmonDir, entry)
-				if temp == 0 {
-					continue
+		for _, chip := range chips {
+			if chip == cpuPackage {
+				input := filepath.Join(hwmonDir, entry.Name(), defaultTempFile)
+				if temp := getHwMonTemperature(input); temp != 0 {
+					return temp, input, chip
 				}
-				return temp
-			}
-		} else {
-			// Automatic package detection
-			for _, val := range cpuPackages {
-				if val == cpuPackage {
-					temp := getHwMonTemperature(hwmonDir, entry)
-					if temp == 0 {
-						continue
-					}
-					return temp
-				}
+				break
 			}
 		}
 	}
-	return 0
+	return 0, "", ""
 }
 
 // GetStorageTemperatures will return storage temperatures
@@ -949,7 +951,6 @@ func GetStorageTemperatures() []StorageTemperatures {
 		name := strings.TrimSpace(string(nameBytes))
 
 		if string(name) == "nvme" || string(name) == "drivetemp" {
-			var temperature float32 = 0.0
 			tempFile := filepath.Join(hwmonDir, entry.Name(), "temp1_input")
 			temp, e := os.ReadFile(tempFile)
 			if e != nil {
@@ -963,7 +964,7 @@ func GetStorageTemperatures() []StorageTemperatures {
 				logger.Log(logger.Fields{"dir": entry.Name(), "file": tempFile, "error": e}).Error("Unable to read storage temperature file")
 				continue
 			}
-			temperature = float32(tempMilliC / 1000)
+			temperature := float32(tempMilliC) / 1000
 
 			modelFile := filepath.Join(hwmonDir, entry.Name(), "device/model")
 			deviceModel, e := os.ReadFile(modelFile)
@@ -979,6 +980,7 @@ func GetStorageTemperatures() []StorageTemperatures {
 				Temperature:       temperature,
 				TemperatureString: dashboard.GetDashboard().TemperatureToString(temperature),
 				Model:             model,
+				Limits:            storageTemperatureLimits(tempFile, model),
 			}
 			storageList = append(storageList, storage)
 		}

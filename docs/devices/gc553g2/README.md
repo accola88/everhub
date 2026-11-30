@@ -55,12 +55,15 @@ and a metadata node. EverHub reads and sets the picture side through the standar
 which work while OBS or another program captures; they do **not** detach `uvcvideo` and do not interrupt the video, so
 they need neither `interruptOk` nor a confirmation.
 
-- `GET /api/ui/capture/video?deviceId=…`: the capture formats the card offers (pixel format, sizes, frame rates – which
-  one is used, the capture program chooses) and the image controls the driver reports.
+- `GET /api/ui/capture/video?deviceId=…`: the configured capture format, available combinations of pixel format, size and
+  frame rate, and the image controls the driver reports.
+- `POST /api/ui/capture/format {deviceId, width, height, fourcc, fps}`: selects an advertised combination on the idle
+  video node and reads back the result. A running capture can refuse the change as busy. OBS and other applications
+  can choose their own format.
 - `POST /api/ui/capture/control {deviceId, control, value}`: sets one image control and returns the value read back.
 - Only an allow-list of image controls: brightness, contrast, saturation, hue, gamma, sharpness, white balance
   (automatic, temperature), power line frequency, backlight compensation. Values are clamped to the driver's range
-  and step. Never sent: STREAMON, S_FMT, REQBUFS or anything else that starts streaming or changes the format.
+  and step. EverHub does not allocate capture buffers or start streaming.
 - The node is found through sysfs (07ca:2553 with the card's serial, the node that can capture) and checked after
   opening (device number), so a node of another device is never used.
 - `/dev/videoN` belongs to the group `video`; the package makes the user `everhub` a member.
@@ -85,7 +88,7 @@ they need neither `interruptOk` nor a confirmation.
   USB descriptor of the node it opened (vendor and product id) before it touches anything.
 - Only one command at a time: a second request while one runs is answered with `ResultBusy`, it is not queued.
 - Stopping the device aborts a running command at its next wait; the session is closed (the drivers are given back) and
-  the HID handles of the lighting are closed. Nothing is written to the card on stop. There are no goroutines.
+  any software lighting effect is stopped and the HID handles are closed. Nothing is written to the card on stop.
 
 ## What is tested, and how
 
@@ -212,8 +215,9 @@ The result lists detailed timings of the base block and the CTA extension, the C
 Standard HID LampArray feature reports on the hidraw node (report ids 1 attributes, 2 and 3 lamp attributes, 4 multi
 update, 6 autonomous mode). The driver sends reports only to a device whose HID report descriptor has the known SHA-256
 (`lampDescriptorSHA256`). The card has ten LEDs. A static colour is applied per lamp scaled by the lamp's level counts
-and the brightness (0 to 100); the card's minimum update interval is kept between reports. `autonomous` gives the
-lighting back to the card's own effect. The driver does not touch the lighting on start or stop.
+and the brightness (0 to 100); the card's minimum update interval is kept between reports. EverHub can also animate
+the LampArray with breathing, blinking and colour cycling at a user-selected speed. `autonomous` gives the lighting
+back to the card. The driver does not touch the lighting on start or stop.
 
 #### The card's own presets
 

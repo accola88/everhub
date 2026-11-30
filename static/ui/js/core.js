@@ -4,9 +4,8 @@ import { t } from './i18n.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// temperature colour by the kind of sensor (°C; warm from the first value, hot from the second): a CPU at 60 °C is normal,
-// coolant at 60 °C is not. CPU / GPU red before they throttle (Intel / AMD ~95-100, NVIDIA ~83-90), coolant from 45
-export const HEAT = { cpu: [70, 85], gpu: [70, 83], liquid: [35, 45], drive: [50, 65], memory: [50, 65], psu: [60, 80], air: [40, 50] };
+// Display thresholds in °C for the cooling and PSU readings.
+export const HEAT = { liquid: [35, 45], psu: [60, 80], air: [40, 50] };
 // what a channel's temperature measures: the coolant of an AIO / pump / water block, the PSU, or air (fan probes, sensors)
 export const chanHeatKind = (c) => (c?.MainPSU || c?.IsPSU ? 'psu'
   : c?.AIO || c?.IsCpuBlock || c?.IsGpuBlock || /pump|xd5|xc7|xg7|h1\d\di|elite|titan|aio|liquid|coolant/i.test(`${c?.name || ''} ${c?.description || ''}`) ? 'liquid' : 'air');
@@ -14,6 +13,21 @@ export const heat = (c, kind = 'air') => {
   const [warm, hot] = HEAT[kind] || HEAT.air;
   return !c || c <= 0 ? 'var(--muted)' : c < warm ? 'var(--cool)' : c < hot ? 'var(--warm)' : 'var(--hot)';
 };
+
+// Readings with sensor limits use the reported operating and critical levels.
+// When there is only one limit, amber indicates the last 10 °C of headroom.
+export function measuredHeat(c, limits) {
+  if (!Number.isFinite(c) || c <= 0 || !limits) return 'var(--muted)';
+  const { max, critical, headroom } = limits;
+  if (Number.isFinite(headroom)) {
+    return headroom <= 0 ? 'var(--hot)' : headroom <= 10 ? 'var(--warm)' : 'var(--cool)';
+  }
+  const upper = (v) => Number.isFinite(v) && v > 0 && v <= 200;
+  const hot = upper(critical) ? critical : max;
+  if (!upper(hot)) return 'var(--muted)';
+  const warm = upper(max) && max < hot ? max : hot - 10;
+  return c >= hot ? 'var(--hot)' : c >= warm ? 'var(--warm)' : 'var(--cool)';
+}
 
 /* measured temperatures arrive in °C; they are shown in the unit chosen in the dashboard settings
    (like temperatureString of the classic UI). Thresholds the backend stores in °C stay in °C. */

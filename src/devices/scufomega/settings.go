@@ -223,8 +223,11 @@ func setIn[T any](m *map[int]map[int]*T, profile, side int, v *T) {
 }
 
 // readSettings reads polling, sleep, SOCD, the predefined curves and per profile and side the stick / trigger settings
-func (d *Device) readSettings() {
+func (d *Device) readSettings(current func() bool) {
 	read := func(cmd uint16, args ...byte) []byte {
+		if !current() {
+			return nil
+		}
 		data, err := d.t.command(addrGamepad, cmd, args...)
 		if err != nil {
 			return nil
@@ -248,21 +251,30 @@ func (d *Device) readSettings() {
 	}
 	ps, _ := parsePredefinedCurves(read(cmdGetStickPresetCurves))
 	pt, _ := parsePredefinedCurves(read(cmdGetTriggerPresetCurves))
+	if !current() {
+		return
+	}
 	d.mutex.Lock()
 	d.PredefinedStick, d.PredefinedTrigger = ps, pt
 	count := d.ProfileCount
 	d.mutex.Unlock()
 	for p := 0; p < count; p++ {
 		for side := 0; side < 2; side++ {
-			d.readSideSettings(p, side)
+			if !current() {
+				return
+			}
+			d.readSideSettings(p, side, current)
 		}
 	}
 }
 
 // readSideSettings reads the stick and trigger settings of one profile and side
-func (d *Device) readSideSettings(profile, side int) {
+func (d *Device) readSideSettings(profile, side int, current func() bool) {
 	args := []byte{byte(profile), byte(side)}
 	read := func(cmd uint16) []byte {
+		if !current() {
+			return nil
+		}
 		data, err := d.t.command(addrGamepad, cmd, args...)
 		if err != nil {
 			return nil

@@ -2,10 +2,10 @@
 // (front + back, built by docs/modern-ui/devtools/gen_omega_svg.py). Writes go to the fork's /api/ui/omega/* routes.
 // Live preview: the browser's Gamepad API (pressed buttons, sticks, L2/R2). G keys, paddles and S1/S2 send the
 // function they are assigned to, so the browser cannot tell them apart.
-import { $, $$, esc, ui, mount, act } from '../core.js';
+import { $, $$, esc, ui, mount, act, poll } from '../core.js';
 import { t } from '../i18n.js';
 import { api, post } from '../api.js';
-import { store, refreshDevice } from '../app.js';
+import { store, refreshDevice, refreshUiDevices, rerenderNav } from '../app.js';
 import { head } from './device.js';
 import { tbSec, DI } from './keyboard.js';
 import { keySettingsHtml, bindKeySettings, KEYSET_CSS } from './omega-sys.js';
@@ -30,8 +30,25 @@ const stops = [];   // cleanup of the open page (timers, animations)
 export async function render({ dev, sec }) {
   const d = store.data[dev.serial] || {};
   stopLive(); stops.splice(0).forEach((f) => f());
-  cur = { dev, sec };
+  const current = cur = { dev, sec };
+  const view = store.view;
+  const onPage = () => cur === current && store.view === view;
+  let stop;
+  stop = poll(async () => {
+    if (!onPage()) return stop?.();
+    const next = await api.device(dev.serial).catch(() => null);
+    if (!onPage() || !next || (next.Connected === d.Connected && next.StateLoading === d.StateLoading &&
+      next.ControllerConnected === d.ControllerConnected && next.ControllerSerial === d.ControllerSerial)) return;
+    store.data[dev.serial] = next;
+    if (next.ControllerConnected && next.ControllerSerial &&
+        !store.devices.some((device) => device.serial === next.ControllerSerial)) await refreshUiDevices();
+    if (!onPage()) return;
+    rerenderNav();
+    await render(current);
+  }, 1500);
+  stops.push(stop);
   if (d.Connected === false) { mount(`om-${dev.serial}-off`, `${head(dev)}<p class="empty-note" style="grid-column:1/-1">${t('ct.offline')}</p>`); return; }
+  if (d.StateLoading) { mount(`om-${dev.serial}-connected`, `${head(dev)}<p class="empty-note" style="grid-column:1/-1" role="status">${t('om.stateLoading')}</p>`); return; }
   const ctx = { dev, d, again, onStop: (f) => stops.push(f) };
   if (d.IsReceiver) return (await import('./omega-sys.js')).renderReceiver(ctx);
   if (sec === 'light') return renderLight(ctx);

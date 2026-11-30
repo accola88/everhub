@@ -1,19 +1,19 @@
 // AVerMedia Live Gamer Ultra 2.1 (GC553G2) capture card: the four sections "Bild", "Audio", "RGB" and "Info" (see sectionsOf in app.js).
-// All show the user's drawing of the card (vent side left, ports right) with the light zone (lamellas) in the current colour and
+// Audio, RGB and Info show the user's drawing of the card (vent side left, ports right) with the light zone in the current colour and
 // callouts for the two HDMI ports. Requests: POST /api/ui/capture/{read,setting,mode,rgb,control}, GET /api/ui/capture/video
 // (src/server/modernui_capture.go).
 //
 // Everything that talks to the capture function of the card cuts the video capture (OBS) for a moment: the page never reads
 // on its own, every action asks once ("Dabei wird das Bild in OBS kurz unterbrochen.") and sends interruptOk (and restartOk
 // for the two actions that restart the card) only after OK. The lighting does not interrupt the video and asks nothing. The
-// same goes for the two blocks that come from the video device itself (capture formats, image controls): they are loaded at
-// once when "Bild" opens and applied when a slider is released, without a read and without a dialog.
+// image controls and capture format use V4L2. An application holding the video stream can prevent a capture format change.
 import { $, $$, esc, ui, mount, act, toast, wireControls } from '../core.js';
 import { t, locale } from '../i18n.js';
 import { get, post } from '../api.js';
 import { store, refreshDevice } from '../app.js';
 import { head } from './device.js';
 import { fxIcon } from '../fxicons.js';
+import { effectColor } from '../effects.js';
 
 // The two HDMI ports of the drawing (ids in static/ui/img/gc553g2.svg). Rear panel from left to right: USB-C, HDMI OUT,
 // HDMI IN, headset jack, gamepad jack – so the port next to USB-C is the output.
@@ -24,6 +24,7 @@ const DRAWING = { src: '/static/ui/img/gc553g2.svg', vb: { x: 30, y: 420, w: 199
 
 const GAIN_ORDER = ['hdmi', 'headphones', 'microphone', 'controller'];
 const DEFAULT_COLOR = '#4f66e8';
+const ADJUSTABLE_EFFECTS = ['static', 'breathing', 'blinking', 'cycle'];
 // symbols of the card's own presets (own line symbols of the effects, fxicons.js)
 const EFFECT_ICON = {
   static: 'static', breathing: 'colorpulse', blinking: 'circle', cycle: 'colorshift', rainbow: 'rainbow', 'rainbow-breath': 'pastelrainbow',
@@ -41,7 +42,6 @@ const SEC_ERRORS = { video: ['hdmi', 'edidMode', 'hdmiPreset', 'hdrToSdr', 'hdcp
 let working = null;          // { restart } while a request to the card runs: every control that talks to the card is locked
 let edidTab = 'table';       // which EDID read is shown
 let renderSeq = 0;           // a page that was waiting for the video device is not drawn over a newer one
-const drafts = new Map();    // serial -> { color, brightness } of the lighting, not sent yet
 const vcache = new Map();    // serial -> { ok, data | message }: the last answer of GET /api/ui/capture/video
 const vflight = new Map();   // serial -> the request that is running
 
@@ -71,18 +71,9 @@ const readName = (k) => (READ_NAME[k] ? t(READ_NAME[k]) : k);
 const effectName = (id) => { const k = `cap.fx.${id}`; const s = t(k); return s === k ? id : s; };
 
 /* ------------------------------------------------------------ the drawing ------------------------------------------------------------ */
-// colour of the lamellas: the static colour times the brightness; a calm neutral glow while the card runs its own effect
-function lightVars(color, brightness) {
-  if (!isHex(color)) return { lc: 'rgba(214,220,232,.2)', glow: 'rgba(214,220,232,.22)' };
-  const k = clamp(+brightness, 0, 100) / 100, c = [1, 3, 5].map((i) => Math.round(parseInt(color.slice(i, i + 2), 16) * k));
-  return { lc: `rgb(${c.join(',')})`, glow: k > 0.08 ? `rgba(${c.join(',')},.55)` : 'transparent' };
-}
-const varsCss = (v) => `--cap-lc: ${v.lc}; --cap-glow: ${v.glow};`;
-const stageVars = (d) => { const r = d.Rgb || {}; return varsCss(r.Mode === 'static' ? lightVars(r.Color, r.Brightness) : lightVars('')); };
-
-function hero(svgText, d) {
+function hero(svgText) {
   const vb = DRAWING.vb;
-  return `<div class="hero cap-hero"><div class="cap-stage" data-stage style="aspect-ratio:${vb.w} / ${vb.h}; ${stageVars(d)}">${svgText}</div></div>`;
+  return `<div class="hero cap-hero"><div class="cap-stage" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${svgText}</div></div>`;
 }
 
 // crop the drawing and draw the callouts of the two HDMI ports: the line rises from the top of the port and runs outwards,
@@ -110,10 +101,63 @@ function bindHero() {
   stage.insertAdjacentHTML('beforeend', labels.join(''));
 }
 
-// while a colour or the brightness is being dragged: the lamellas follow at once, the request is sent on release
-function setPreview(color, brightness) {
-  const stage = $('[data-stage]'), v = lightVars(color, brightness);
-  stage?.style.setProperty('--cap-lc', v.lc); stage?.style.setProperty('--cap-glow', v.glow);
+function bindLightPreview(initial) {
+  const stage = $('[data-stage]');
+  const surface = $('#lueftungsblende-innen', stage);
+  if (!surface) return () => {};
+  const stops = $$('#rgb-vorschau-verlauf stop', stage);
+  let frame;
+  const paintColor = (channels, brightness) => {
+    const c = channels.map((value) => Math.round(value * brightness / 100)).join(',');
+    const source = channels.join(',');
+    surface.style.fill = `rgb(${c})`;
+    surface.style.stroke = `color-mix(in srgb, rgb(${source}) ${Math.sqrt(brightness / 100) * 100}%, #343941)`;
+    surface.style.filter = `drop-shadow(0 0 5px rgba(${source},${brightness * .007}))`;
+  };
+  const preview = ({ mode, effect, color, brightness, speed }) => {
+    cancelAnimationFrame(frame);
+    surface.style.removeProperty('fill');
+    surface.style.removeProperty('stroke');
+    surface.style.removeProperty('filter');
+    if (mode === 'static') {
+      paintColor([1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)), brightness);
+      return;
+    }
+    if (mode !== 'animated' && mode !== 'effect') return;
+    const native = mode === 'effect';
+    const gradient = native && !ADJUSTABLE_EFFECTS.includes(effect);
+    if (gradient) surface.style.fill = 'url(#rgb-vorschau-verlauf)';
+    const nativeId = effect === 'rainbow-wave' ? 'rainbow' : EFFECT_ICON[effect] || effect;
+    const base = [1, 3, 5].map((i) => parseInt((color || DEFAULT_COLOR).slice(i, i + 2), 16));
+    const start = performance.now();
+    let last = -Infinity;
+    const tick = (now) => {
+      if (!surface.isConnected) return;
+      if (now - last >= 32) {
+        const elapsed = now - start;
+        // The adjustable effects follow the LampArray animation's period and colour calculation.
+        const phase = elapsed / (600 + (100 - (speed || 50)) * 54) % 1;
+        if (gradient) {
+          // Firmware presets don't expose their frames. Show a representative animation in the drawing.
+          stops.forEach((stop, i) => stop.setAttribute('stop-color', effectColor(nativeId, i / (stops.length - 1), 0, elapsed / 1000)));
+        } else {
+          let channels = base, level = brightness ?? 100;
+          if (effect === 'breathing') level = Math.round(level * (1 + Math.cos(2 * Math.PI * phase)) / 2);
+          if (effect === 'blinking' && phase >= .5) level = 0;
+          if (effect === 'cycle') {
+            const step = Math.floor(phase * 3), mix = phase * 3 - step;
+            channels = base.map((_, i) => Math.round(base[(i + step) % 3] * (1 - mix) + base[(i + step + 1) % 3] * mix));
+          }
+          paintColor(channels, level);
+        }
+        last = now;
+      }
+      if (!native || effect !== 'static') frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+  preview(initial);
+  return preview;
 }
 
 /* ------------------------------------------------------------ requests ------------------------------------------------------------ */
@@ -135,15 +179,6 @@ async function cardCall(dev, again, url, body, { restart = false } = {}) {
 const setting = (dev, again, key, value) => cardCall(dev, again, '/api/ui/capture/setting', { key, value });
 const mode = (dev, again, key, value) => cardCall(dev, again, '/api/ui/capture/mode', { key, value }, { restart: true });
 const readCard = (dev, again, what) => cardCall(dev, again, '/api/ui/capture/read', { what });
-
-// lighting: no dialog, the video is not touched
-async function light(dev, again, body) {
-  const ok = await act(post('/api/ui/capture/rgb', { deviceId: dev.serial, ...body }));
-  drafts.delete(dev.serial);
-  await refreshDevice(dev.serial);
-  if (here(dev)) await again();
-  return ok;
-}
 
 /* ------------------------------------------------------------ video device (V4L2) ------------------------------------------------------------ */
 // GET /api/ui/capture/video: capture formats and image controls of the card's video device. Nothing is sent to the card itself,
@@ -213,34 +248,82 @@ function ctlRow(c, locked) {
   return ui.set(esc(name), ctl + reset);
 }
 
-const sizeArea = (s) => num(s.width) * num(s.height);
-function formatBox(f) {
-  const sizes = (Array.isArray(f.sizes) ? f.sizes : []).filter((s) => s && num(s.width) && num(s.height)).sort((a, b) => sizeArea(b) - sizeArea(a));
-  const rows = sizes.map((s) => {
-    const fps = (Array.isArray(s.fps) ? s.fps : []).map(num).filter((v) => v !== null).sort((a, b) => b - a);
-    // a range of sizes or frame rates (not what uvcvideo reports, other drivers do) is shown by its two ends
-    const sr = s.sizeRange, fr = s.fpsRange;
-    const size = sr && num(sr.minWidth) && num(sr.minHeight) ? `${sr.minWidth} × ${sr.minHeight} – ${s.width} × ${s.height}` : `${s.width} × ${s.height}`;
-    const rate = fr && num(fr.min) !== null && num(fr.max) !== null ? `${hz(fr.min)} – ${hz(fr.max)}` : fps.map((v) => hz(v)).join(' · ');
-    return `<div class="cap-ek">${esc(size)}</div><div class="cap-ev">${rate ? `${esc(rate)} fps` : '–'}</div>`;
-  });
-  const code = f.fourcc || f.name || f.description || '?';
-  return `<div class="cap-edidbox cap-fmt"><div class="cap-edidhead"><span><b>${esc(code)}</b>${f.description && f.description !== code ? `<span class="cap-fd">${esc(f.description)}</span>` : ''}${f.compressed ? `<span class="cap-fd">${esc(t('cap.fmt.compressed'))}</span>` : ''}</span></div>
-    ${rows.length ? `<div class="cap-edid">${rows.join('')}</div>` : ''}</div>`;
+const resolution = (s) => `${s.width} × ${s.height}`;
+const formatLabel = (code) => ({ MJPG: 'MJPEG', YUYV: 'YUY2', RGB3: 'RGB24', BGR3: 'BGR24' })[code] || code;
+const sameFps = (a, b) => Math.abs(a - b) < .05;
+function captureModes(data) {
+  return (data.formats || []).flatMap((f) => (f.sizes || []).flatMap((s) => (s.fps || [])
+    .filter((fps) => f.fourcc?.length === 4 && s.width > 0 && s.height > 0 && fps > 0)
+    .map((fps) => ({ width: s.width, height: s.height, fps, fourcc: f.fourcc }))));
 }
 
-// the two blocks of "Bild" that do not need a read of the card: image controls and capture formats
+function captureFormatForm(data, locked) {
+  const current = data.current;
+  if (!current || !captureModes(data).length) return '';
+  const lock = locked ? 'disabled' : '';
+  const select = (label, key) => `<label><span>${esc(t(label))}</span><select class="select" data-cap-format-${key} ${lock}></select></label>`;
+  return `<section class="cap-settings"><h2 class="section-title">${esc(t('cap.captureOutput'))}</h2>
+    <form class="cap-format-form" data-cap-format>
+      <div class="cap-format-grid">${select('cap.resolution', 'size')}${select('cap.frameRate', 'fps')}${select('cap.pixelFormat', 'pixel')}</div>
+      <div class="cap-format-footer"><p class="hint">${esc(t('cap.captureOutputHint'))}</p>
+        <button type="submit" class="btn primary" ${lock}>${esc(t('cap.applyFormat'))}</button></div>
+    </form></section>`;
+}
+
 function videoBlocks(v, locked) {
   if (!v) return `<p class="cap-working" role="status"><i></i>${esc(t('cap.video.loading'))}</p>`;
   if (!v.ok) return `<p class="set-note warn">${esc(t('cap.video.unavailable'))}${reasonText(v) ? `<br>${esc(reasonText(v))}` : ''}</p>`;
   const data = v.data || {};
   const rows = (Array.isArray(data.controls) ? data.controls : []).filter((c) => c && ctlKey(c)).map((c) => ctlRow(c, locked)).filter(Boolean);
-  const formats = (Array.isArray(data.formats) ? data.formats : []).filter(Boolean);
-  const out = [];
-  if (rows.length) out.push(`<h2 class="section-title cap-h">${esc(t('cap.controls'))}</h2><div class="set-list">${rows.join('')}</div><p class="set-note">${esc(t('cap.controlsHint'))}</p>`);
-  if (formats.length) out.push(`<h2 class="section-title cap-h">${esc(t('cap.formats'))}</h2><div class="cap-fmts">${formats.map(formatBox).join('')}</div>
-    <p class="set-note">${esc(t('cap.formatsHint'))}${data.node ? ` (${esc([data.card, data.node].filter(Boolean).join(' · '))})` : ''}</p>`);
-  return out.join('') || `<p class="set-note">${esc(t('cap.video.empty'))}</p>`;
+  const settings = rows.length ? `<section class="cap-settings"><h2 class="section-title">${esc(t('cap.controls'))}</h2><div class="set-list">${rows.join('')}</div></section>` : '';
+  return (captureFormatForm(data, locked) + settings) || `<p class="set-note">${esc(t('cap.video.empty'))}</p>`;
+}
+
+function bindCaptureFormat(dev, root, v, again) {
+  const form = $('[data-cap-format]', root);
+  if (!form) return;
+  const modes = captureModes(v.data), current = v.data.current;
+  const size = $('[data-cap-format-size]', form), fps = $('[data-cap-format-fps]', form), pixel = $('[data-cap-format-pixel]', form);
+  const apply = $('button', form), locked = size.disabled;
+  const setOptions = (el, options, value) => {
+    el.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
+    if (options.some(([id]) => String(id) === String(value))) el.value = value;
+  };
+  const matches = (m, other) => m.width === other.width && m.height === other.height && m.fourcc === other.fourcc && sameFps(m.fps, other.fps);
+  const sizes = [...new Set(modes.toSorted((a, b) => b.width * b.height - a.width * a.height).map(resolution))];
+  setOptions(size, sizes.map((label) => [label, label]), resolution(current));
+  const update = (rate, code) => {
+    const atSize = modes.filter((m) => resolution(m) === size.value);
+    const rates = [...new Set(atSize.map((m) => m.fps))].sort((a, b) => b - a);
+    setOptions(fps, rates.map((r) => [r, `${hz(r)} fps`]), rates.find((r) => sameFps(r, rate)));
+    const codes = [...new Set(atSize.filter((m) => m.fps === +fps.value).map((m) => m.fourcc))];
+    setOptions(pixel, codes.map((c) => [c, formatLabel(c)]), code);
+  };
+  const selected = () => modes.find((m) => resolution(m) === size.value && m.fps === +fps.value && m.fourcc === pixel.value);
+  const sync = () => { const next = selected(); apply.disabled = locked || !next || matches(next, current); };
+  update(current.fps, current.fourcc);
+  sync();
+  const changed = () => { update(+fps.value, pixel.value); sync(); };
+  size.addEventListener('change', changed);
+  fps.addEventListener('change', changed);
+  pixel.addEventListener('change', sync);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const next = selected();
+    if (apply.disabled || !next) return;
+    [size, fps, pixel, apply].forEach((el) => { el.disabled = true; });
+    try {
+      const result = await post('/api/ui/capture/format', { deviceId: dev.serial, ...next });
+      const ok = result.status === 1;
+      toast(ok ? result.message || t('common.saved') : reasonText(result) || t('common.failed'), ok ? 'ok' : 'warn');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    if (form.isConnected) {
+      vcache.delete(dev.serial);
+      await again();
+    }
+  });
 }
 
 // a control is sent when it is released (slider) or changed (switch, menu), "Standard" sends the default; what the driver answers
@@ -293,17 +376,19 @@ async function refreshStates(dev, root) {
 }
 
 // the answer came after the page was drawn: only the two blocks are exchanged
-function paintVideo(dev, v, my) {
+function paintVideo(dev, v, my, again) {
   const box = $('[data-cap-v4l]');
   if (!box || my !== renderSeq) return;
   box.innerHTML = videoBlocks(v, !!(working || store.data[dev.serial]?.Busy));
   wireControls(box);
   bindVideo(dev, box, v);
+  if (v?.ok) bindCaptureFormat(dev, box, v, again);
 }
 
 /* ------------------------------------------------------------ RGB ------------------------------------------------------------ */
 function lightNow(r) {
   if (r.Mode === 'static') return `${t('cap.light.static')} · ${r.Color} · ${r.Brightness} %`;
+  if (r.Mode?.startsWith('animated:')) return `${effectName(r.Mode.slice(9))} · ${r.Color} · ${r.Speed} %`;
   if (r.Mode === 'autonomous') return t('cap.light.autonomous');
   if (r.Mode?.startsWith('native:')) return `${t('cap.light.preset')} · ${effectName(r.Mode.slice(7))}`;
   return t('cap.light.untouched');
@@ -312,17 +397,29 @@ function lightNow(r) {
 // what the driver says about a part of the lighting it cannot use (its own words, English)
 const lightHint = (key, err) => `<p class="set-note warn">${esc(t(key))}${err ? `<br>${esc(err)}` : ''}</p>`;
 
-function lightBody(dev, d) {
-  const r = d.Rgb || {}, dr = drafts.get(dev.serial);
-  const cur = r.Mode === 'static' && isHex(r.Color) ? { color: r.Color, brightness: r.Brightness } : { color: DEFAULT_COLOR, brightness: 100 };
-  const v = dr || cur, effects = r.NativeAvailable ? r.NativeEffects || [] : [];
+function savedLighting(r) {
+  const mode = r.Mode || '';
+  if (mode === 'static' || mode.startsWith('animated:')) {
+    const color = isHex(r.Color) ? r.Color : DEFAULT_COLOR, brightness = r.Brightness ?? 100;
+    return mode === 'static' ? { mode, color, brightness } : { mode: 'animated', color, brightness, effect: mode.slice(9), speed: r.Speed || 50 };
+  }
+  return mode.startsWith('native:') ? { mode: 'effect', effect: mode.slice(7) } : { mode };
+}
+
+function lightBody(d) {
+  const r = d.Rgb || {}, effect = r.Mode?.startsWith('animated:') ? r.Mode.slice(9) : 'static';
+  const color = isHex(r.Color) ? r.Color : DEFAULT_COLOR;
+  const brightness = isHex(r.Color) ? r.Brightness ?? 100 : 100;
+  const effects = r.NativeAvailable ? r.NativeEffects || [] : [];
   const rows = [];
-  if (r.Available || r.NativeAvailable) rows.push(ui.set(esc(t('cap.light.now')), ro(lightNow(r))));
+  if (r.Available || r.NativeAvailable) rows.push(ui.set(esc(t('cap.light.now')), `<span class="ro" data-cap-current>${esc(lightNow(r))}</span>`));
   if (r.Available) {
     rows.push(
-      ui.set(esc(t('cap.light.static')), `<span class="ro" data-cap-hex>${esc(v.color)}</span>${ui.color(v.color, t('fx.color'), '', 'data-cap-color')}`, esc(t('cap.light.staticHint'))),
-      ui.set(esc(t('light.brightness')), ui.slider(0, 100, v.brightness, t('light.brightness'), ' %', 1, 'data-cap-bright')),
-      ui.set(esc(t('cap.light.autonomous')), `<button type="button" class="btn" data-cap-auto aria-pressed="${r.Mode === 'autonomous'}">${esc(t('cap.light.cardEffect'))}</button>`, esc(t('cap.light.autonomousHint')))
+      ui.set(esc(t('cap.light.effect')), ui.select(ADJUSTABLE_EFFECTS.map((id) => [id, effectName(id)]), effect, t('cap.light.effect'), 'data-cap-effect')),
+      ui.set(esc(t('fx.color')), `${ui.color(color, t('fx.color'), '', 'data-cap-color')}<span class="ro" data-cap-hex>${esc(color)}</span>`),
+      ui.set(esc(t('fx.speed')), ui.slider(1, 100, r.Speed || 50, t('fx.speed'), ' %', 1, 'data-cap-speed')),
+      ui.set(esc(t('light.brightness')), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, 'data-cap-bright')),
+      ui.set(esc(t('cap.light.autonomous')), `<button type="button" class="btn" data-cap-auto aria-pressed="${r.Mode === 'autonomous'}">${esc(t('cap.light.cardEffect'))}</button>`)
     );
   }
   const presets = effects.length ? `
@@ -330,20 +427,61 @@ function lightBody(dev, d) {
     <div class="cap-tiles" role="radiogroup" aria-label="${esc(t('cap.light.presets'))}">${effects.map((e) => `<button type="button" class="cap-tile" role="radio" aria-checked="${r.Mode === `native:${e}`}" data-cap-fx="${esc(e)}" title="${esc(effectName(e))}">
       <span class="cap-ic">${fxIcon(EFFECT_ICON[e] || e)}</span><span class="cap-tl">${esc(effectName(e))}</span></button>`).join('')}</div>
     <p class="set-note">${esc(t('cap.light.presetsHint'))}</p>` : '';
-  const hints = (r.Available ? '' : lightHint('cap.rgb.noStatic', r.Error)) + (r.NativeAvailable ? '' : lightHint('cap.rgb.noPresets', r.NativeError));
-  return `<div class="cap-body">${rows.length ? `<div class="set-list">${rows.join('')}</div>` : ''}${presets}${hints ? `<div class="cap-hints">${hints}</div>` : ''}</div>`;
+  const hints = (r.Available ? (r.Error ? lightHint('cap.light.failed', r.Error) : '') : lightHint('cap.rgb.noStatic', r.Error)) + (r.NativeAvailable ? '' : lightHint('cap.rgb.noPresets', r.NativeError));
+  return `<fieldset class="cap-body cap-rgb" data-cap-rgb>${rows.length ? `<div class="set-list">${rows.join('')}</div>` : ''}${presets}
+    ${r.Available || effects.length ? `<div class="actions"><button type="button" class="btn primary" data-cap-save disabled>${t('light.save')}</button></div>` : ''}
+    ${hints ? `<div class="cap-hints">${hints}</div>` : ''}</fieldset>`;
 }
 
-function bindLight(dev, again) {
-  const color = $('[data-cap-color]'), bright = $('[data-cap-bright]');
-  if (color && bright) {
-    const preview = () => { $('[data-cap-hex]').textContent = color.value; color.parentElement.style.background = color.value; setPreview(color.value, +bright.value); };
-    const send = () => { drafts.set(dev.serial, { color: color.value, brightness: +bright.value }); return light(dev, again, { mode: 'static', color: color.value, brightness: +bright.value }); };
-    color.addEventListener('input', preview); bright.addEventListener('input', preview);
-    color.addEventListener('change', send); bright.addEventListener('change', send);
+function bindLight(dev, again, saved, preview) {
+  const panel = $('[data-cap-rgb]');
+  const effect = $('[data-cap-effect]'), color = $('[data-cap-color]'), bright = $('[data-cap-bright]'), speed = $('[data-cap-speed]');
+  const save = $('[data-cap-save]'), auto = $('[data-cap-auto]'), presets = $$('[data-cap-fx]');
+  if (!save) return;
+  let draft = saved;
+  const speedRow = speed?.closest('.set');
+  const update = (body) => {
+    draft = body;
+    if (speedRow) speedRow.hidden = effect.value === 'static';
+    auto?.setAttribute('aria-pressed', draft.mode === 'autonomous');
+    presets.forEach((b) => b.setAttribute('aria-checked', draft.mode === 'effect' && draft.effect === b.dataset.capFx));
+    save.disabled = JSON.stringify(draft) === JSON.stringify(saved);
+    preview(draft);
+  };
+  if (effect) {
+    const edit = () => {
+      $('[data-cap-hex]', panel).textContent = color.value;
+      color.parentElement.style.background = color.value;
+      const fields = { color: color.value, brightness: +bright.value };
+      update(effect.value === 'static' ? { mode: 'static', ...fields } : { mode: 'animated', ...fields, effect: effect.value, speed: +speed.value });
+    };
+    effect.addEventListener('change', edit);
+    [color, bright, speed].forEach((field) => field.addEventListener('input', edit));
   }
-  $('[data-cap-auto]')?.addEventListener('click', () => light(dev, again, { mode: 'autonomous' }));
-  $$('[data-cap-fx]').forEach((b) => b.addEventListener('click', () => light(dev, again, { mode: 'effect', effect: b.dataset.capFx })));
+  auto?.addEventListener('click', () => update({ mode: 'autonomous' }));
+  presets.forEach((b) => b.addEventListener('click', () => update({ mode: 'effect', effect: b.dataset.capFx })));
+  save.addEventListener('click', async () => {
+    panel.disabled = true;
+    try {
+      const request = post('/api/ui/capture/rgb', { deviceId: dev.serial, ...draft });
+      if (!await act(request)) {
+        const state = (await request.catch(() => null))?.data?.Rgb;
+        if (state) {
+          const device = store.data[dev.serial];
+          if (device) device.Rgb = state;
+          saved = savedLighting(state);
+          $('[data-cap-current]', panel).textContent = lightNow(state);
+          update(draft);
+        }
+        return;
+      }
+      await refreshDevice(dev.serial);
+      if (here(dev)) await again();
+    } finally {
+      panel.disabled = false;
+    }
+  });
+  if (speedRow) speedRow.hidden = effect.value === 'static';
 }
 
 /* ------------------------------------------------------------ Bild, Audio, Info (everything that needs a read of the card) ------------------------------------------------------------ */
@@ -368,14 +506,8 @@ function edidInfo(info) {
 const group = (title, rows) => `<h2 class="section-title cap-h">${esc(title)}</h2><div class="set-list">${rows.filter(Boolean).join('')}</div>`;
 
 // "Bild": what the card sees at its HDMI input and how it presents itself to the source; the USB mode
-function videoGroups(d, wlock) {
+function videoGroups(d, wlock, expanded) {
   const c = d.Capture;
-  const h = c.Hdmi;
-  const input = [
-    ui.set(esc(t('cap.signal')), ro(h ? t(h.Stable ? 'cap.signalYes' : 'cap.signalNo') : '–')),
-    h && h.Stable && h.Timing ? ui.set(esc(t('cap.resolution')), ro(timing(h.Timing))) : '',
-    ui.set(esc(t('cap.hdr')), ro(h && h.Stable ? yesNo(h.HdrDetected) : '–'))
-  ];
   const edidModes = d.EdidModes || [];
   const edidCur = c.EdidMode ? c.EdidMode.Name || `#${c.EdidMode.Code}` : '';
   const presets = d.HdmiPresets || [];
@@ -384,7 +516,7 @@ function videoGroups(d, wlock) {
   const vrr = c.AutoVrr;
   const video = [
     c.EdidMode ? ui.set(esc(t('cap.edidMode')), ui.select(optsWith(edidModes, edidCur, (o) => t(`cap.edid.${o}`)), edidCur, t('cap.edidMode'), `data-cap-edid ${wlock}`), esc(t('cap.edidModeHint'))) : '',
-    c.HdmiPreset ? ui.set(esc(t('cap.hdmiPreset')), ui.select(optsWith(presets, presetCur, (o) => o), presetCur, t('cap.hdmiPreset'), `data-cap-preset ${wlock}`), esc(t('cap.hdmiPresetHint'))) : '',
+    c.HdmiPreset ? ui.set(esc(t('cap.hdmiPreset')), ui.select(optsWith(presets, presetCur, (o) => ({ '2.1-144': 'HDMI 2.1 · 144 Hz', '2.1-120': 'HDMI 2.1 · 120 Hz', '2.0': 'HDMI 2.0' })[o] || o), presetCur, t('cap.hdmiPreset'), `data-cap-preset ${wlock}`)) : '',
     ui.set(esc(t('cap.autoVrr')), ui.toggle(!!vrr?.Value, t('cap.autoVrr'), `data-cap-vrr ${wlock}`),
       `${esc(t('cap.autoVrrHint'))}<br>${esc(vrr ? t('cap.autoVrrSet', { state: t(vrr.Value ? 'cap.on' : 'cap.off'), time: when(vrr.At) }) : t('cap.autoVrrUnknown'))}`),
     known(c.HdrToSdr) ? ui.set(esc(t('cap.hdrToSdr')), ui.toggle(!!c.HdrToSdr, t('cap.hdrToSdr'), `data-cap-hdrsdr ${wlock}`), esc(t('cap.hdrToSdrHint'))) : '',
@@ -394,7 +526,8 @@ function videoGroups(d, wlock) {
   const slow = usb && !usb.TenGbpsOrFaster;
   const usbSub = `${esc(t('cap.usbHint'))}${usb ? `<br><span class="${slow ? 'cap-warn' : ''}">${esc(t('cap.usbLink', { speed: speed(usb.SpeedMbps) }))}</span>` : ''}`;
   const usbRows = [ui.set(esc(t('cap.usbMode')), um ? ui.seg((d.UsbModes || []).map((m) => [m, t(`cap.usb.${m}`)]), um.Mode, t('cap.usbMode'), `data-cap-usb ${wlock ? 'data-locked' : ''}`) : ro('–'), usbSub)];
-  return group(t('cap.input'), input) + group(t('cap.video'), video) + group(t('cap.usb'), usbRows);
+  return `<details class="cap-advanced" ${expanded ? 'open' : ''}><summary>${esc(t('cap.compatibility'))}</summary>
+    <div class="set-list">${[...video, ...usbRows].filter(Boolean).join('')}</div></details>`;
 }
 
 // "Audio": the levels of the card's four inputs / outputs and the bitstream switch
@@ -433,24 +566,26 @@ function infoGroups(d, read, lock) {
 // not read on its own, a read cuts the video for a moment)
 function readBar(d, section, read, locked) {
   const c = d.Capture, errors = Object.entries(c?.Errors || {}).filter(([k]) => (SEC_ERRORS[section] || []).includes(k));
+  const h = c?.Hdmi;
+  const signal = read && h ? (h.Stable && h.Timing ? `${timing(h.Timing)}${h.HdrDetected ? ' · HDR' : ''}` : t(h.Stable ? 'cap.signalYes' : 'cap.signalNo')) : '–';
   return `<div class="cap-bar">
-      <div class="cap-info">${read ? `<span class="cap-k">${esc(t('cap.lastRead', { time: when(c.ReadAt) }))}</span>` : `<b>${esc(t('cap.neverRead'))}</b>`}</div>
+      <div class="cap-info">${section === 'video' ? `<span class="cap-k">${esc(t('cap.input'))}</span><b>${esc(signal)}</b>` : read ? `<span class="cap-k">${esc(t('cap.lastRead', { time: when(c.ReadAt) }))}</span>` : `<b>${esc(t('cap.neverRead'))}</b>`}</div>
       <button type="button" class="btn ${read ? '' : 'primary'}" data-cap-read ${locked ? 'disabled' : ''}>${esc(t(read ? 'cap.read' : 'cap.readFirst'))}</button>
     </div>
-    <p class="set-note">${esc(t('cap.onlyOnRequest'))}</p>
+    ${section === 'video' ? '' : `<p class="set-note">${esc(t('cap.onlyOnRequest'))}</p>`}
     ${working ? `<p class="cap-working" role="status"><i></i>${esc(t(working.restart ? 'cap.restarting' : 'cap.working'))}</p>` : d.Busy ? `<p class="cap-working" role="status"><i></i>${esc(t('cap.busy'))}</p>` : ''}
     ${read && section !== 'info' && !c.WriteSupported ? `<p class="set-note warn">${esc(t('cap.writeLocked', { fw: c.Firmware || d.Firmware || '?', need: d.WriteFirmware || '1.0.10.2' }))}</p>` : ''}
     ${errors.length ? `<p class="set-note" title="${esc(errors.map(([k, v]) => `${k}: ${v}`).join('\n'))}">${esc(t('cap.partial', { items: errors.map(([k]) => readName(k)).join(', ') }))}</p>` : ''}`;
 }
 
-function cardBody(dev, d, section, v) {
+function cardBody(dev, d, section, v, expanded) {
   const c = d.Capture, read = !!(c && c.ReadAt), locked = !!(working || d.Busy);
   const lock = locked ? 'disabled' : '', wlock = locked || !c?.WriteSupported ? 'disabled' : '';
   let rest = '';
-  if (section === 'video') rest = (read ? videoGroups(d, wlock) : '') + `<div data-cap-v4l>${videoBlocks(v, locked)}</div>`;
+  if (section === 'video') rest = `<div data-cap-v4l>${videoBlocks(v, locked)}</div>` + (read ? videoGroups(d, wlock, expanded) : '');
   else if (section === 'audio') rest = read ? audioGroups(d, wlock) : '';
   else rest = infoGroups(d, read, lock);
-  return `<div class="cap-body ${locked ? 'is-working' : ''}" ${locked ? 'aria-busy="true"' : ''}>${readBar(d, section, read, locked)}${rest}</div>`;
+  return `<div class="cap-body ${section === 'video' ? 'cap-picture' : ''} ${locked ? 'is-working' : ''}" ${section === 'video' ? `data-cap-picture="${esc(dev.serial)}"` : ''} ${locked ? 'aria-busy="true"' : ''}>${readBar(d, section, read, locked)}${rest}</div>`;
 }
 
 function bindCard(dev, d, again) {
@@ -480,22 +615,27 @@ function bindCard(dev, d, again) {
 /* ------------------------------------------------------------ page ------------------------------------------------------------ */
 export async function render({ dev, sec }) {
   const my = ++renderSeq, section = secOf(sec);
-  const svgText = await drawing(DRAWING.src);
+  const svgText = section === 'video' ? '' : await drawing(DRAWING.src);
   const fresh = section === 'video' ? await videoNow(dev.serial) : null;
   // the person went elsewhere while the page waited
   if (my !== renderSeq || store.view?.name !== 'device' || store.view.serial !== dev.serial || secOf(store.view.sec) !== section) return;
   const d = store.data[dev.serial] || {};
   const again = () => render({ dev, sec: section });
   const v = fresh || (section === 'video' ? vcache.get(dev.serial) || null : null);
-  const body = section === 'rgb' ? lightBody(dev, d) : cardBody(dev, d, section, v);
-  mount(`cap-${dev.serial}-${section}`, `${head(dev, '', { profile: false })}${hero(svgText, d)}${body}<style>${CSS}</style>`, 'wide cap-page');
-  bindHero();
-  if (section === 'rgb') bindLight(dev, again);
+  const expanded = Boolean($(`[data-cap-picture="${window.CSS.escape(dev.serial)}"] .cap-advanced[open]`));
+  const body = section === 'rgb' ? lightBody(d) : cardBody(dev, d, section, v, expanded);
+  mount(`cap-${dev.serial}-${section}`, `${head(dev, '', { profile: false })}${section === 'video' ? '' : hero(svgText)}${body}<style>${CSS}</style>`, 'wide cap-page');
+  const saved = savedLighting(d.Rgb || {});
+  if (section !== 'video') bindHero();
+  const preview = section !== 'video' ? bindLightPreview(saved) : null;
+  if (section === 'rgb') bindLight(dev, again, saved, preview);
   else {
     bindCard(dev, d, again);
     if (section === 'video') {
-      bindVideo(dev, $('[data-cap-v4l]'), v);
-      if (!fresh && !working) loadVideo(dev.serial).then((nv) => paintVideo(dev, nv, my));
+      const box = $('[data-cap-v4l]');
+      bindVideo(dev, box, v);
+      if (v?.ok) bindCaptureFormat(dev, box, v, again);
+      if (!fresh && !working) loadVideo(dev.serial).then((nv) => paintVideo(dev, nv, my, again));
     }
   }
 }
@@ -504,14 +644,29 @@ const CSS = `
   .cap-hero { padding: 6px 0 26px; }
   .cap-stage { position: relative; width: min(100%, 720px); }   /* the same size as the mouse drawing */
   .cap-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  .cap-stage #lamellen path[id^="lamelle-"] { fill: var(--cap-lc); transition: fill .25s; }
-  .cap-stage #lamellen { filter: drop-shadow(0 0 5px var(--cap-glow)); transition: filter .25s; }
   .cap-stage .cap-line { fill: none; stroke: #fff; stroke-opacity: .35; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
   .cap-stage .cap-dot { fill: #fff; fill-opacity: .55; stroke: none; }
   .cap-lab { position: absolute; transform: translateY(-50%); padding: 2px 8px; font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap; }
   .cap-lab.s-l { transform: translate(-100%, -50%); }
   @media (max-width: 640px) { .cap-lab { padding: 2px 4px; font-size: 12px; } }
   .cap-body { width: min(100%, 640px); margin: 8px auto 0; }
+  .cap-picture { width: min(100%, 720px); margin-top: 16px; }
+  .cap-rgb { min-inline-size: 0; padding: 0; border: 0; }
+  .cap-rgb .set[hidden] { display: none; }
+  .cap-settings, .cap-advanced { margin-top: 22px; }
+  .cap-format-form { padding: 12px 14px; border-radius: 7px; background: var(--surface); }
+  .cap-format-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .cap-format-grid label { display: grid; gap: 6px; min-width: 0; color: var(--text-2); font-size: 13px; }
+  .cap-format-grid select { width: 100%; min-width: 0; }
+  .cap-format-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+  .cap-format-footer p { margin: 0; }
+  .cap-format-footer button { flex-shrink: 0; }
+  .cap-advanced summary { padding: 12px 14px; border-radius: 7px; background: var(--surface); cursor: pointer; }
+  .cap-advanced[open] summary { margin-bottom: 8px; }
+  @media (max-width: 600px) {
+    .cap-format-grid { grid-template-columns: 1fr; gap: 8px; }
+    .cap-format-footer { align-items: flex-start; flex-direction: column; }
+  }
   .cap-h { margin-top: 28px; }
   .cap-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 14px; border-radius: 7px; background: var(--surface); }
   .cap-info { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
@@ -523,7 +678,7 @@ const CSS = `
   .cap-working i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-hi); animation: cap-pulse 1.1s ease-in-out infinite; }
   @keyframes cap-pulse { 50% { opacity: .25; } }
   .cap-body.is-working .set-list { opacity: .55; transition: opacity .2s; }
-  .cap-body .set:has(:disabled) .ctl { opacity: .5; }
+  .cap-body .set:has(input:disabled, select:disabled) .ctl { opacity: .5; }
   .cap-body :disabled { cursor: default; }
   .cap-body .seg[data-locked] { opacity: .5; pointer-events: none; }
   .cap-body .set .slider-wrap output { width: 52px; white-space: nowrap; }
@@ -546,12 +701,7 @@ const CSS = `
   .cap-edid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 18px; font-size: 13px; }
   .cap-ek { color: var(--muted); }
   .cap-ev { color: var(--text-2); }
-  .cap-fmts { display: grid; gap: 8px; }
-  .cap-fmts + .set-note { padding-top: 12px; }
   [data-cap-v4l] > .set-note { margin-top: 22px; }
-  .cap-fmts .cap-edidbox { margin: 0 14px; }
-  .cap-fmt .cap-edidhead b { font-weight: 500; }
-  .cap-fd { margin-left: 10px; font-weight: 400; color: var(--muted); }
   .cap-hints { display: grid; gap: 10px; margin-top: 22px; }
   .cap-hints .set-note { padding-bottom: 0; }
   .cap-fwnote { padding-top: 14px; }

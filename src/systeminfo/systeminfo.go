@@ -74,6 +74,7 @@ type CpuData struct {
 
 type GpuData struct {
 	Index             int
+	IsNvidia          bool `json:"-"`
 	Model             string
 	Temperature       float32
 	TemperatureString string
@@ -204,6 +205,7 @@ func (si *SystemInfo) getGpuData() {
 					temp := temperatures.GetGpuTemperatureIndex(key)
 					model := &GpuData{
 						Index:             key,
+						IsNvidia:          true,
 						Model:             gpuModel,
 						Temperature:       temp,
 						TemperatureString: dashboard.GetDashboard().TemperatureToString(temp),

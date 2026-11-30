@@ -31,6 +31,8 @@ const (
 	templateName      = "scufomega.html"
 	batteryDeviceType = 3               // controller, like the other SCUF drivers
 	monitorInterval   = 5 * time.Second // reconnect check; keep-alives only after 60 s of silence
+	reconnectDelay    = 500 * time.Millisecond
+	reconnectWindow   = 5 * time.Second
 	batteryInterval   = 60 * time.Second
 )
 
@@ -129,6 +131,7 @@ type Device struct {
 	FactoryResetExternal bool
 	ResetHintKey         string
 	Connected            bool
+	StateLoading         bool
 	Wired                bool
 	IsReceiver           bool
 	VibrationMotors      bool
@@ -183,6 +186,9 @@ type Receiver struct {
 	instance         *common.Device
 	register         func(device *common.Device)
 	lastConnectError string
+	linkChanged      chan struct{}
+	linkRevision     uint64 // guarded by mutex
+	stateRefresh     sync.Mutex
 	stopChan         chan struct{}
 	stopOnce         sync.Once
 	exit             atomic.Bool
@@ -317,6 +323,7 @@ func InitReceiver(vendorId, productId uint16, key, path string, callback func(de
 		dev:         dev,
 		register:    callback,
 		stopChan:    make(chan struct{}),
+		linkChanged: make(chan struct{}, 1),
 	}
 	r.t = newTransport(dev, r.onNotification)
 	r.t.start() // after r.t is set: the notification callback reads it
@@ -353,31 +360,45 @@ func InitReceiver(vendorId, productId uint16, key, path string, callback func(de
 }
 
 // connectController looks for the controller behind the receiver and registers it once
-func (r *Receiver) connectController() {
+func (r *Receiver) connectController() bool {
+	if r.exit.Load() {
+		return false
+	}
+	r.mutex.Lock()
+	revision := r.linkRevision
+	r.mutex.Unlock()
 	data, err := r.t.command(addrGamepad, cmdGetDeviceInfo)
 	if err == nil {
 		var info *deviceInfo
 		if info, err = parseDeviceInfo(data); err == nil {
 			r.lastConnectError = ""
-			r.controllerFound(info)
-			return
+			return r.controllerFound(info, revision)
 		}
 	}
+	// A timed-out device-info request leaves the old session cached in the
+	// transport. Open a fresh session on the next probe after a wake-up.
+	r.t.dropSession(addrGamepad)
 	// log each new reason once, the monitor retries every few seconds
 	if msg := err.Error(); msg != r.lastConnectError {
 		r.lastConnectError = msg
 		logger.Log(logger.Fields{"error": msg, "serial": r.Serial}).Warn("SCUF OMEGA controller not reachable through the receiver")
 	}
 	r.setControllerConnected(false)
+	return false
 }
 
 // controllerFound creates or reuses the controller object, reads its state and registers it
-func (r *Receiver) controllerFound(info *deviceInfo) {
+func (r *Receiver) controllerFound(info *deviceInfo, revision uint64) bool {
 	if r.exit.Load() {
-		return
+		return false
 	}
 	id := controllerId(info.Serial, r.Serial)
 	r.mutex.Lock()
+	if revision != r.linkRevision {
+		r.mutex.Unlock()
+		r.t.dropSession(addrGamepad)
+		return false
+	}
 	ctrl := r.Controller
 	r.mutex.Unlock()
 	if ctrl == nil || ctrl.Serial != id {
@@ -388,15 +409,50 @@ func (r *Receiver) controllerFound(info *deviceInfo) {
 		r.mutex.Unlock()
 	}
 	ctrl.setReceiver(r)
-	ctrl.setConnected(true)
-	ctrl.readBattery()
-	ctrl.readState()
-	r.readPollingRate()
-	r.setControllerConnected(true)
+	r.mutex.Lock()
+	if revision != r.linkRevision || r.exit.Load() {
+		r.mutex.Unlock()
+		r.t.dropSession(addrGamepad)
+		return false
+	}
+	ctrl.mutex.Lock()
+	ctrl.Connected, ctrl.StateLoading = true, true
+	ctrl.mutex.Unlock()
+	r.ControllerConnected = true
+	r.mutex.Unlock()
 	// (re)register on every connect: the entry may have been replaced or removed by the cable instance
 	if r.register != nil {
 		r.register(ctrl.instance)
 	}
+	go r.refreshControllerState(ctrl, revision)
+	return true
+}
+
+func (r *Receiver) refreshControllerState(ctrl *Device, revision uint64) {
+	r.stateRefresh.Lock()
+	defer r.stateRefresh.Unlock()
+	current := func() bool {
+		r.mutex.Lock()
+		defer r.mutex.Unlock()
+		return r.linkRevision == revision && r.Controller == ctrl && r.ControllerConnected && !r.exit.Load()
+	}
+	if !current() {
+		return
+	}
+	ctrl.readBattery()
+	if current() {
+		ctrl.readStateWhile(current)
+	}
+	if current() {
+		r.readPollingRate()
+	}
+	r.mutex.Lock()
+	if r.linkRevision == revision && r.Controller == ctrl && r.ControllerConnected {
+		ctrl.mutex.Lock()
+		ctrl.StateLoading = false
+		ctrl.mutex.Unlock()
+	}
+	r.mutex.Unlock()
 }
 
 // receivers lists the running receivers, so a controller whose cable was pulled can be handed back to them
@@ -426,39 +482,56 @@ func reRegisterWireless(identity string) {
 
 func (r *Receiver) setControllerConnected(v bool) {
 	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if !v && r.ControllerConnected {
+		r.linkRevision++
+	}
 	r.ControllerConnected = v
-	ctrl := r.Controller
-	r.mutex.Unlock()
-	if ctrl != nil && !v {
-		ctrl.setConnected(false)
+	if r.Controller != nil && !v {
+		r.Controller.setConnected(false)
 	}
 }
 
 // monitor keeps both sessions alive, notices a controller that went away or came back and polls the battery
 func (r *Receiver) monitor() {
-	ticker := time.NewTicker(monitorInterval)
-	defer ticker.Stop()
+	timer := time.NewTimer(monitorInterval)
+	defer timer.Stop()
+	var retryUntil time.Time
 	for {
 		select {
 		case <-r.stopChan:
 			return
-		case <-ticker.C:
-			_ = r.t.keepAliveIfIdle(addrReceiver) // a lost receiver session is renewed by the next command
-			r.mutex.Lock()
-			ctrl, connected := r.Controller, r.ControllerConnected
-			r.mutex.Unlock()
-			if !connected || ctrl == nil {
-				r.connectController()
-				continue
+		case <-r.linkChanged:
+			timer.Stop()
+			retryUntil = time.Now().Add(reconnectWindow)
+		case <-timer.C:
+		}
+		if r.exit.Load() {
+			return
+		}
+		r.mutex.Lock()
+		ctrl, connected := r.Controller, r.ControllerConnected
+		r.mutex.Unlock()
+		delay := monitorInterval
+		if !connected || ctrl == nil {
+			if !r.connectController() && time.Now().Before(retryUntil) {
+				delay = reconnectDelay
 			}
+			if delay == monitorInterval {
+				_ = r.t.keepAliveIfIdle(addrReceiver)
+			}
+		} else {
+			_ = r.t.keepAliveIfIdle(addrReceiver) // a lost receiver session is renewed by the next command
 			if err := r.t.keepAliveIfIdle(addrGamepad); err != nil {
 				r.t.dropSession(addrGamepad)
 				r.setControllerConnected(false)
-				continue
+				delay = reconnectDelay
+			} else {
+				ctrl.pollBattery()
+				ctrl.liveTick()
 			}
-			ctrl.pollBattery()
-			ctrl.liveTick()
 		}
+		timer.Reset(delay)
 	}
 }
 
@@ -474,9 +547,19 @@ func (r *Receiver) onNotification(f *frame) {
 		return
 	}
 	if f.source == addrReceiver && id == evtLinkChanged {
-		// controller linked or lost: the monitor re-checks on its next tick
+		// Wake the monitor instead of sending a command from the HID reader.
 		r.t.dropSession(addrGamepad)
-		r.setControllerConnected(false)
+		r.mutex.Lock()
+		r.linkRevision++
+		r.ControllerConnected = false
+		if r.Controller != nil {
+			r.Controller.setConnected(false)
+		}
+		r.mutex.Unlock()
+		select {
+		case r.linkChanged <- struct{}{}:
+		default:
+		}
 		return
 	}
 	r.mutex.Lock()
@@ -556,6 +639,20 @@ func (r *Receiver) ControllerDevice() *Device {
 		return nil
 	}
 	return r.Controller
+}
+
+func (r *Receiver) MarshalJSON() ([]byte, error) {
+	type receiverJSON Receiver
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return json.Marshal((*receiverJSON)(r))
+}
+
+func (d *Device) MarshalJSON() ([]byte, error) {
+	type deviceJSON Device
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	return json.Marshal((*deviceJSON)(d))
 }
 
 // GetDeviceTemplate returns the template name; the modern UI picks the device page by it (there is no template file)
@@ -663,6 +760,7 @@ func (d *Device) setConnected(v bool) {
 	d.mutex.Lock()
 	d.Connected = v
 	if !v {
+		d.StateLoading = false
 		d.live = liveState{} // a controller that comes back starts without button reports
 		d.cal.reset()        // and without measured calibration steps
 	}
@@ -722,7 +820,7 @@ func (d *Device) readBattery() {
 // pollBattery reads the battery when the last reading is older than the poll interval
 func (d *Device) pollBattery() {
 	d.mutex.Lock()
-	due := time.Since(d.lastBattery) >= batteryInterval
+	due := !d.StateLoading && time.Since(d.lastBattery) >= batteryInterval
 	d.mutex.Unlock()
 	if due {
 		d.readBattery()
@@ -774,6 +872,10 @@ func (d *Device) monitor() {
 
 // readState reads manifest (once), active profile, brightness and the lighting of every profile
 func (d *Device) readState() {
+	d.readStateWhile(func() bool { return true })
+}
+
+func (d *Device) readStateWhile(current func() bool) {
 	d.mutex.Lock()
 	known := d.ProfileCount > 0
 	d.mutex.Unlock()
@@ -791,12 +893,22 @@ func (d *Device) readState() {
 			d.mutex.Unlock()
 		}
 	}
-	d.readSwitches()
-	d.readPairing()
+	for _, read := range []func(){d.readSwitches, d.readPairing} {
+		if !current() {
+			return
+		}
+		read()
+	}
+	if !current() {
+		return
+	}
 	if data, err := d.t.command(addrGamepad, cmdGetActiveProfile); err == nil && len(data) > 0 {
 		d.mutex.Lock()
 		d.ActiveProfile = int(data[0])
 		d.mutex.Unlock()
+	}
+	if !current() {
+		return
 	}
 	if data, err := d.t.command(addrGamepad, cmdGetBrightness); err == nil && len(data) > 0 {
 		d.mutex.Lock()
@@ -807,12 +919,25 @@ func (d *Device) readState() {
 	count := d.ProfileCount
 	d.mutex.Unlock()
 	for p := 0; p < count; p++ {
+		if !current() {
+			return
+		}
 		d.readLighting(p)
+		if !current() {
+			return
+		}
 		d.readAssignments(p)
 	}
-	d.readSettings()
-	d.readInfo()
-	d.saveDeviceProfile()
+	if !current() {
+		return
+	}
+	d.readSettings(current)
+	for _, read := range []func(){d.readInfo, d.saveDeviceProfile} {
+		if !current() {
+			return
+		}
+		read()
+	}
 }
 
 // readAssignments reads the key assignments of one profile

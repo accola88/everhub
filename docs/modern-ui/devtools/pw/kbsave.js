@@ -1,9 +1,9 @@
 const REAL_K100 = process.env.K100_SERIAL || 'K100-SERIAL';   // serial of a real K100 of the service behind the dev server
-// Keyboard lighting: saving colours (floppy with "unsaved" dot), speed kept by the backend with a short check,
+// Keyboard lighting: saving colours, staging the effect and speed until Save,
 // temperature effects fit the dock height, the effect menu opens downwards.  node kbsave.js   (test devserver on 27014)
 const { pickFx, curFx } = require('./fxsel');
 const { chromium } = require('playwright-core');
-const B = 'http://127.0.0.1:27014';
+const B = process.env.TEST_BASE || 'http://127.0.0.1:27014';
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
@@ -16,7 +16,11 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   const dirty = () => p.$eval('[data-ksave-now]', (e) => e.classList.contains('dirty')).catch(() => null);
 
   // custom colours: apply a colour to Q -> floppy dirty, save -> clean, effect stays "keyboard"
-  await pickFx(p, 'keyboard'); await p.waitForTimeout(800);
+  if (await curFx(p) !== 'keyboard') {
+    await pickFx(p, 'keyboard');
+    await p.locator('[data-ksave-now].dirty').click();
+    await p.locator('[data-ksave-now]:not(.dirty)').waitFor();
+  }
   ok(await dirty() === false, 'floppy is shown and clean before any change');
   await p.evaluate(() => document.querySelector('[data-kbhost]').shadowRoot.querySelector('[aria-label="Q"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await p.waitForTimeout(400);
@@ -28,16 +32,24 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   ok(writes.some(([m, u, d]) => u === '/api/keyboard/profile/save' && /"new":false/.test(d)), 'floppy saves the colour profile');
   ok(await dirty() === false, 'floppy is clean again after saving');
 
-  // speed: kept by the backend at once, a short check confirms it
-  await pickFx(p, 'rainbow'); await p.waitForTimeout(900);
+  // Both the selection and the speed update the preview before any write.
   writes.length = 0;
+  await pickFx(p, 'rainbow');
+  await p.locator('[data-ksave-now].dirty').waitFor();
+  await p.waitForFunction(() => [...document.querySelector('[data-kbhost]')?.shadowRoot?.querySelectorAll('[data-key]') || []]
+    .some((key) => key.style.getPropertyValue('--kc').startsWith('rgb(')));
   const sl = p.locator('[data-fx-speed]');
   await sl.evaluate((e) => { e.value = '3'; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await p.waitForTimeout(700);
-  ok(writes.some(([m, u, d]) => m === 'PUT' && u === '/api/color/change' && /"profile":"rainbow"/.test(d) && /"speed":8/.test(d)), 'speed change is written (tempo 3 -> speed 8)');
-  ok(await p.$eval('[data-fx-saved]', (e) => e.classList.contains('on')), 'check mark confirms the speed was kept');
+  const rgbWrites = () => writes.filter(([, url]) => ['/api/color', '/api/color/change'].includes(url));
+  ok(!rgbWrites().length && await dirty(), 'preview and speed make no RGB write before Save');
+  await p.locator('[data-ksave-now]').click();
+  await p.locator('[data-ksave-now]:not(.dirty):enabled').waitFor();
+  const [[method, url, data] = [], [, effectUrl, effectData] = []] = rgbWrites();
+  ok(rgbWrites().length === 2 && method === 'PUT' && url === '/api/color/change' && JSON.parse(data).speed === 8
+    && effectUrl === '/api/color' && JSON.parse(effectData).profile === 'rainbow', 'Save stores speed first, then activates rainbow');
   await p.reload({ waitUntil: 'networkidle' }); await p.waitForTimeout(900);
-  ok(await p.locator('[data-fx-speed]').inputValue() === '3', 'speed is still 3 after reload');
+  ok(await curFx(p) === 'rainbow' && await p.locator('[data-fx-speed]').inputValue() === '3', 'effect and speed persist after reload');
 
   // temperature effects keep the dock height
   const h0 = (await p.locator('.kb-toolbar').boundingBox()).height;
@@ -73,4 +85,5 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
   await b.close();
   await fetch(B + '/__reset', { method: 'POST' }).catch(() => {});
+  process.exitCode = fails ? 1 : 0;
 })();

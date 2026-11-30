@@ -410,7 +410,7 @@ func TestVideoInfoControlsAllowListAndMenus(t *testing.T) {
 	}
 	// nothing but the eight queries was sent: no streaming, no format, no buffers
 	allowed := map[uintptr]bool{vidiocQueryCap: true, vidiocEnumFmt: true, vidiocEnumFrameSizes: true, vidiocEnumFrameIntervals: true,
-		vidiocQueryCtrl: true, vidiocQueryMenu: true, vidiocGCtrl: true, vidiocSCtrl: true}
+		vidiocQueryCtrl: true, vidiocQueryMenu: true, vidiocGCtrl: true, vidiocSCtrl: true, vidiocGFmt: true, vidiocGParm: true}
 	for req := range f.requests {
 		if !allowed[req] {
 			t.Errorf("request %#x", req)

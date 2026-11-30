@@ -1460,10 +1460,10 @@ a.item { text-decoration: none; }
 .ks-prof.active { background: var(--accent-soft); }
 .ks-pname { flex: 1; min-width: 0; padding: 7px 10px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ks-prof.active .ks-pname { color: var(--text); }
-.ks-prof .btn.kd-icon { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--muted); }
-.ks-prof .btn.kd-icon:hover { color: var(--text); }
-.ks-prof .btn.kd-save.dirty { color: var(--accent-hi); }
-.ks-prof .btn.kd-save.dirty::after { content: ""; position: absolute; top: 4px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 0 2px var(--bg-bottom); }
+.ks-prof .btn.kd-icon, .ks-set .btn.kd-save { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--muted); }
+.ks-prof .btn.kd-icon:hover, .ks-set .btn.kd-save:hover { color: var(--text); }
+.ks-page .btn.kd-save.dirty { color: var(--accent-hi); }
+.ks-page .btn.kd-save.dirty::after { content: ""; position: absolute; top: 4px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 0 2px var(--bg-bottom); }
 .ks-prof .ks-pdel:hover { color: var(--hot); }
 .ks-pnote { margin: 4px 2px 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .ks-bottom { --tb-h: 30px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 40px; width: min(100%, 980px); margin: 18px auto 0; padding-top: 24px; border-top: 1px solid var(--hairline); font-size: 13px; }

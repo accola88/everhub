@@ -84,10 +84,11 @@ NATIVE_EFFECTS = ['static', 'breathing', 'blinking', 'cycle', 'rainbow', 'rainbo
 
 METHODS = ['GetDeviceTemplate', 'MarshalJSON', 'ReadEdidLive', 'ReadEdidTable', 'ReadRgb', 'ReadStatus', 'SetAudioBitstream',
            'SetAudioGain', 'SetAutoVrr', 'SetEdidMode', 'SetHdcpDetection', 'SetHdmiPreset', 'SetHdrToSdr', 'SetRgbAutonomous',
-           'SetRgbEffect', 'SetRgbStatic', 'SetUsbMode', 'Snapshot', 'Stop', 'StopDirty', 'UpdateRgbProfile', 'UpdateRgbProfileData']
+           'SetRgbAnimation', 'SetRgbEffect', 'SetRgbStatic', 'SetCaptureFormat', 'SetUsbMode', 'Snapshot', 'Stop', 'StopDirty', 'UpdateRgbProfile', 'UpdateRgbProfileData']
 
 # what the "card" holds: the values a read returns
 CARD0 = {
+    'format': {'width': 1920, 'height': 1080, 'fps': 60, 'fourcc': 'NV12'},
     'firmware': SUPPORTED_FIRMWARE, 'signal': True, 'hdr': False, 'lighting': True, 'native': True, 'busy': False, 'fail': False,
     'timing': {'Width': 3840, 'Height': 2160, 'RefreshHz': 119.88, 'Interlaced': False},
     'edidMode': 4, 'preset': 0, 'hdrToSdr': False, 'hdcp': True, 'nonPcm': False, 'usbIndex': 1,
@@ -434,16 +435,19 @@ def _mode(req):
 
 
 def _rgb(req):
-    if set(req) - {'deviceId', 'mode', 'color', 'brightness', 'effect'}:
+    if set(req) - {'deviceId', 'mode', 'color', 'brightness', 'effect', 'speed'}:
         return _answer(0, 'invalid', False)
     mode, color, brightness, effect = req.get('mode'), req.get('color', ''), req.get('brightness'), req.get('effect')
-    if mode != 'effect' and effect not in (None, ''):
+    speed = req.get('speed')
+    if (mode not in ('effect', 'animated') and effect not in (None, '')) or (mode != 'animated' and speed is not None):
         return _answer(0, 'invalid', False)
     if mode in ('status', 'autonomous'):
         if color != '' or brightness is not None: return _answer(0, 'invalid', False)
-    elif mode == 'static':
+    elif mode in ('static', 'animated'):
         ok = isinstance(color, str) and len(color) == 7 and color[0] == '#' and all(c in '0123456789abcdefABCDEF' for c in color[1:])
         if not ok or (brightness is not None and not _is_int(brightness, 0, 100)): return _answer(0, 'invalid', False)
+        if mode == 'animated' and (effect not in ('breathing', 'blinking', 'cycle') or not _is_int(speed, 1, 100)):
+            return _answer(0, 'invalid', False)
     elif mode == 'effect':
         if color != '' or brightness is not None or not isinstance(effect, str) or effect not in NATIVE_EFFECTS:
             return _answer(0, 'invalid', False)
@@ -459,8 +463,15 @@ def _rgb(req):
     if _card['fail'] and mode != 'status':
         return _answer(0, 'rgbfail')
     r = _live['Rgb']
-    if mode == 'static':
-        r['Mode'], r['Color'], r['Brightness'], r['UpdatedAt'] = 'static', color.lower(), 100 if brightness is None else brightness, _now()
+    if mode == 'effect' and _card.get('failPreset'):
+        if r['Mode'] == 'static' or r['Mode'].startswith('animated:'):
+            r['Mode'], r['UpdatedAt'] = 'autonomous', _now()
+        return _answer(0, 'rgbfail')
+    if mode in ('static', 'animated'):
+        r['Mode'] = 'animated:' + effect if mode == 'animated' else 'static'
+        r['Color'], r['Brightness'], r['UpdatedAt'] = color.lower(), 100 if brightness is None else brightness, _now()
+        if mode == 'animated':
+            r['Speed'] = speed
     elif mode == 'autonomous':
         r['Mode'], r['UpdatedAt'] = 'autonomous', _now()
     elif mode == 'effect':
@@ -484,7 +495,27 @@ def video(device_id):
             item['inactive'] = c['key'] == 'white_balance_temperature' and bool(_card['controls']['white_balance_automatic'])
             item['readOnly'] = bool(_card['controlsReadOnly'] and c['key'] == 'gamma')
             controls.append(item)
-        return {'code': 200, 'status': 1, 'data': {'node': VIDEO_NODE, 'card': 'Live Gamer Ultra 2.1', 'formats': copy.deepcopy(FORMATS), 'controls': controls}}
+        return {'code': 200, 'status': 1, 'data': {'node': VIDEO_NODE, 'card': 'Live Gamer Ultra 2.1', 'formats': copy.deepcopy(FORMATS),
+                                                   'controls': controls, 'current': _card['format'].copy()}}
+
+
+def _set_format(req):
+    keys = {'width', 'height', 'fps', 'fourcc'}
+    if set(req) != keys | {'deviceId'} or type(req['width']) is not int or type(req['height']) is not int or type(req['fps']) not in (int, float):
+        return _video_fail('invalid')
+    if req['deviceId'] != SERIAL:
+        return _video_fail('noCard')
+    if not _card['video']:
+        return _video_fail(_card['videoReason'])
+    if _card['busy']:
+        return _video_fail('busy')
+    if _card['fail']:
+        return _video_fail('failed')
+    if not any(f['fourcc'] == req['fourcc'] and s['width'] == req['width'] and s['height'] == req['height']
+               and any(abs(fps - req['fps']) < .05 for fps in s['fps']) for f in FORMATS for s in f['sizes']):
+        return _video_fail('invalid')
+    _card['format'] = {k: req[k] for k in keys}
+    return {'code': 200, 'status': 1, 'message': MESSAGES['controlsaved'], 'data': _card['format'].copy()}
 
 
 def _control(req):
@@ -515,7 +546,7 @@ def _control(req):
 
 def _fake_state(req):
     """fake only: what the "card" reports"""
-    allowed = {'firmware': str, 'video': bool, 'videoReason': str, 'controlsReadOnly': bool, 'signal': bool, 'hdr': bool, 'lighting': bool, 'native': bool, 'busy': bool, 'fail': bool, 'autoVrrRemembered': bool}
+    allowed = {'firmware': str, 'video': bool, 'videoReason': str, 'controlsReadOnly': bool, 'signal': bool, 'hdr': bool, 'lighting': bool, 'native': bool, 'busy': bool, 'fail': bool, 'failPreset': bool, 'autoVrrRemembered': bool}
     for k, v in req.items():
         if k not in allowed or type(v) is not allowed[k] or (k == 'videoReason' and v not in VIDEO_REASONS):
             return {'code': 200, 'status': 0, 'message': MESSAGES['invalid']}
@@ -552,4 +583,5 @@ def write(path, req):
         if path == '/api/ui/capture/mode': return _mode(req)
         if path == '/api/ui/capture/rgb': return _rgb(req)
         if path == '/api/ui/capture/control': return _control(req)
+        if path == '/api/ui/capture/format': return _set_format(req)
     return None
