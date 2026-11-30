@@ -112,6 +112,12 @@ function interp(pts, x) {
   for (let i = 0; i < s.length - 1; i++) if (x >= s[i].x && x <= s[i + 1].x) return s[i].y + ((x - s[i].x) / (s[i + 1].x - s[i].x || 1)) * (s[i + 1].y - s[i].y);
   return 0;
 }
+// Crop the interpolated curve, preserving the real coordinates of stored points.
+function visiblePoints(pts, lo, hi) {
+  if (!pts.length) return [];
+  const sorted = [...pts].sort((a, b) => a.x - b.x);
+  return [{ x: lo, y: interp(sorted, lo) }, ...sorted.filter((p) => p.x > lo && p.x < hi), { x: hi, y: interp(sorted, hi) }];
+}
 const stepAt = (steps, x) => steps.find((s) => x >= s.min && x < s.max) || (x >= (steps.at(-1)?.max ?? 0) ? steps.at(-1) : steps[0]);
 // what the driver really sends: fans below 20 % run at 20 % unless Zero RPM
 const effective = (pct, pump, zero) => (pct != null && !pump && pct < 20 && !zero ? 20 : pct);
@@ -131,7 +137,7 @@ function axisOf(sensor, xs) {
 }
 function geom(V, lo, hi) {
   const W = V.w - V.l - V.r, H = V.h - V.t - V.b;
-  return { W, H, X: (x) => V.l + ((Math.max(lo, Math.min(hi, x)) - lo) / (hi - lo)) * W, Y: (y) => V.t + (1 - Math.max(0, Math.min(100, y)) / 100) * H };
+  return { W, H, X: (x) => V.l + ((x - lo) / (hi - lo)) * W, Y: (y) => V.t + (1 - Math.max(0, Math.min(100, y)) / 100) * H };
 }
 // o: { size, pts | steps, sensor, cur, val, sel, editable, protect }
 function chartSvg(o) {
@@ -157,14 +163,15 @@ function chartSvg(o) {
   }
   let line = '';
   if (o.pts?.length) {
-    const s = o.pts;
+    const s = visiblePoints(o.pts, lo, hi);
     const d = [`M${V.l} ${Y(s[0].y)}`, ...s.map((p) => `L${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)}`), `L${V.l + W} ${Y(s.at(-1).y)}`].join(' ');
     line = `<path d="${d} L${V.l + W} ${V.t + H} L${V.l} ${V.t + H} Z" fill="url(#cvf-${o.size || 'small'})"/><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="${o.size === 'big' ? 2 : 1.6}" stroke-linejoin="round"/>`;
     // wide invisible stroke along the line: the place where a click adds a point (the "+" cursor shows it)
     if (o.editable) line += `<path class="cv-hitline" d="${d}" data-hitline/>`;
     // points: small solid dots with a ring; the chosen one gets a soft halo and a value tag (temperature · %)
-    if (o.editable && !o.flat) line += s.map((p, i) => {
-      const out = p.x < lo || p.x > hi, sel = i === o.sel, cx = X(p.x), cy = Y(p.y);
+    if (o.editable && !o.flat) line += o.pts.map((p, i) => {
+      if (p.x < lo || p.x > hi) return '';
+      const sel = i === o.sel, cx = X(p.x), cy = Y(p.y);
       let tag = '';
       if (sel) {
         const txt = `${Math.round(toU(p.x))}° · ${p.y} %`, th = V.fs + 10, tw = txt.length * V.fs * 0.56 + 16;
@@ -172,12 +179,16 @@ function chartSvg(o) {
         const tx = Math.max(V.l, Math.min(V.w - V.r - tw, cx - tw / 2));
         tag = `<g class="cv-tag"><rect x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" width="${tw.toFixed(1)}" height="${th}" rx="${th / 2}"/><text x="${(tx + tw / 2).toFixed(1)}" y="${(ty + th / 2 + V.fs / 3).toFixed(1)}" text-anchor="middle" font-size="${V.fs}">${esc(txt)}</text></g>`;
       }
-      return `<g class="cv-pt ${sel ? 'sel' : ''} ${out ? 'out' : ''}" data-pt="${i}"><circle class="hit" cx="${cx}" cy="${cy}" r="14"/>${sel ? `<circle class="halo" cx="${cx}" cy="${cy}" r="${V.dot + 6}"/>` : ''}<circle class="dot" cx="${cx}" cy="${cy}" r="${V.dot}"/>
+      return `<g class="cv-pt ${sel ? 'sel' : ''}" data-pt="${i}"><circle class="hit" cx="${cx}" cy="${cy}" r="14"/>${sel ? `<circle class="halo" cx="${cx}" cy="${cy}" r="${V.dot + 6}"/>` : ''}<circle class="dot" cx="${cx}" cy="${cy}" r="${V.dot}"/>
         ${tag}</g>`;
     }).join('');
   } else if (o.steps?.length) {
-    const d = o.steps.map((s, i) => `${i ? 'L' : 'M'}${X(s.min).toFixed(1)} ${Y(s.v).toFixed(1)} L${X(s.max).toFixed(1)} ${Y(s.v).toFixed(1)}`).join(' ');
+    const d = o.steps.filter((s) => s.max > lo && s.min < hi).map((s, i) => `${i ? 'L' : 'M'}${X(Math.max(lo, s.min)).toFixed(1)} ${Y(s.v).toFixed(1)} L${X(Math.min(hi, s.max)).toFixed(1)} ${Y(s.v).toFixed(1)}`).join(' ');
     line = `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.8"/>`;
+  }
+  if (o.protect && o.protect > lo && o.protect < hi) {
+    // Red is the protection override; blue remains the configured, editable curve.
+    line += `<path d="M${X(o.protect)} ${Y(100)} H${X(hi)}" fill="none" stroke="var(--hot)" stroke-width="3" pointer-events="none"/>`;
   }
   return `<svg class="chart cv-chart ${o.size === 'big' ? 'big' : ''} ${o.editable ? 'edit' : ''} ${o.flat ? 'flat' : ''}" viewBox="0 0 ${V.w} ${V.h}" role="img" aria-label="${esc(t('fans.curve'))}" data-cv-svg data-lo="${lo}" data-hi="${hi}" data-size="${o.size || 'small'}">
     <defs><linearGradient id="cvf-${o.size || 'small'}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f66e8" stop-opacity=".22"/><stop offset="1" stop-color="#4f66e8" stop-opacity="0"/></linearGradient></defs>
@@ -188,7 +199,7 @@ function chartSvg(o) {
 const SENSOR_HEAT = { 0: 'cpu', 1: 'gpu', 2: 'liquid', 3: 'drive', 5: 'cpu', 8: 'gpu', 10: 'psu', 11: 'gpu' };
 export const sensorHeatKind = (x) => SENSOR_HEAT[typeof x === 'object' && x ? x.sensor : x] || 'air';
 function markSvg(V, X, Y, H, cur, val, kind) {
-  if (cur == null || !(cur > 0) || val == null) return '';
+  if (cur == null || !(cur > 0) || val == null || X(cur) < V.l || X(cur) > V.w - V.r) return '';
   // faint drop line, dot with a ring in the card colour so it sits on the line cleanly
   return `<line x1="${X(cur)}" x2="${X(cur)}" y1="${Y(val)}" y2="${V.t + H}" stroke="${heat(cur, kind)}" stroke-dasharray="2 3" opacity=".55"/><circle cx="${X(cur)}" cy="${Y(val)}" r="${V.dot}" fill="${heat(cur, kind)}" stroke="#2a2c30" stroke-width="2"/>`;
 }
@@ -197,11 +208,17 @@ export function miniCurve(name, pump) {
   const pts = ptsOf(name, pump ? 0 : 1);
   if (!pts.length) return '<span class="cv-mini"></span>';
   const w = 64, h = 22, X = (x) => ((Math.max(20, Math.min(100, x)) - 20) / 80) * w, Y = (y) => h - 1 - (y / 100) * (h - 2);
-  const d = [`M0 ${Y(pts[0].y)}`, ...pts.map((p) => `L${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)}`), `L${w} ${Y(pts.at(-1).y)}`].join(' ');
+  const visible = visiblePoints(pts, 20, 100);
+  const d = [`M0 ${Y(visible[0].y)}`, ...visible.map((p) => `L${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)}`), `L${w} ${Y(visible.at(-1).y)}`].join(' ');
   return `<svg class="cv-mini" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d} L${w} ${h} L0 ${h} Z" fill="rgba(79,102,232,.18)"/><path d="${d}" fill="none" stroke="var(--accent-hi)" stroke-width="1.2"/></svg>`;
 }
 
 /* ================================================================ overview side card */
+const coolingProtected = (serial) => !sources?.manual && store.data[serial]?.IsCritical;
+// Coolant protection point of the editor's chart: only a LINK hub with an AIO channel is protected (the driver
+// looks at channels with AIO=true only), so a custom loop with an XD5/XD6 pump gets neither the band nor the hint.
+const protectPoint = (dev, fixed) => !sources?.manual && !fixed && ed.sensor?.sensor === 2 && dev.template === 'lsh.html' &&
+  channelsOf(store.data[dev.serial]).some((c) => c.AIO) ? 57 : 0;
 // the current setting of a fan, read-only, with "Anpassen"
 export function summaryCard(dev, s) {
   const p = profs?.[s.profile], pump = isPump(s);
@@ -210,16 +227,16 @@ export function summaryCard(dev, s) {
   let chart;
   if (graphMode() || isFixed(s.profile)) {
     const pts = ptsOf(s.profile, pump ? 0 : 1);
-    chart = chartSvg({ pts, sensor: sd?.sensor, cur: tc, val: tc != null ? interp(pts, tc) : null });
+    chart = chartSvg({ pts, sensor: sd?.sensor, cur: tc, val: tc != null ? (coolingProtected(dev.serial) ? 100 : interp(pts, tc)) : null });
   } else {
     const steps = (p?.profiles || []).map((x) => ({ min: x.min, max: x.max, v: x[pump ? 'pump' : 'fans'] }));
-    chart = chartSvg({ steps, sensor: sd?.sensor, cur: tc, val: tc != null ? stepAt(steps, tc)?.v : null });
+    chart = chartSvg({ steps, sensor: sd?.sensor, cur: tc, val: tc != null ? (coolingProtected(dev.serial) ? 100 : stepAt(steps, tc)?.v) : null });
   }
   // chart, then four values in a 2 × 2 grid: what drives the curve (sensor, duty) above, what the fan does below
   return `<div class="cv-sum" data-cv-sum>
     ${chart}
     <div class="cv-metrics">
-      <div class="cv-mpair" data-cv-now>${liveText(s, p, tc, pump)}</div>
+      <div class="cv-mpair" data-cv-now>${liveText(dev, s, p, tc, pump)}</div>
       ${metric(t('curve.speed'), `<i data-s-rpm>${s.rpm ?? 0}</i>`, t('unit.rpm'))}
       ${metric(t('curve.temp'), `<i data-s-temp style="color:${heat(s.temperature, chanHeatKind(s))}">${fmtT(s.temperature)}</i>`, tUnit())}
     </div>
@@ -229,7 +246,8 @@ export function summaryCard(dev, s) {
 const liveParts = (parts) => parts.map((x) => `<span>${x}</span>`).join('');
 const metric = (label, value, unit = '', title = '') => `<div class="cv-m" ${title ? `title="${esc(title)}"` : ''}><span>${esc(label)}</span><b>${value}${unit ? `<small>${esc(unit)}</small>` : ''}</b></div>`;
 // what drives the curve: the sensor's temperature and the resulting duty (fixed profiles: "fixed" and the %)
-function liveText(s, p, tc, pump) {
+function liveText(dev, s, p, tc, pump) {
+  if (coolingProtected(dev.serial)) return metric(t('sum.control'), esc(t('curve.protectActive'))) + metric(t('sum.duty'), 100, '%');
   if (isFixed(s.profile)) return metric(t('sum.control'), esc(t('sum.fixed'))) + metric(t('sum.duty'), fixedValue(s.profile), '%');
   const sens = t(`sens.${p?.sensor ?? 0}`);
   if (tc == null) return metric(sens, '–', '', t('curve.nowUnknown')) + metric(t('sum.duty'), '–');
@@ -240,11 +258,11 @@ export function updateSummaryLive(root, dev, s) {
   if (!root) return;
   const p = profs?.[s.profile], pump = isPump(s);
   const tc = isFixed(s.profile) ? null : sensorNow(sensorOfProfile(p), dev);
-  const info = $('[data-cv-now]', root); if (info) info.innerHTML = liveText(s, p, tc, pump);
+  const info = $('[data-cv-now]', root); if (info) info.innerHTML = liveText(dev, s, p, tc, pump);
   const svg = $('svg[data-cv-svg]', root); if (!svg || tc == null) return;
   const V = SIZES[svg.dataset.size], { H, X, Y } = geom(V, +svg.dataset.lo, +svg.dataset.hi);
   const val = graphMode() ? interp(ptsOf(s.profile, pump ? 0 : 1), tc) : stepAt((p?.profiles || []).map((x) => ({ min: x.min, max: x.max, v: x[pump ? 'pump' : 'fans'] })), tc)?.v;
-  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, val, sensorHeatKind(sensorOfProfile(p)));
+  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, coolingProtected(dev.serial) ? 100 : val, sensorHeatKind(sensorOfProfile(p)));
 }
 
 /* ================================================================ sensor fields */
@@ -372,12 +390,12 @@ function drawEditor(dev, s, fans, assign) {
   const pumpMin = ed.pump ? 50 : 20;
   const fixed = ed.base === 'fixed';
   const tc = fixed ? null : sensorNow(ed.sensor, dev);
-  const protect = !fixed && ed.sensor?.sensor === 2 && dev.template === 'lsh.html' ? 57 : 0;
+  const protect = protectPoint(dev, fixed);
   const step = !graphMode() && !fixed;
   const stepsV = ed.steps.map((x) => ({ min: x.min, max: x.max, v: x[ed.pump ? 'pump' : 'fans'] }));
   const val = tc == null ? null : step ? stepAt(stepsV, tc)?.v : interp(ed.pts, tc);
-  const chart = step ? chartSvg({ size: 'big', steps: stepsV, sensor: ed.sensor?.sensor, cur: tc, val, protect })
-    : chartSvg({ size: 'big', pts: ed.pts, sensor: fixed ? 0 : ed.sensor?.sensor, cur: tc, val, sel: ed.sel, editable: true, flat: fixed, protect });
+  const chart = step ? chartSvg({ size: 'big', steps: stepsV, sensor: ed.sensor?.sensor, cur: tc, val: coolingProtected(dev.serial) ? 100 : val, protect })
+    : chartSvg({ size: 'big', pts: ed.pts, sensor: fixed ? 0 : ed.sensor?.sensor, cur: tc, val: coolingProtected(dev.serial) ? 100 : val, sel: ed.sel, editable: true, flat: fixed, protect });
   const chips = [...builtinNames().map((k) => [k, profLabel(k)]), ['fixed', t('curve.modeFixed')], ...own.map((k) => [k, k])];
   const used = isOwn() ? usersOf(ed.base) : [];
   const primary = ed.base === 'new' ? t('curve.createAssign') : isOwn() ? (dirtyPts() || dirtySensor() ? t('curve.saveAssign') : t('curve.apply')) : t('curve.apply');
@@ -400,6 +418,7 @@ function drawEditor(dev, s, fans, assign) {
         </div>
         ${fixed ? '' : `<p class="small cv-sensinfo">${t(`sensInfo.${ed.sensor?.sensor ?? 0}`)}</p>`}
         <div class="cv-chartbox">${chart}</div>
+        ${protect ? `<p class="small">${t('curve.protectHint', { on: r1(toU(57)), off: r1(toU(52)), unit: tUnit() })}</p>` : ''}
         ${fixed ? `<div class="cv-fixedrow"><span>${ed.pump ? t('curve.pumpSpeed') : t('curve.fanSpeed')}</span>${ui.slider(pumpMin, 100, ed.fixedV, t('curve.fixed'), ' %', 5, 'data-cv-fixed')}</div>
           <p class="small">${ed.pump ? t('curve.fixedPumpHint') : t('curve.fixedHint')}</p>`
           : step ? `<div class="cv-steps">${ed.steps.map((x, i) => `<label class="cv-step"><span>${Math.round(toU(x.min))}–${x.max >= 200 ? '…' : Math.round(toU(x.max))} ${tUnit()}</span>
@@ -451,6 +470,8 @@ const CV_ICO = Object.fromEntries(Object.entries({
 // the sensor itself is shown in its select next to it
 function editorLiveText(s, tc, val) {
   const rpm = `${s.rpm ?? 0} ${t('unit.rpm')}`;
+  // The driver's protection state overrides even a fixed setting or an unsaved preview.
+  if (coolingProtected(ed.serial)) return liveParts([...(tc == null ? [] : [`${r1(toU(tc))} ${tUnit()}`]), t('curve.protect'), rpm]);
   if (ed.base === 'fixed') return liveParts([`${ed.fixedV} %`, rpm]);
   if (tc == null) return liveParts([t('curve.nowUnknown')]);
   const zero = ed.base === 'new' ? ed.zero : profs?.[ed.base]?.zeroRpm;
@@ -464,7 +485,7 @@ function updateEditorLive(root, dev, s) {
   const info = $('[data-cv-now]', root); if (info) info.innerHTML = editorLiveText(s, tc, val);
   const svg = $('svg[data-cv-svg]', root); if (!svg) return;
   const V = SIZES[svg.dataset.size], { H, X, Y } = geom(V, +svg.dataset.lo, +svg.dataset.hi);
-  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, val, sensorHeatKind(ed.sensor));
+  const m = $('[data-cv-mark]', svg); if (m) m.innerHTML = markSvg(V, X, Y, H, tc, coolingProtected(dev.serial) ? 100 : val, sensorHeatKind(ed.sensor));
 }
 
 function bindEditor(dev, s, fans, assign) {
@@ -555,7 +576,7 @@ function redrawChart(root, dev) {
   const svg = $('svg[data-cv-svg]', root); if (!svg) return;
   const fixed = ed.base === 'fixed';
   const tmp = document.createElement('div');
-  const protect = !fixed && ed.sensor?.sensor === 2 && dev.template === 'lsh.html' ? 57 : 0;
+  const protect = protectPoint(dev, fixed);
   tmp.innerHTML = chartSvg({ size: 'big', pts: ed.pts, sensor: fixed ? 0 : ed.sensor?.sensor, sel: ed.sel, editable: true, flat: fixed, protect, cur: null, val: null });
   svg.innerHTML = tmp.firstElementChild.innerHTML;
   const pt = ed.pts[ed.sel];

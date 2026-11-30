@@ -105,6 +105,7 @@ type TemperatureProbe struct {
 }
 
 type Device struct {
+	identifyRGB       rgb.Identify
 	dev               *usb.Device
 	ProductId         uint16
 	Manufacturer      string                    `json:"manufacturer"`
@@ -905,7 +906,7 @@ func (d *Device) setDeviceColor() {
 	}
 
 	buffer = rgb.SetColor(reset)
-	d.transfer(cmdSetColor, buffer)
+	d.writeColor(buffer)
 
 	// OpenRGB
 	if d.DeviceProfile.OpenRGBIntegration {
@@ -1115,6 +1116,10 @@ func (d *Device) setDeviceColor() {
 func (d *Device) writeColor(data []byte) {
 	d.deviceLock.Lock()
 	defer d.deviceLock.Unlock()
+	d.writeIdentifyFrame(0, d.identifyRGB.Frame(0, data))
+}
+
+func (d *Device) writeIdentifyFrame(_ byte, data []byte) {
 	d.transfer(cmdSetColor, data)
 }
 
@@ -1976,6 +1981,7 @@ func (d *Device) startQueueWorker() {
 				return
 			}
 
+			data = d.identifyRGB.Frame(0, data)
 			d.transfer(cmdSetColor, data)
 			d.deviceLock.Unlock()
 			time.Sleep(20 * time.Millisecond)

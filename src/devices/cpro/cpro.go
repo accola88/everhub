@@ -78,6 +78,7 @@ type RailVoltage struct {
 }
 
 type Device struct {
+	identifyRGB             rgb.Identify
 	dev                     *hid.Device
 	Manufacturer            string                    `json:"manufacturer"`
 	Product                 string                    `json:"product"`
@@ -2539,6 +2540,14 @@ func (d *Device) writeColor(data []byte, lightChannels int, portId byte) {
 		return
 	}
 
+	if lightChannels < 0 || len(data) < lightChannels*3 {
+		return
+	}
+	d.writeIdentifyFrame(portId, d.identifyRGB.Frame(portId, data[:lightChannels*3]))
+}
+
+func (d *Device) writeIdentifyFrame(portId byte, data []byte) {
+	lightChannels := len(data) / 3
 	if _, err := d.transfer(cmdPortState, []byte{portId, 0x02}); err != nil {
 		return
 	}

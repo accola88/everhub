@@ -67,6 +67,8 @@ type Devices struct {
 }
 
 type Device struct {
+	identifyRGB             rgb.Identify
+	identifyLock            sync.Mutex
 	dev                     *hid.Device
 	Manufacturer            string                    `json:"manufacturer"`
 	Product                 string                    `json:"product"`
@@ -1578,6 +1580,17 @@ func (d *Device) writeColor(data []byte, lightChannels int) {
 		return
 	}
 
+	d.identifyLock.Lock()
+	defer d.identifyLock.Unlock()
+
+	if lightChannels < 0 || len(data) < lightChannels*3 {
+		return
+	}
+	d.writeIdentifyFrame(0, d.identifyRGB.Frame(0, data[:lightChannels*3]))
+}
+
+func (d *Device) writeIdentifyFrame(_ byte, data []byte) {
+	lightChannels := len(data) / 3
 	// Packets are sent like:
 	// 50 packets of red, 50 packets on green, 50 packets of blue
 	// Repeat until the buffer is empty.

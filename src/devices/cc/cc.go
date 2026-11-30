@@ -275,6 +275,7 @@ type Devices struct {
 
 // Device struct contains primary device data
 type Device struct {
+	identifyRGB         rgb.Identify
 	Debug               bool
 	dev                 *hid.Device
 	lcd                 *hid.Device
@@ -3498,6 +3499,10 @@ func (d *Device) writeColor(data []byte) {
 		return
 	}
 
+	d.writeIdentifyFrame(0, d.identifyRGB.Frame(0, data))
+}
+
+func (d *Device) writeIdentifyFrame(_ byte, data []byte) {
 	buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 	binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))
 	copy(buffer[headerWriteSize:headerWriteSize+len(dataTypeSetColor)], dataTypeSetColor)
@@ -3551,6 +3556,7 @@ func (d *Device) writeColorCluster(data []byte, _ int) {
 		return
 	}
 
+	data = d.identifyRGB.Frame(0, data)
 	buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 	binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))
 	copy(buffer[headerWriteSize:headerWriteSize+len(dataTypeSetColor)], dataTypeSetColor)
@@ -3596,6 +3602,7 @@ func (d *Device) startQueueWorker() {
 				return
 			}
 
+			data = d.identifyRGB.Frame(0, data)
 			buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 			binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))
 			copy(buffer[headerWriteSize:headerWriteSize+len(dataTypeSetColor)], dataTypeSetColor)

@@ -226,6 +226,7 @@ type Device struct {
 	PortProtection         map[uint8]int
 	GlobalBrightness       float64
 	IsCritical             bool
+	coolingRevision        uint64
 	FirmwareInternal       []int
 	CpuTemp                float32
 	GpuTemp                float32
@@ -243,6 +244,15 @@ type Device struct {
 	lcdTimer               *time.Ticker
 	mutex                  sync.Mutex
 	mutexLcd               sync.Mutex
+	identifyFrame          []byte
+	identifyStart          int
+	identifyEnd            int
+	identifyUntil          time.Time
+	identifyTick           int
+	identifyGeneration     uint64
+	identifyWrite          func(frame []byte)
+	speedCommandLock       sync.Mutex
+	speedWriter            func(buffer []byte) []byte
 	deviceLock             sync.Mutex
 	lcdDevices             map[string]*LCD
 	LinkAdapter            []LinkAdapter
@@ -3346,6 +3356,7 @@ func (d *Device) updateDeviceSpeed() {
 	go func() {
 		tmp := make(map[int]string)
 		channelSpeeds := map[int]byte{}
+		var coolingRevision uint64
 
 		keys := make([]int, 0)
 		for k := range d.Devices {
@@ -3359,6 +3370,9 @@ func (d *Device) updateDeviceSpeed() {
 		for {
 			select {
 			case <-d.timerSpeed.C:
+				if d.speedLoopProtection(&coolingRevision, tmp, channelSpeeds) {
+					continue
+				}
 				for _, k := range keys {
 					var temp float32 = 0
 					profiles := temperatures.GetTemperatureProfile(d.Devices[k].Profile)
@@ -3615,7 +3629,16 @@ func (d *Device) setDefaults() {
 
 // setSpeed will generate a speed buffer and send it to a device
 func (d *Device) setSpeed(data map[int]byte, mode uint8) {
+	d.speedCommandLock.Lock()
+	defer d.speedCommandLock.Unlock()
+
 	if d.Exit {
+		return
+	}
+	// Check at the point of use so even an already evaluated profile cannot
+	// lower the speed after protection activates.
+	data, mode = d.speedForWrite(data, mode)
+	if len(data) == 0 {
 		return
 	}
 
@@ -3637,14 +3660,14 @@ func (d *Device) setSpeed(data map[int]byte, mode uint8) {
 	}
 
 	// Validate device response. In case of error, repeat packet
-	response := d.write(modeSetSpeed, dataTypeSetSpeed, buffer)
+	response := d.writeSpeed(buffer)
 	if len(response) >= 4 {
 		if response[3] != 0x00 {
 			m := 0
 			for {
 				m++
-				response = d.write(modeSetSpeed, dataTypeSetSpeed, buffer)
-				if response[3] == 0x00 || m > 20 {
+				response = d.writeSpeed(buffer)
+				if len(response) < 4 || response[3] == 0x00 || m > 20 {
 					break
 				}
 				time.Sleep(100 * time.Millisecond)
@@ -3874,49 +3897,6 @@ func (d *Device) getDeviceData() {
 		formatted := common.FormatTwoDecimals(powerOut)
 		d.Devices[psuDeviceId].PowerOut = math.Round(powerOut*100) / 100
 		d.Devices[psuDeviceId].PowerOutString = formatted
-	}
-}
-
-// protectLiquidCooler will try to protect your liquid cooler when the temperature reaches critical point
-func (d *Device) protectLiquidCooler() {
-	for _, device := range d.Devices {
-		if device.AIO {
-			if device.Temperature > float32(criticalAioCoolantTemp) {
-				if d.IsCritical == false {
-					d.IsCritical = true
-					d.DeviceProfile.LCDMode = 0
-					for _, devCritical := range d.Devices {
-						d.Devices[devCritical.ChannelId].Profile = "aioCriticalTemperature"
-						if devCritical.LedChannels > 0 {
-							d.Devices[devCritical.ChannelId].RGB = "colorpulse"
-						}
-					}
-					if d.activeRgb != nil {
-						d.activeRgb.Exit <- true
-						d.activeRgb = nil
-					}
-					d.setDeviceColor()
-				}
-			} else {
-				if d.IsCritical == true {
-					if device.Temperature < float32(criticalAioCoolantTemp-5) {
-						d.IsCritical = false
-						d.DeviceProfile.LCDMode = d.OriginalProfile.LCDMode
-						for _, devCritical := range d.Devices {
-							d.Devices[devCritical.ChannelId].Profile = d.OriginalProfile.SpeedProfiles[devCritical.ChannelId]
-							if devCritical.LedChannels > 0 {
-								d.Devices[devCritical.ChannelId].RGB = d.OriginalProfile.RGBProfiles[devCritical.ChannelId]
-							}
-						}
-						if d.activeRgb != nil {
-							d.activeRgb.Exit <- true
-							d.activeRgb = nil
-						}
-						d.setDeviceColor()
-					}
-				}
-			}
-		}
 	}
 }
 
@@ -5836,9 +5816,16 @@ func (d *Device) writeColor(data []byte) {
 	d.deviceLock.Lock()
 	defer d.deviceLock.Unlock()
 
+	d.rememberIdentifyFrame(data)
+	d.writeColorLocked(data)
+}
+
+// Caller holds deviceLock. Timed identification reuses the latest original frame.
+func (d *Device) writeColorLocked(data []byte) {
 	if d.Exit {
 		return
 	}
+	data = d.identifyOverlay(data)
 
 	buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 	binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))
@@ -5916,6 +5903,9 @@ func (d *Device) writeColorCluster(data []byte, _ int) {
 		rgb.ModifyBrightnessSlice(data, d.GlobalBrightness)
 	}
 
+	d.rememberIdentifyFrame(data)
+	data = d.identifyOverlay(data)
+
 	buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 	binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))
 	copy(buffer[headerWriteSize:headerWriteSize+len(dataTypeSetColor)], dataTypeSetColor)
@@ -5983,6 +5973,9 @@ func (d *Device) startQueueWorker() {
 			if d.GlobalBrightness != 0 {
 				rgb.ModifyBrightnessSlice(data, d.GlobalBrightness)
 			}
+
+			d.rememberIdentifyFrame(data)
+			data = d.identifyOverlay(data)
 
 			buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 			binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))

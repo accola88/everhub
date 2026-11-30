@@ -184,7 +184,7 @@ main { min-width: 0; padding: 24px 40px 56px; }
 .set .ctl { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 .set .ro { color: var(--text-2); }
 .set .slider-wrap { display: flex; align-items: center; gap: 10px; width: 220px; }
-.set .slider-wrap output { width: 40px; text-align: right; color: var(--text-2); font-size: 13px; }
+.set .slider-wrap output { min-width: 40px; flex: none; white-space: nowrap; text-align: right; color: var(--text-2); font-size: 13px; }   /* "100 %" never wraps */
 
 /* Controls ------------------------------------------------------------ */
 input[type=range] {
@@ -476,6 +476,9 @@ small.u { color: var(--muted); font-size: 11.5px; margin-left: 2px; }
 /* Arrange mode ---------------------------------------------------------- */
 .arrange-bar { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
 .arrange-bar .hint { margin-right: 6px; }
+.identify-mode { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.side .identify-mode { justify-content: space-between; }
+[data-identify-ports] { margin-top: 16px; }
 .group-head .arrange-bar + a { margin-left: 12px; }
 .tile { position: relative; }
 .tile.edit { cursor: grab; padding-left: 26px; border-color: var(--hairline); user-select: none; }
@@ -1666,3 +1669,9 @@ a.item { text-decoration: none; }
 .rail-foot .item.rail-logout:disabled { opacity: .6; cursor: default; }
 .about a { color: var(--text-2); text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; transition: color .2s var(--ease); }
 .about a:hover { color: var(--text); text-decoration-color: var(--muted); }
+
+/* Device category artwork is a placeholder until a model drawing exists. */
+.device-art { grid-column: 1 / -1; margin: 0 auto 8px; display: grid; justify-items: center; gap: 6px; color: var(--muted); }
+.device-art .ico { width: 76px; height: 76px; stroke-width: .8; }
+.device-art img { width: min(220px, 65vw); height: auto; }
+.device-art figcaption { font-size: 12px; }

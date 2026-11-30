@@ -51,6 +51,7 @@ height, effect menu opens downwards.
   and `/api/ui/temperatures/sensor` in memory and lays them over the real profile list; `GET /api/ui/temperatures/sources`
   is emulated (probes, HWMON, drives, GPU). `POST /__steps {"on":true}` pretends `graphProfiles` is off (step profiles).
   `pw/curves.js` tests presets, fixed %, new curve, point editing, sensor change, pump curve, delete and step profiles.
+- Fan identification (individually addressable cooling RGB channels): `pw/identify.cjs [BASE]` checks the arrange and RGB switches, mouse hold and release, and separate RGB ports without changing hardware (identify requests are intercepted). `go test -race ./src/rgb ./src/devices/lsh ./src/server` checks frame isolation, restoration of the latest effect, topology changes, brightness limits, AIO protection and request validation.
 - Macros (`pw/macact.js`): the devserver emulates `src/macro` + requests.go of upstream 0.9.5 (typing delay / jitter of text steps, keys closed up after a
   delete); `POST /__macro_gap {macroId, macroIndex}` removes a step without closing the gap, like a macro saved by an older version.
 - `gen_layouts.py <repo> [--write]` – adds the keyboard languages the backend already has (BE, DE, ES, FR, IT, SE/SV, UK) to every

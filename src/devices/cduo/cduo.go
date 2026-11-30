@@ -198,6 +198,7 @@ type Devices struct {
 }
 
 type Device struct {
+	identifyRGB        rgb.Identify
 	Debug              bool
 	dev                *hid.Device
 	Manufacturer       string                    `json:"manufacturer"`
@@ -2919,6 +2920,10 @@ func (d *Device) writeColor(data []byte) {
 	d.deviceLock.Lock()
 	defer d.deviceLock.Unlock()
 
+	d.writeIdentifyFrame(0, d.identifyRGB.Frame(0, data))
+}
+
+func (d *Device) writeIdentifyFrame(_ byte, data []byte) {
 	buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 	binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))
 	copy(buffer[headerWriteSize:headerWriteSize+len(dataTypeSetColor)], dataTypeSetColor)
@@ -2971,6 +2976,7 @@ func (d *Device) writeColorCluster(data []byte, _ int) {
 		return
 	}
 
+	data = d.identifyRGB.Frame(0, data)
 	buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 	binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))
 	copy(buffer[headerWriteSize:headerWriteSize+len(dataTypeSetColor)], dataTypeSetColor)
@@ -3016,6 +3022,7 @@ func (d *Device) startQueueWorker() {
 				return
 			}
 
+			data = d.identifyRGB.Frame(0, data)
 			buffer := make([]byte, len(dataTypeSetColor)+len(data)+headerWriteSize)
 			binary.LittleEndian.PutUint16(buffer[0:2], uint16(len(data)+2))
 			copy(buffer[headerWriteSize:headerWriteSize+len(dataTypeSetColor)], dataTypeSetColor)

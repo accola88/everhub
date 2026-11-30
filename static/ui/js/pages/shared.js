@@ -2,6 +2,7 @@
 import { $, $$, esc, heat, chanHeatKind, toast, act, fmtT, tUnit } from '../core.js';
 import { t } from '../i18n.js';
 import { api, post } from '../api.js';
+import { identifyAttrs, identifySwitch, bindIdentify } from './identify.js';
 import { store, refreshDevice, go } from '../app.js';
 
 /* channels of a device JSON (fans, pumps, probes, LED ports, memory modules) sorted by id */
@@ -77,8 +78,9 @@ export function orderedGroups(serial, data) {
   return { l, groups: l.groups.map((g) => ({ ...g, items: of(g.id) })), rest: of(null) };
 }
 
-function tile(serial, c, edit) {
-  return `<div class="tile ${edit ? 'edit' : ''}" data-serial="${esc(serial)}" data-ch="${c.channelId}" ${edit ? 'draggable="true"' : ''}>
+function tile(dev, c, edit) {
+  const serial = dev.serial;
+  return `<div class="tile ${edit ? 'edit' : ''}" data-serial="${esc(serial)}" data-ch="${c.channelId}" ${edit && !Object.keys(store.data[serial]?.rgbDevices || {}).length ? identifyAttrs(dev, c) : ''} ${edit ? 'draggable="true"' : ''}>
     ${edit ? '<span class="grip" aria-hidden="true"><svg width="8" height="14" viewBox="0 0 8 14"><g fill="currentColor"><circle cx="2" cy="2" r="1.2"/><circle cx="6" cy="2" r="1.2"/><circle cx="2" cy="7" r="1.2"/><circle cx="6" cy="7" r="1.2"/><circle cx="2" cy="12" r="1.2"/><circle cx="6" cy="12" r="1.2"/></g></svg></span>' : ''}
     <span class="t-name">${edit ? `<button type="button" class="rename" data-rename="${c.channelId}" title="${t('arrange.rename')}">${esc(chName(c))}<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>` : esc(chName(c))}</span>
     ${fanSvg(c, 28, 1.3)}
@@ -94,9 +96,24 @@ export function fanBoard(dev, _unused) {
     const header = gid === null
       ? (groups.length ? `<div class="fg-head"><span class="fg-title">${t('arrange.ungrouped')}</span></div>` : '')
       : `<div class="fg-head">${edit ? `<input class="fg-name" data-gname="${esc(gid)}" value="${esc(title)}" aria-label="${t('arrange.groupName')}"><button type="button" class="btn small" data-gdel="${esc(gid)}">${t('arrange.ungroup')}</button>` : `<span class="fg-title">${esc(title)}</span>`}</div>`;
-    return `<div class="fgroup ${edit ? 'edit' : ''}">${header}<div class="tiles" data-drop="${esc(gid ?? '')}">${items.map((c) => tile(dev.serial, c, edit)).join('')}${edit && !items.length ? `<div class="drop-hint">${t('arrange.dropHere')}</div>` : ''}</div></div>`;
+    return `<div class="fgroup ${edit ? 'edit' : ''}">${header}<div class="tiles" data-drop="${esc(gid ?? '')}">${items.map((c) => tile(dev, c, edit)).join('')}${edit && !items.length ? `<div class="drop-hint">${t('arrange.dropHere')}</div>` : ''}</div></div>`;
   };
-  return groups.map((g) => block(g.id, g.name, g.items)).join('') + block(null, '', rest);
+  const board = groups.map((g) => block(g.id, g.name, g.items)).join('') + block(null, '', rest);
+  if (!edit) return board;
+  const separate = !!Object.keys(data?.rgbDevices || {}).length;
+  const boardIds = new Set(boardChannels(data).map((c) => c.channelId));
+  const ports = (separate ? channelsOf({ devices: data.rgbDevices }) : channelsOf(data).filter((c) => !boardIds.has(c.channelId)))
+    .map((c) => [c, identifyAttrs(dev, c, separate)])
+    .filter(([, attrs]) => attrs)
+    .map(([c, attrs]) => `<div class="tile" ${attrs}><span class="t-name">${esc(chName(c))}</span></div>`);
+  for (const c of channelsOf(data).filter((item) => item.IsLinkAdapter)) {
+    for (const [id, part] of Object.entries(c.SubDevices || {})) {
+      const attrs = identifyAttrs(dev, c, false, +id);
+      if (attrs) ports.push(`<div class="tile" ${attrs}><span class="t-name">${esc(chName(c))} · ${esc(part.Name)} ${+id + 1}</span></div>`);
+    }
+  }
+  const rgbPorts = edit && ports.length ? `<div class="fgroup" data-identify-ports hidden><div class="fg-head"><span class="fg-title">${t('identify.ports')}</span></div><div class="tiles">${ports.join('')}</div></div>` : '';
+  return board + rgbPorts;
 }
 
 /* inline rename of a channel label: the element is swapped for a text field, Enter / leaving the field saves,
@@ -126,11 +143,12 @@ export function bindFanBoard(root, dev, rerender) {
   const bar = $('[data-arrange-bar]', root);
   if (bar) {
     bar.innerHTML = edit
-      ? `<span class="hint">${t('arrange.hint')}</span><button type="button" class="btn small" data-add-group>${t('arrange.addGroup')}</button><button type="button" class="btn small primary" data-arrange>${t('arrange.done')}</button>`
+      ? `<span class="hint">${t('arrange.hint')}</span>${identifySwitch(dev, 'arrange')}<button type="button" class="btn small" data-add-group>${t('arrange.addGroup')}</button><button type="button" class="btn small primary" data-arrange>${t('arrange.done')}</button>`
       : `<button type="button" class="btn small" data-arrange>${t('arrange.start')}</button>`;
   }
   $('[data-arrange]', root)?.addEventListener('click', () => { editing[serial] = !edit; rerender(); });
   if (!edit) return;
+  bindIdentify(root, dev, 'arrange');
   const l = layoutOf(serial, store.data[serial]);
   $('[data-add-group]', root)?.addEventListener('click', () => {
     l.groups.push({ id: `g${Date.now().toString(36)}`, name: t('arrange.newGroup') }); saveLayout(l); rerender();
