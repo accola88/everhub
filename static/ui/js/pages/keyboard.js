@@ -10,6 +10,7 @@ import { head, profileMenu, profileWrites } from './device.js';
 import { fxIcon } from '../fxicons.js';
 import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
 import { drawKeyboard } from './kbdraw.js';
+import { keyboardArt } from './kbart.js';
 import { isStudioView, viewSwitchHtml, bindViewSwitch } from './view-style.js';
 
 const selKeys = new Set();       // lighting: several keys
@@ -114,8 +115,7 @@ async function mountKeyboard(host, dev, d, kb, { sel, colors = true, changed = n
   const ok = await drawKeyboard(root, {
     cacheKey: `${dev.serial}|${p.Profile}|${p.Layout}|${keyMap.size}`, classicHtml: keyboardDom(d, kb),
     keyOf: (uid) => keyMap.get(uid) || {}, selKeys: sel, label: keyLabel, colors, changed,
-    skin: dev.template === 'k100.html' ? 'k100'
-      : /^(k70pro|k70max)\.html$/i.test(dev.template) ? 'k70-pro' : null, uids: [...keyMap.keys()]
+    art: keyboardArt(d.Template || dev.template, p.Layout)
   });
   if (!ok) root.innerHTML = `<link rel="stylesheet" href="/static/css/themes/default.css"><style>${FALLBACK_CSS}</style>${keyboardDom(d, kb, sel)}`;
   root.addEventListener('click', (e) => { const k = e.target.closest('[data-key]'); if (k) onKey(+k.dataset.key, e); });
@@ -248,14 +248,27 @@ function physicalKey(e, kb) {
 }
 // one listener for the whole UI; the current keyboard page hands in what a press should do
 let physHandler = null;
+// a modifier pressed alone is a key like any other, but it counts when it is let go without a click or another key in
+// between: held down for Ctrl / Shift + click it only adds keys to the selection
+let heldModifier = null;
+const isModifier = (e) => /^(Control|Shift|Alt|Meta)/.test(e.code);
 window.addEventListener('keydown', (e) => {
   if (!physHandler || e.repeat || e.defaultPrevented) return;
-  // shortcuts (Ctrl+R, Alt+Tab ...) stay with the browser; a modifier pressed alone is a key like any other
-  if ((e.ctrlKey || e.metaKey || e.altKey) && !/^(Control|Shift|Alt|Meta)/.test(e.code)) return;
   if (e.target.closest?.('input, select, textarea, [contenteditable], .menu, [role="menu"], [role="listbox"]')) return;
+  if (isModifier(e)) { heldModifier = e; return; }
+  heldModifier = null;
+  // shortcuts (Ctrl+R, Alt+Tab ...) stay with the browser
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!physHandler(e)) return;
   // keys that would scroll or press the focused button
   if (/^(Space|Enter|NumpadEnter|Arrow|Page|Home|End)/.test(e.code)) e.preventDefault();
+});
+window.addEventListener('pointerdown', () => { heldModifier = null; }, true);
+window.addEventListener('blur', () => { heldModifier = null; });
+window.addEventListener('keyup', (e) => {
+  const held = heldModifier;
+  heldModifier = null;
+  if (held && physHandler && e.code === held.code) physHandler(held);
 });
 function onPhysicalKey(host, kb, pick) {
   physHandler = (e) => {
@@ -299,6 +312,11 @@ async function renderLight(dev, d, kb) {
   // device-wide extras of some models, as further toolbar sections
   const extra = [];
   if (typeof p.BrightnessSlider === 'number' && has(dev, 'ChangeDeviceBrightnessValue')) extra.push(tbSec(DI.sun, t('light.brightness'), ui.slider(0, 100, p.BrightnessSlider, t('light.brightness'), ' %', 1, 'data-kbright'), 'kd-slider'));
+  // keyboards whose driver only knows brightness steps (K100, K70 PRO, VANGUARD ...): the steps it names, 0 = as the effect sets it
+  else if (has(dev, 'ChangeDeviceBrightness') && d.Brightness && typeof d.Brightness === 'object' && 'Brightness' in p) {
+    const steps = Object.entries(d.Brightness).sort(([a], [b]) => a - b).map(([v, l]) => [v, +v === 0 ? t('kb.brightFx') : l]);
+    extra.push(tbSec(DI.sun, t('light.brightness'), ui.seg(steps, p.Brightness, t('light.brightness'), 'data-kblevel'), '', `${t('light.brightness')} – ${t('kb.brightStepsHint')}`));
+  }
   if (has(dev, 'UpdateAutoBrightness') && 'AutoBrightness' in p) extra.push(tbSec(DI.auto, t('kb.autoBright'), ui.toggle(+p.AutoBrightness === 1, t('kb.autoBright'), 'data-kauto'), '', `${t('kb.autoBright')} – ${t('kb.autoBrightHint')}`));
   if (has(dev, 'ProcessSetKeyboardLiveSync')) extra.push(tbSec(DI.sync, t('kb.liveSync'), ui.toggle(!!p.KeyboardLiveSync, t('kb.liveSync'), 'data-ksync'), '', `${t('kb.liveSync')} – ${t('kb.liveSyncHint')}`));
   const last = [...selKeys].at(-1), lastKey = last !== undefined ? byId.get(last) : null;
@@ -526,6 +544,7 @@ async function renderLight(dev, d, kb) {
   }));
   let bt = null;
   $('[data-kbright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
+  $('[data-kblevel]')?.addEventListener('segchange', async (e) => { if (await act(post('/api/brightness', { deviceId: dev.serial, brightness: +e.detail }))) { await refreshDevice(dev.serial); rerender(); } });
   $('[data-kauto]')?.addEventListener('change', async (e) => { if (!await act(post('/api/keyboard/autoBrightness', { deviceId: dev.serial, autoBrightness: e.target.checked ? 1 : 0 }))) e.target.checked = !e.target.checked; else await refreshDevice(dev.serial); });
   $('[data-ksync]')?.addEventListener('change', async (e) => { if (!await act(post('/api/keyboard/liveSync', { deviceId: dev.serial, mode: e.target.checked ? 1 : 0 }))) e.target.checked = !e.target.checked; else await refreshDevice(dev.serial); });
   if (custom) {

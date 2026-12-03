@@ -918,6 +918,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             cur[str(req.get('channelId'))] = {'Enabled': bool(req.get('enabled')), 'LedChannels': req.get('ledChannels')}
             T['dev'].setdefault(dv, {})['CommanderDuoOverride'] = cur
         elif p == '/api/brightness/gradual': T['dev'].setdefault(dv, {})['BrightnessSlider'] = req.get('brightness')
+        elif p == '/api/brightness': T['dev'].setdefault(dv, {})['Brightness'] = req.get('brightness')
         elif p == '/api/keyboard/dial': T['dev'].setdefault(dv, {})['ControlDial'] = req.get('keyboardControlDial')
         elif p == '/api/keyboard/pollingRate': T['dev'].setdefault(dv, {})['PollingRate'] = req.get('pollingRate')
         elif p == '/api/keyboard/debounceTime': T['dev'].setdefault(dv, {})['DebounceTime'] = req.get('debounceTime')

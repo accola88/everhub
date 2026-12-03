@@ -452,6 +452,8 @@
   "kb.zoneOf": "Zone der Taste {name}",
   "kb.receiverNote": "Über den Empfänger gilt eine Farbe für die ganze Tastatur.",
   "kb.hwFxNote": "Dieser Effekt läuft in der Tastatur selbst und lässt sich hier nur auswählen.",
+  "kb.brightFx": "Wie Effekt",
+  "kb.brightStepsHint": "Stufen des Treibers; „Wie Effekt“ nimmt die Helligkeit, die die Beleuchtung selbst vorgibt",
   "kb.autoBright": "Automatische Helligkeit",
   "kb.autoBrightHint": "Passt die Helligkeit an das Umgebungslicht an",
   "kb.liveSync": "Live-RGB-Sync",
@@ -1416,6 +1418,7 @@
   "ms.unsaved": "Nicht gespeichert",
   "ms.discard": "Änderungen verwerfen",
   "ms.zonesHint": "Die beleuchteten Zonen dieser Maus. Eine Zone anklicken, um ihre Farbe zu ändern.",
+  "ms.sharedDrawing": "Zeichnung der {model} (gleiche Form)",
   "mbtn.back-button": "Zurück",
   "mbtn.forward-button": "Vor",
   "mbtn.dpi": "DPI-Taste",
@@ -1662,5 +1665,6 @@
   "env.dzNote": "Innen: Bewegungen um die Mitte werden ignoriert. Außen: ab hier zählt der Stick oder Trigger als ganz bewegt. Werte von 2 bis 15.",
   "env.vibLeft": "Vibration, linker Motor",
   "env.vibRight": "Vibration, rechter Motor",
-  "env.vibHint": "Jede Änderung gibt einen kurzen Impuls, so lässt sich die Stärke spüren."
+  "env.vibHint": "Jede Änderung gibt einen kurzen Impuls, so lässt sich die Stärke spüren.",
+  "kb.sharedDrawing": "Zeichnung des {model} (gleiches Layout)"
 }

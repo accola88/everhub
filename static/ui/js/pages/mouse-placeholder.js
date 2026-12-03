@@ -11,7 +11,7 @@ const NS = 'http://www.w3.org/2000/svg';
 // The name the driver gives a button (KeyAssignment[bit].name) -> its place on the drawing. Meaning, not the bit, decides: the same
 // bit is "Back" on one mouse and "Forward" on the next. "Left Tilt" / "Right Tilt" are the wheel's tilt, "Tilt Left" / ... the tilt
 // of the whole mouse. What is not listed (a name a future driver brings) becomes an extra button.
-const SLOT_OF = {
+export const SLOT_OF = {
   'Left Button': 'left', 'Right Button': 'right', 'Middle Button': 'wheel',
   'Scroll Left': 'wheelL', 'Left Tilt': 'wheelL', 'Scroll Right': 'wheelR', 'Right Tilt': 'wheelR',
   'Forward': 'fwd', 'Forward Button': 'fwd', 'Left Forward': 'fwd', 'Back': 'back', 'Back Button': 'back', 'Left Back': 'back',
@@ -21,7 +21,7 @@ const SLOT_OF = {
   'Profile': 'prof', 'Profile Button': 'prof', 'Profile Switch': 'prof', 'Profile Up': 'profUp', 'Profile Down': 'profDown',
   'Tilt Front': 'tiltF', 'Tilt Back': 'tiltB', 'Tilt Left': 'tiltL', 'Tilt Right': 'tiltR'
 };
-const isSideKey = (n) => /^Side Button \d+$/.test(n) || /^Side (Front|Back) (Up|Down)$/.test(n);
+export const isSideKey = (n) => /^Side Button \d+$/.test(n) || /^Side (Front|Back) (Up|Down)$/.test(n);
 
 // Shapes of a place (ids in the SVG) and where its callout starts (top view: drawing coordinates, view 'side': relative to the side view).
 // side = where the label goes: l / r = column left / right of the view, t / b = above / below, tl tr bl br = line up / down and then sideways.
@@ -53,6 +53,10 @@ const COL_L = 240, COL_R = 960;           // label columns of the top view: end 
 const ELBOW_L = 322, ELBOW_R = 878;       // where the oblique part of a line meets the column
 const LINE_PX = 42;                       // room for a two-line label in px
 const PAD_PX = 22;                        // label: padding (16) and some room
+// where the labels go around the two views (the placeholder's; msart.js passes the same for a model drawing):
+// top = top view with its zones, colL / colR = end of the left / start of the right label column, elbowL / elbowR = where a bent line
+// meets the column, side = width and the band of the side view relative to where it is put, at = the first spot tried for it
+const PH_GEOM = { top: TOP_BODY, colL: COL_L, colR: COL_R, elbowL: ELBOW_L, elbowR: ELBOW_R, side: { w: 960, top: SIDE_TOP, bot: SIDE_BOT }, at: [1040, 470] };
 
 const pillPath = (x0, y0, x1, y1, r) => {
   r = Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2);
@@ -125,7 +129,7 @@ export function placeholderKeys(svgText, ka, label) {
   // the wheel's label goes above the mouse, unless the arrow for tilting the mouse forward is there (then to the right)
   if (a.slots.tiltF) items.forEach((it) => { if (it.key === a.slots.wheel) it.side = 'r'; });
 
-  const lay = arrange(items, label);
+  const lay = arrange(items, label, PH_GEOM);
   byId(doc, 'seitenansicht').setAttribute('transform', `translate(${lay.x0} ${lay.y0})`);
   return { svg: finish(doc, lay.vb), vb: lay.vb, parts, callouts: lay.callouts, rest: a.rest };
 }
@@ -152,10 +156,10 @@ const overlap = (a, b, m = 8) => a[0] < b[2] + m && b[0] < a[2] + m && a[1] < b[
 // The stage is 720 px wide at most (like the SABRE drawing). A mouse with many buttons needs more room for the labels: then the stage
 // grows (to STAGE_MAX) so the drawing keeps at least STAGE_SCALE px per unit and does not shrink to a few pixels.
 const STAGE_MIN = 720, STAGE_MAX = 1000, STAGE_SCALE = 0.25;
-function arrange(items, label) {
+export function arrange(items, label, g) {
   let s = STAGE_SCALE, out = null;
   for (let pass = 0; pass < 8; pass++) {
-    out = place(items, label, s);
+    out = place(items, label, s, g);
     out.vb.maxW = Math.round(Math.min(STAGE_MAX, Math.max(STAGE_MIN, STAGE_SCALE * out.vb.w)));
     const next = out.vb.maxW / out.vb.w;
     if (Math.abs(next - s) < 0.002) break;
@@ -164,12 +168,12 @@ function arrange(items, label) {
   return out;
 }
 
-function place(items, label, s) {
-  const H = LINE_PX / s, view = (it) => it.view || 'top';
+function place(items, label, s, g) {
+  const H = LINE_PX / s, view = (it) => it.view || 'top', TOP = g.top, SW = g.side.w;
   const wOf = (it) => labelPx(label(it.key)) / s;
   // the side view stands right of the top view; its left column (side keys) needs room for the text there
   const left = items.filter((it) => view(it) === 'side' && it.side === 'l');
-  const xMin = Math.max(1040, left.length ? TOP_BODY[2] + 100 + Math.max(...left.map(wOf)) : 0);
+  const xMin = Math.max(g.at[0], left.length ? TOP[2] + 100 + Math.max(...left.map(wOf)) : 0);
 
   // all callouts for the side view at (x0, y0): { callouts, rects: [{ top, r }] }
   const lay = (x0, y0) => {
@@ -186,8 +190,8 @@ function place(items, label, s) {
       const col = items.filter((it) => view(it) === v && it.side === side).sort((p, q) => abs(p)[1] - abs(q)[1]);
       if (!col.length) return;
       const ys = spread(col.map((it) => abs(it)[1]), H);
-      const xc = v === 'top' ? (side === 'l' ? COL_L : COL_R) : (side === 'l' ? x0 - 60 : x0 + 960 + 60);
-      const xe = v === 'top' ? (side === 'l' ? ELBOW_L : ELBOW_R) : (side === 'l' ? x0 - 12 : x0 + 972);
+      const xc = v === 'top' ? (side === 'l' ? g.colL : g.colR) : (side === 'l' ? x0 - 60 : x0 + SW + 60);
+      const xe = v === 'top' ? (side === 'l' ? g.elbowL : g.elbowR) : (side === 'l' ? x0 - 12 : x0 + SW + 12);
       col.forEach((it, i) => {
         const [ax, ay] = abs(it);
         put(it, Math.abs(ys[i] - ay) < 6 ? [[ax, ay], [xc, ay]] : [[ax, ay], [xe, ys[i]], [xc, ys[i]]], side, side);
@@ -200,18 +204,18 @@ function place(items, label, s) {
     });
     // thumb buttons and sniper: the line goes up / down out of the side view and then sideways
     items.filter((it) => ['tl', 'tr', 'bl', 'br'].includes(it.side)).forEach((it) => {
-      const [ax, ay] = abs(it), dir = it.side[1] === 'l' ? -1 : 1, ly = it.side[0] === 't' ? y0 + SIDE_TOP - 90 : y0 + SIDE_BOT + 90;
+      const [ax, ay] = abs(it), dir = it.side[1] === 'l' ? -1 : 1, ly = it.side[0] === 't' ? y0 + g.side.top - 90 : y0 + g.side.bot + 90;
       put(it, [[ax, ay], [ax, ly], [ax + dir * 110, ly]], it.side[1], it.side[1]);
     });
-    return { callouts, rects, body: [x0, y0 + SIDE_TOP, x0 + 960, y0 + SIDE_BOT] };
+    return { callouts, rects, body: [x0, y0 + g.side.top, x0 + SW, y0 + g.side.bot] };
   };
   const clashes = (l) => {
     const topL = l.rects.filter((q) => q.top).map((q) => q.r), sideL = l.rects.filter((q) => !q.top).map((q) => q.r);
-    return sideL.some((r) => topL.some((q) => overlap(r, q)) || overlap(r, TOP_BODY)) || topL.some((q) => overlap(q, l.body));
+    return sideL.some((r) => topL.some((q) => overlap(r, q)) || overlap(r, TOP)) || topL.some((q) => overlap(q, l.body));
   };
   // frame: both views, the start of every line and every label
   const frame = (l) => {
-    const all = [TOP_BODY, l.body, ...l.rects.map((q) => q.r)];
+    const all = [TOP, l.body, ...l.rects.map((q) => q.r)];
     Object.values(l.callouts).forEach((c) => c.pts.forEach(([x, y]) => all.push([x - 20, y - 20, x + 20, y + 20])));
     const m = 24, ax = Math.min(...all.map((r) => r[0])) - m, ay = Math.min(...all.map((r) => r[1])) - m;
     return { x: Math.round(ax), y: Math.round(ay), w: Math.round(Math.max(...all.map((r) => r[2])) + m - ax), h: Math.round(Math.max(...all.map((r) => r[3])) + m - ay) };
@@ -220,7 +224,7 @@ function place(items, label, s) {
   // one with the smallest frame wins: width counts more than height, as the drawing is shown the smaller the wider the frame is.
   let best = null;
   for (let dx = 0; dx <= 840; dx += 120) {
-    for (let y0 = 470, n = 0; n < 40; y0 += 40, n++) {
+    for (let y0 = g.at[1], n = 0; n < 40; y0 += 40, n++) {
       const l = lay(xMin + dx, y0), ok = !clashes(l);
       if (!ok && n < 39) continue;
       const vb = frame(l), cand = { l, x0: xMin + dx, y0, vb, ok, cost: vb.w + vb.h / 2 };

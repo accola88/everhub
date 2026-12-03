@@ -1738,6 +1738,7 @@ a.item { text-decoration: none; }
 .device-art { grid-column: 1 / -1; margin: 0 auto 8px; display: grid; justify-items: center; gap: 6px; color: var(--muted); }
 .device-art .ico { width: 76px; height: 76px; stroke-width: .8; }
 .device-art img { width: min(220px, 65vw); height: auto; }
+.device-art img.device-art-lines { width: min(560px, 90vw); opacity: .62; }
 .device-art figcaption { font-size: 12px; }
 .device-preview { display: block; width: min(660px, 100%); height: auto; margin: 0 auto; }
 .device-preview-svg > svg { display: block; width: 100%; height: auto; }
@@ -1774,3 +1775,24 @@ a.item { text-decoration: none; }
 .device-preview-svg .art-light-text.art-light-click:hover,
 .device-preview-svg .art-light-text.art-light-click:focus-visible,
 .device-preview-svg .art-light-text.art-light-selected { stroke: none; }
+/* headsets, stand and towers on the user's drawings (artlight.js): a lit zone's lines in its LED colour, muted against the page */
+.al-stage { width: min(900px, 100%); margin: 0 auto; }
+.al-stage > svg { display: block; width: 100%; height: 100%; }
+.al-stage[data-art="lt100"] { width: auto; height: 430px; max-width: 100%; }
+.al-stage[data-art-buttons] { width: auto; height: 420px; max-width: 100%; }
+.al-stage[data-art-buttons] text { font-family: inherit; }
+.acc-page > .hero .al-stage { width: auto; height: 380px; max-width: 100%; }
+.acc-page > .hero .al-stage > svg { max-height: none; }
+.al-lines { fill: color-mix(in srgb, var(--text) 62%, transparent); }
+.al-glow { fill: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke-width: 10; pointer-events: none; }
+.al-glow.al-open { fill: none; stroke-width: 12; }
+.al-off .al-glow { display: none; }
+.al-text { fill: color-mix(in srgb, var(--zc, #6b6e76) 70%, #1c1d20); font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: bounding-box; }
+.al-off .al-text { fill: #6b6e76; }
+.al-hit { fill: transparent; stroke: transparent; stroke-width: 6; }
+.al-hit.al-open { fill: none; stroke-width: 18; pointer-events: stroke; }
+.al-zone.click { cursor: pointer; }
+.al-zone.click:hover .al-hit, .al-zone:focus-visible .al-hit { stroke: rgba(255,255,255,.28); }
+.al-zone.sel .al-hit { stroke: var(--accent-hi); }
+.al-zone.click:hover .al-text, .al-zone:focus-visible .al-text, .al-zone.sel .al-text { stroke: var(--accent-hi); stroke-width: 1px; }
+.al-zone:focus-visible { outline: none; }

@@ -10,10 +10,7 @@ import { ASSIGN_CATS, CAT_ICON, KA_ICON, inKey, inLabel, valueLabel, capOf, capO
 import { viewSwitchHtml, bindViewSwitch } from './view-style.js';
 import * as sb from './sabre.js';
 import { PLACEHOLDER, placeholderKeys, placeholderLight } from './mouse-placeholder.js';
-import { mouseLights } from './lighting-art.js';
-import { croppedDrawing } from './device-art.js';
-import { bindDrawingButtons } from './device-buttons.js';
-import { mouseButtons } from './mouse-buttons.js';
+import { mouseArt, loadArt, artKeys, artLights, sharedNote, ART_CSS } from './msart.js';
 
 const DRAWINGS = {
   // top view left (x 150-655, y 100-1062), side view right (x 900-1863, y 547-873)
@@ -29,6 +26,7 @@ const DRAWINGS = {
     }
   }
 };
+DRAWINGS['sabrev3proW.html'] = DRAWINGS['sabrev3pro.html'];   // the wireless SABRE v3 has the same shell and buttons
 
 const has = (dev, m) => (dev.methods || []).includes(m);
 const sorted = (map) => Object.entries(map || {}).sort((a, b) => a[0] - b[0]);
@@ -78,52 +76,22 @@ async function buttonTexts(d, dev) {
 }
 
 // The mouse drawing with lines to its buttons, for the compact and the studio view; null when there is no drawing at all.
-// Use the original artwork where its button geometry is known; otherwise use the generic diagram. `rest` lists the buttons the
+// Use the user's line drawing of the model (or the SABRE v3 drawing); otherwise the generic diagram. `rest` lists the buttons the
 // drawing has no place for (they are shown as a list under it). bind(onPick) wires it after mounting: a click on a button or its
 // label calls onPick(key).
 export async function mouseHero(dev, d, sel) {
   const ka = d.KeyAssignment || {}, foreign = d.KeyAssignmentForeign || {}, FIXED = fixedKeys(dev, d);
   const preferred = DRAWINGS[d.Template || dev.template];
-  const [model, texts] = await Promise.all([preferred ? null : mouseButtons(dev, ka), buttonTexts(d, dev)]);
-  if (model) {
-    const buttons = Object.entries(model.buttons).map(([id, definition]) => ({
-      ...definition, id, fixed: FIXED.has(id), selected: id === sel,
-      label: `${btnNameOf(d, id)} · ${FIXED.has(id) ? t('ms.fixed') : texts[id]}`
-    }));
-    const views = ['draufsicht', 'seitenansicht'].map((view, i) => croppedDrawing(model.svg, model.views[i], view));
-    const names = sorted(ka).map(([id]) => `<button type="button" class="ms-key-name ${id === sel ? 'sel' : ''}" data-mkey="${id}" ${FIXED.has(id) ? 'disabled' : ''}
-      aria-pressed="${id === sel}" title="${esc(FIXED.has(id) ? t('ms.fixed') : texts[id])}">${esc(btnNameOf(d, id))}</button>`).join('');
-    const html = `<div class="hero ms-hero ms-model-keys" data-mouse-buttons data-art="${model.name}">
-      <div class="ms-views" data-stage>${views.join('')}</div>
-      <div class="ms-key-names" role="group" aria-label="${esc(t('mouse.buttons'))}">${names}</div>
-    </div><style>${CSS}</style>`;
-    return {
-      html,
-      rest: [],
-      bind(onPick) {
-        const stage = $('[data-mouse-buttons]');
-        if (!stage) return;
-        $$('.ms-views > svg', stage).forEach((svg, i) => {
-          svg.removeAttribute('aria-hidden');
-          svg.setAttribute('aria-label', dev.product);
-          svg.querySelector('title')?.remove();
-          if (i > 0) svg.querySelector('defs')?.remove(); // both views share the same definitions in the first SVG
-          bindDrawingButtons(svg, buttons, onPick);
-        });
-        $$('button[data-mkey]:not(:disabled)', stage).forEach((button) => {
-          button.addEventListener('click', () => onPick(button.dataset.mkey));
-          const highlight = (on) => $$(`[data-btn="${button.dataset.mkey}"]`, stage).forEach((item) => item.classList.toggle('on', on));
-          button.addEventListener('pointerenter', () => highlight(true));
-          button.addEventListener('pointerleave', () => highlight(false));
-          button.addEventListener('focus', () => highlight(true));
-          button.addEventListener('blur', () => highlight(false));
-        });
-      }
-    };
-  }
+  // the user's line drawing of the model (or of a mouse of the same shape) when there is one
+  const art = preferred ? null : mouseArt(dev, d), artData = art ? await loadArt(art.name) : null;
+  const texts = await buttonTexts(d, dev);
   let svgText = preferred ? await drawing(preferred.src) : '';
-  const own = svgText ? preferred : null;
+  let own = svgText ? preferred : null;
   let spec = own;
+  if (!own && artData) {
+    own = spec = artKeys(artData, art, ka, (key) => ({ name: btnNameOf(d, key), text: FIXED.has(key) ? t('ms.fixed') : texts[key] }));
+    svgText = spec.svg;
+  }
   if (!own) {
     const raw = await drawing(PLACEHOLDER);
     if (!raw) return null;
@@ -142,7 +110,7 @@ export async function mouseHero(dev, d, sel) {
       <span class="ms-lab-n">${esc(name)}</span><span class="ms-lab-a">${esc(action)}</span></button>`;
   }).join('');
   const html = `<div class="hero ms-hero ms-keys"><div class="ms-stage" data-stage style="--ms-ratio:${vb.w} / ${vb.h}${vb.maxW ? `;--ms-max:${vb.maxW}px` : ''}">${svgText}<div class="ms-callouts">${labels}</div></div>
-    <span class="hint">${t(d.OnboardKeys ? 'ms.hintOnboard' : 'ms.hint')}</span>${own ? '' : `<span class="hint ms-ph">${t('dev.artPlaceholder')}</span>`}</div><style>${CSS}</style>`;
+    <span class="hint">${t(d.OnboardKeys ? 'ms.hintOnboard' : 'ms.hint')}</span>${own ? sharedNote(spec.from) : `<span class="hint ms-ph">${t('dev.artPlaceholder')}</span>`}</div><style>${CSS}${ART_CSS}</style>`;
   const bind = (onPick) => {
     const stage = $('[data-stage]'), svg = stage?.querySelector('svg');
     if (!svg) return;
@@ -170,8 +138,9 @@ export async function mouseLightArt(dev, d, zones, extras = []) {
   if (sb.isSabre(dev, d)) return null;
   const list = [...zones.map(([k, z]) => [k, z.Name || '']), ...extras.map((k) => [k, k === 'DPIColor' ? 'DPI' : 'Sniper'])];
   const names = Object.fromEntries(list.map(([k, n]) => [k, extras.includes(k) ? t(k === 'DPIColor' ? 'mouse.dpiColor' : 'mouse.sniperColor') : tName('zone', n || `#${k}`)]));
-  const model = await mouseLights(dev, d, zones, extras, names);
-  if (model) return model;
+  const drawn = mouseArt(dev, d), drawnData = drawn && list.length ? await loadArt(drawn.name) : null;
+  const lit = drawnData ? artLights(drawnData, drawn, list, names) : null;
+  if (lit) return litArt(lit);
   if (!list.length) return null;
   const raw = await drawing(PLACEHOLDER);
   if (!raw) return null;
@@ -195,6 +164,33 @@ export async function mouseLightArt(dev, d, zones, extras = []) {
         el.setAttribute('role', 'button');
         el.setAttribute('aria-label', names[key] || key);
         el.setAttribute('tabindex', '0');
+        el.addEventListener('click', () => openColour(key));
+        el.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          openColour(key);
+        });
+      });
+      const c = colourOf(key);
+      if (c) paint(key, c);
+    });
+  };
+  return { html, bind, paint };
+}
+
+// the zones on the user's drawing: bind(colourOf, openColour) colours them and opens a zone's colour on a click
+function litArt(lit) {
+  const vb = lit.vb;
+  const html = `<div class="hero ms-hero ms-light"><div class="ms-stage" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${lit.svg}</div>
+    <span class="hint">${t('ms.zonesHint')}</span>${sharedNote(lit.from)}</div><style>${CSS}${ART_CSS}</style>`;
+  const els = {};
+  const paint = (key, colour) => (els[key] || []).forEach((el) => el.style.setProperty('--zc', colour));
+  const bind = (colourOf, openColour) => {
+    const stage = $('[data-stage]');
+    if (!stage) return;
+    lit.keys.forEach((key) => {
+      els[key] = $$(`.msa-zone[data-zone="${key}"]`, stage);
+      els[key].forEach((el) => {
         el.addEventListener('click', () => openColour(key));
         el.addEventListener('keydown', (event) => {
           if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -338,16 +334,7 @@ export async function renderStudio(dev, d, again) {
 const CSS = `
   .ms-hero { grid-column: 1 / -1; display: grid; justify-items: center; gap: 28px; margin-bottom: 12px; }
   .ms-stage { position: relative; width: min(100%, var(--ms-max, 720px)); }   /* about 330 px high: the categories below stay in view */
-  .ms-model-keys { gap: 12px; padding-block: 4px; }
-  .ms-views { width: min(100%, 870px); display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; gap: clamp(24px, 5vw, 65px); }
-  .ms-views > svg { display: block; width: 100%; height: auto; max-height: 390px; }
-  .ms-key-names { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 760px; }
-  .ms-key-name { min-height: 30px; padding: 3px 8px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
-  .ms-key-name.sel, .ms-key-name:hover:not(:disabled) { color: var(--accent-hi); border-color: var(--accent); background: var(--accent-soft); }
-  .ms-key-name:disabled { opacity: .56; cursor: default; }
   @media (max-width: 560px) {
-    .ms-views { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 18px; }
-    .ms-views > svg:first-child { width: min(100%, 190px); max-height: 250px; }
   }
   .ms-keys { container-type: inline-size; }
   .ms-keys .ms-stage { aspect-ratio: var(--ms-ratio); }

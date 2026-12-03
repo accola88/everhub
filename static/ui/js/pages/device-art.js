@@ -3,11 +3,14 @@
 import { $, esc, ICON } from '../core.js';
 import { t } from '../i18n.js';
 import { svgTransformIn } from './svg-geometry.js';
+import { keyboardArt } from './kbart.js';
+import { mouseArt, loadArt } from './msart.js';
+import { deviceArtOf } from './artlight.js';
 
 const DRAWINGS = {
-  'gc553g2': 'gc553g2', 'k100': 'k100', 'k70pro': 'k70-pro', 'k70max': 'k70-pro',
+  'gc553g2': 'gc553g2', 'k100': 'k100',
   'sabrev3pro': 'sabrev3', 'scufomega': 'omega', 'scufenvisionprow': 'scuf-envision',
-  'st100': 'st100', 'mm700': 'mm700', 'mm800': 'mm800', 'lt100': 'lt100',
+  'mm700': 'mm700', 'mm800': 'mm800',
   'nexus': 'icue-nexus', 'xeneonedge': 'xeneon-edge', 'xc7': 'xc7-elite-lcd',
   'nautiluslcd': 'nautilus-lcd',
 };
@@ -17,14 +20,6 @@ export function drawingName(dev, name = '') {
   const template = name ? '' : dev.template?.replace(/\.html$/i, '').toLowerCase() || '';
   if (/dominator platinum rgb/.test(model)) return 'dominator-platinum';
   if (/vengeance/.test(model)) return 'ddr-vengeance';
-  if (/dark\s*core/.test(model) || template.startsWith('darkcore')) return 'dark-core';
-  if (/nightsabre/.test(model) || template.startsWith('nightsabre')) return 'nightsabre';
-  if (/scimitar/.test(model) || template.startsWith('scimitar')) return 'scimitar';
-  if (/virtuoso\s*max/.test(model) || template.startsWith('virtuosomax')) return 'virtuoso-max';
-  if (/virtuoso/.test(model) || template.startsWith('virtuoso')) return 'virtuoso-rgb';
-  if (/hs80/.test(model)) return 'hs80';
-  if (/void.*(?:v2|max)/.test(model) || /^(voidv2|voidmax)/.test(template)) return 'void-v2';
-  if (/void/.test(model)) return 'void';
   if (/scuf.*envision/.test(model)) return 'scuf-envision';
   if (/xd5.*lcd/.test(model)) return 'xd5-elite-lcd';
   if (/nautilus.*lcd/.test(model)) return 'nautilus-lcd';
@@ -80,7 +75,7 @@ function lightShape(root, { part, d, width, segment, fill = false, text, clipPat
     light.setAttribute('font-size', size);
     light.classList.add('art-light', 'art-light-fill', 'art-light-text');
     if (!label) light.classList.add('art-light-label');
-    light.textContent = label || 'Logo';
+    light.textContent = label || 'L';
     return light;
   }
   const source = part && root.querySelector(part);
@@ -173,12 +168,15 @@ export function lightDrawing(dev, name, svg, zones, { box, prepare } = {}) {
   };
 }
 
+// the user's line drawing of the model (static/ui/img/art/<name>.webp: light lines on transparency), else the older drawing
+const lineArt = (dev) => (keyboardArt(dev.template) || mouseArt(dev) || deviceArtOf(dev))?.name;
+
 export function deviceArt(dev) {
-  const name = drawingName(dev);
-  const drawing = name && drawingUrl(name);
+  const lines = lineArt(dev), name = drawingName(dev);
+  const drawing = lines ? `/static/ui/img/art/${lines}.webp` : name && drawingUrl(name);
   return `<figure class="device-art" data-device-art>
     <span data-device-icon aria-hidden="true">${ICON[dev.category] || ICON.generic}</span>
-    ${drawing ? `<img src="${esc(drawing)}" alt="${esc(dev.product)}" hidden>` : ''}
+    ${drawing ? `<img${lines ? ` class="device-art-lines" data-art="${esc(lines)}"` : ''} src="${esc(drawing)}" alt="${esc(dev.product)}" hidden>` : ''}
     <figcaption>${t('dev.artPlaceholder')}</figcaption>
   </figure>`;
 }
@@ -195,4 +193,14 @@ export function bindDeviceArt() {
   img.addEventListener('load', sync);
   img.addEventListener('error', sync);
   sync();
+  // a line drawing shows only its views: a keyboard without the wrist rest, mice and headsets without the empty page around them
+  if (img.dataset.art) loadArt(img.dataset.art).then((data) => {
+    const [W, H] = data?.size || [];
+    const boxes = data?.view ? [data.view] : Object.values(data?.views || {});
+    if (!W || !boxes.length) return;
+    const x = Math.max(0, Math.min(...boxes.map((b) => b[0])) - 20), y = Math.max(0, Math.min(...boxes.map((b) => b[1])) - 20);
+    const x1 = Math.min(W, Math.max(...boxes.map((b) => b[0] + b[2])) + 20), y1 = Math.min(H, Math.max(...boxes.map((b) => b[1] + b[3])) + 20);
+    img.style.setProperty('object-view-box', `inset(${y}px ${W - x1}px ${H - y1}px ${x}px)`);
+    img.style.aspectRatio = `${x1 - x} / ${y1 - y}`;
+  });
 }

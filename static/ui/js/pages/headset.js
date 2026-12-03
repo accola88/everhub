@@ -10,7 +10,7 @@ import { head } from './device.js';
 import { runEffect, peripheralEffectCard, bindSavedEffectCard } from '../effects.js';
 import { renderAssign } from './mouse.js';
 import { peripheralLightArt } from './lighting-art.js';
-import { croppedDrawing, drawingName, drawingSvg } from './device-art.js';
+import { deviceArtOf, artButtonsDrawing } from './artlight.js';
 import { bindDrawingButtons } from './device-buttons.js';
 import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
 
@@ -52,28 +52,11 @@ export async function render({ dev, sec }) {
 
 async function wheelDrawing(dev, d) {
   const wheel = sorted(d.KeyAssignment).find(([, a]) => /^scroll press$/i.test(a.name));
-  if (drawingName(dev) !== 'hs80' || !wheel) return null;
-  const svg = await drawingSvg('hs80');
-  if (!svg) return null;
+  const art = deviceArtOf(dev);
+  if (art?.name !== 'hs80' || !wheel) return null;
   const [id, assignment] = wheel, label = tName('cbtn', assignment.name);
-  return {
-    html: `<div class="hero"><div class="device-preview device-preview-svg" data-headset-wheel>
-      ${croppedDrawing(svg, '158 18 2045 1080')}
-      </div></div>`,
-    bind(onPick) {
-      const root = $('[data-headset-wheel] svg');
-      if (!root) return;
-      root.removeAttribute('aria-hidden');
-      root.setAttribute('aria-label', dev.product);
-      root.insertAdjacentHTML('beforeend', `<g class="om-lines" aria-hidden="true">
-        <path d="M1870 821H1950" fill="none" stroke="currentColor" opacity=".6" vector-effect="non-scaling-stroke"/>
-        <text x="1970" y="821" font-size="35" fill="currentColor" dominant-baseline="central">${esc(label)}</text></g>`);
-      bindDrawingButtons(root, [{
-        id, label, shapes: [{ part: '#lautstaerkerad' }],
-        selected: Boolean($(`[data-mk="${id}"].sel`))
-      }], onPick);
-    }
-  };
+  const drawn = await artButtonsDrawing(dev, art, [{ id, label, part: 'wheel', selected: Boolean($(`[data-mk="${id}"].sel`)) }]);
+  return drawn && { html: drawn.html, bind: (onPick) => drawn.bind(onPick) };
 }
 
 /* ---------------------------------------------- lighting with zone colours (headset, controller) ---------------------------------------------- */

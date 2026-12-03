@@ -134,10 +134,12 @@ uses, the test and the build show it.
 
 ## Device drawings
 
-Model drawings live in `static/ui/img/`. Register them by driver template in
-`static/ui/js/pages/mouse-studio.js` for mouse buttons, or in
-`static/ui/js/pages/device-art.js` for the shared device page. Mouse buttons
-and lighting zones use the generic mouse drawing when no model artwork is available.
-Keyboard drawings use the active layout's keys and rows. The K100 skin in
-`static/ui/js/pages/k100skin.js` shows how to add a model drawing while keeping
-the generated view as a fallback for layouts the skin does not cover.
+Keyboards, mice, headsets, the ST100 stand and the LT100 towers are drawn on line drawings in
+`static/ui/img/art/` (`<name>.webp` lines + `<name>.json` key caps, buttons and light zones). They are built from
+the SVG drawings by `docs/modern-ui/devtools/art/kbart.py` (keyboards, hints in `hints.json`) and `msart.py`
+(mice from `mice.json`, the other devices from `devices.json`). Register a drawing by driver template in the
+`ART` map of `static/ui/js/pages/kbart.js`, `msart.js` or `artlight.js`; a model of the same shape can use another
+model's drawing (`shared`), the page then says whose it is. Keyboards lay the active layout's keys onto the
+drawn caps and fall back to the generated view when the layout does not fit; mice without a drawing use the
+generic mouse drawing. The other model drawings (LCD coolers, displays, MM700/MM800, SABRE v3, SCUF) live in
+`static/ui/img/` and are registered in `static/ui/js/pages/device-art.js`.

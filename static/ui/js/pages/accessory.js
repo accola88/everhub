@@ -10,7 +10,6 @@ import { head } from './device.js';
 import { paintCard, bindPaintCard, runEffect, peripheralEffectCard, bindSavedEffectCard } from '../effects.js';
 import { has, renderEq } from './headset.js';
 import { accessoryLightArt } from './lighting-art.js';
-import { drawingName } from './device-art.js';
 import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
 
 function effectIndex(model, zone, position) {
@@ -71,7 +70,7 @@ export async function render({ dev, sec }) {
 const selectedAreas = new Map();
 async function renderLight(dev, d, focusArea = false) {
   const route = location.hash;
-  const p = prof(d), area = areasOf(d), model = drawingName(dev);
+  const p = prof(d), area = areasOf(d), model = String(dev.template || '').replace(/\.html$/i, '').toLowerCase();
   const rows = sorted(area?.row);
   const all = rows.flatMap(([r, row]) => sorted(row.zones).map(([z, zone]) => ({ r, z, zone })));
   const sel = all.find((a) => a.z === selectedAreas.get(dev.serial)) || all[0];
