@@ -8,7 +8,9 @@ package server
 // Without an upstream the values are fixed placeholders.
 
 import (
+	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/devices/lcd"
+	"OpenLinkHub/src/devices/xeneonedge"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -247,5 +249,19 @@ func HarnessLcdHandler(upstream string) http.Handler {
 	handleFunc(mux, "/api/lcd/upload", http.MethodPost, lcd.PerformImageUpload)
 	// saving a mode profile (Arc, Dots ...) writes into the harness copy of database/lcd, never the installed service
 	handleFunc(mux, "/api/lcd/modes", http.MethodPut, updateLcdProfile)
+	mux.HandleFunc("POST /__xeneon/preview", func(w http.ResponseWriter, r *http.Request) {
+		var data struct {
+			Serial string
+			Areas  map[int]xeneonedge.WidgetArea
+		}
+		if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+			http.Error(w, "Invalid widget layout", http.StatusBadRequest)
+			return
+		}
+		// a stand-in XENEON EDGE with the dev server's widget areas: web/xeneon.html reads them from the device profile
+		profile := &xeneonedge.DeviceProfile{WidgetAreas: data.Areas}
+		renderXeneonPreview(w, &common.Device{Serial: data.Serial, ProductType: common.ProductTypeXeneonEdge,
+			Instance: &xeneonedge.Device{DeviceProfile: profile}})
+	})
 	return mux
 }

@@ -220,8 +220,8 @@ def patch_device(serial, dev):
                     if hit: k['color'] = {**k.get('color', {}), **op['color']}
     return dev
 
-def harness(handler, method, body=None):
-    req = urllib.request.Request(LCD_HARNESS + handler.path, data=body, method=method)
+def harness(handler, method, body=None, path=None):
+    req = urllib.request.Request(LCD_HARNESS + (path or handler.path), data=body, method=method)
     ct = handler.headers.get('Content-Type')
     if ct: req.add_header('Content-Type', ct)
     try:
@@ -623,6 +623,14 @@ class H(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split('?')[0]
         if p in ('/', '/ui', '/ui/'): p = '/static/ui/index.html'
+        if p == '/ui/xeneon-preview':   # the kiosk page of a fake XENEON EDGE, rendered by the LCD harness (server/xeneon.go)
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            serial = query.get('deviceId', [''])[0]
+            if serial in FAKES and FK.FAKES[serial][2].get('Template') == 'xeneonedge.html':
+                areas = (fake_device(serial).get('DeviceProfile') or {}).get('WidgetAreas') or {}
+                return harness(self, 'POST', json.dumps({'serial': serial, 'areas': areas}).encode(), '/__xeneon/preview')
+            self.send_error(404)
+            return
         if p == '/__fakes':   # tests (pw/actall.py): the serials that are placeholders (never a real device); the kbtest-* layout fakes included
             return self.send_json({'status': 1, 'serials': sorted(FAKES) + ['kbtest-' + n for n in KBMAP]})
         if p == '/api/ui/lcd/devices' and LSH:   # the fake hub's XD5 LCD modules (the harness has no LCD hardware)
@@ -1014,13 +1022,22 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if p == '/api/colortone': mem[['ColorToneRed', 'ColorToneGreen', 'ColorToneBlue'][req.get('colorToneType') or 0]] = req.get('colorTone')
                 if p == '/api/xeneon/setWidgetArea':
                     areas = copy.deepcopy(prof.get('WidgetAreas') or {}); cat = prof.get('widgets') or []
-                    areas[str(req.get('areaId'))] = {'widgetId': req.get('widgetId'), 'widget': next((w for w in cat if w.get('id') == req.get('widgetId')), None)}
+                    key, wid = str(req.get('areaId')), req.get('widgetId')
+                    previous = areas.get(key, {'widgetId': 0, 'widget': None})
+                    if wid:
+                        for k, area in areas.items():
+                            if k != key and area['widgetId'] == wid: areas[k] = previous
+                    areas[key] = {'widgetId': wid, 'widget': next((w for w in cat if w.get('id') == wid), None)}
                     mem['WidgetAreas'] = areas
                 if p == '/api/xeneon/saveWidget':
                     w = req.get('widget') or {}; cat = copy.deepcopy(prof.get('widgets') or [])
                     for x in cat:
                         if x.get('id') == w.get('id'): x.update(w)
                     mem['widgets'] = cat
+                    areas = copy.deepcopy(prof.get('WidgetAreas') or {})
+                    for area in areas.values():
+                        if area['widgetId'] == w.get('id'): area['widget'].update(w)
+                    mem['WidgetAreas'] = areas
                 if p == '/api/xeneon/getWidget':
                     cat = prof.get('widgets') or []
                     w = next((x for x in cat if x.get('id') == req.get('widgetId')), None)

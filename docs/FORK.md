@@ -87,7 +87,7 @@ deny by default: only these paths are not redirected, because the modern UI or a
 
 | Path | Why |
 |---|---|
-| `/ui`, `/ui/...` | the modern UI |
+| `/ui`, `/ui/...` | the modern UI; `/ui/xeneon-preview?deviceId=…` renders upstream's unchanged `web/xeneon.html` for one XENEON EDGE as the preview of the display page (`src/server/xeneon.go`) |
 | `/api`, `/api/...` | the REST API (also the Prometheus metrics) |
 | `/static/...` | all files: the modern UI, and the scripts and styles of the two classic pages below |
 | `/login` | sign-in page of the optional authentication (`web/login.html`); the modern UI has none of its own |

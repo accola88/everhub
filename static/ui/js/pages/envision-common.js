@@ -3,8 +3,7 @@
 // driver offers (device JSON fields and methods) and are built after the SCUF OMEGA pages (omega*.js).
 //
 //   - KEYS: the driver's 30 keys (bit of the key mask) with the factory assignment of the driver's own default file
-//   - DRAWINGS: one entry per template. The OMEGA drawing is the PLACEHOLDER of the Envision until its own drawing exists.
-//     A later envision.svg plugs in by changing the entry (url, btn map, prepare, callouts): the pages do not change.
+//   - Button faces on the supplied Envision drawing and their mapping to the driver key masks.
 //   - glyphs, value lists of the assignment types, the CSS of the labels / dock / chips (copied from omega.js, which keeps them private)
 import { esc } from '../core.js';
 import { t, tName } from '../i18n.js';
@@ -51,7 +50,7 @@ export function isChanged(bit, a) {
 const G = (body) => `<svg class="om-g" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const T = (s) => `<span class="om-gt">${s}</span>`;
 const LET = (c) => G(`<circle cx="12" cy="12" r="7.6"/><text x="12" y="15.7" text-anchor="middle" font-size="10.4" font-weight="500" fill="currentColor" stroke="none">${c}</text>`);
-// by id of the drawing's button (the placeholder uses the OMEGA ids): only the sign of the button
+// By drawing button ID, shared with the Gamepad preview.
 export const GLY = {
   1: GLYPH[1], 2: GLYPH[2], 3: GLYPH[3], 4: GLYPH[4],
   5: LET('X'), 6: LET('Y'), 7: LET('B'), 8: LET('A'),
@@ -104,133 +103,133 @@ export const assignSign = (a, lists) => (a && !a.default && a.actionType === 4 &
 export const envisionPad = () => [...(navigator.getGamepads?.() || [])].filter(Boolean).find((p) => /scuf|envision|2e95|openlinkhub|everhub/i.test(p.id)) || null;
 
 /* ----------------------------------------------------------------- drawings ----------------------------------------------------------------- */
-const svgCache = new Map();
-export const loadSvg = (url) => {
-  if (!svgCache.has(url)) svgCache.set(url, fetch(url).then((r) => (r.ok ? r.text() : null)).catch(() => null));
-  return svgCache.get(url);
-};
-const NS = 'http://www.w3.org/2000/svg';
-const svgText = (cls, x, y, size, txt) => {
-  const el = document.createElementNS(NS, 'text');
-  el.setAttribute('class', cls); el.setAttribute('x', x); el.setAttribute('y', y); el.setAttribute('text-anchor', 'middle');
-  el.setAttribute('font-size', size); el.setAttribute('font-weight', 500); el.setAttribute('fill', 'currentColor'); el.setAttribute('stroke', 'none');
-  el.textContent = txt;
-  return el;
-};
+const part = (selector, x, y, letter) => ({ shapes: [{ part: selector }], legend: letter ? [x, y, letter] : undefined });
+const shape = (d, x, y, letter) => ({ shapes: [{ d }], legend: [x, y, letter] });
+const mirror = (button) => ({ ...button, shapes: button.shapes.map((item) => ({
+  ...item, ...(item.part ? { part: item.part.replaceAll('links', 'rechts') } : { matrix: 'translate(3023 0) scale(-1 1)' })
+})), legend: [3023 - button.legend[0], ...button.legend.slice(1)] });
 
-// PLACEHOLDER: the OMEGA drawing (static/ui/img/omega.svg), made fit for the Envision: no touchpad (the Envision has none), A / B / X / Y
-// on the four face buttons instead of the PlayStation symbols, G2 - G4 as plain G keys (the OMEGA has audio keys there).
-function preparePlaceholder(svg) {
-  svg.querySelector('#touchpad')?.remove();
-  [['taste-kreuz', 'A'], ['taste-kreis', 'B'], ['taste-quadrat', 'X'], ['taste-dreieck', 'Y']].forEach(([id, letter]) => {
-    const g = svg.querySelector(`#${id}`), ring = g?.querySelector('circle');
-    if (!ring) return;
-    [...g.children].forEach((c) => { if (c !== ring) c.remove(); });
-    g.append(svgText('face', ring.getAttribute('cx'), +ring.getAttribute('cy') + 9.6, 28, letter));
-  });
-  const g1 = svg.querySelector('.led[data-led="0"]');
-  if (g1) [[1, 'G2', 443.6], [2, 'G3', 532.5], [3, 'G4', 621.5]].forEach(([i, txt, x]) => {
-    const old = svg.querySelector(`.led[data-led="${i}"]`), n = g1.cloneNode(true);
-    n.setAttribute('data-led', i); n.setAttribute('x', x); n.textContent = txt;
-    old?.replaceWith(n);
-  });
+// Drawing IDs use the same numbering as the live Gamepad preview. Driver key masks are mapped separately.
+const BUTTONS = {
+  0: part('#mitteltasten > circle:first-child'),
+  1: shape('M215 434H249V481H215Q208 458 215 434Z', 231, 458, '‹'),
+  2: shape('M250 395Q274 389 297 395V433H250Z', 274, 415, '⌃'),
+  3: shape('M298 434H334Q341 458 334 481H298Z', 317, 458, '›'),
+  4: shape('M250 482H297V520Q274 527 250 520Z', 274, 503, '⌄'),
+  5: part('#aktion-links > circle:first-child', 737.2, 457, 'X'),
+  6: part('#aktion-oben > circle:first-child', 795.7, 398.6, 'Y'),
+  7: part('#aktion-rechts > circle:first-child', 854.5, 457, 'B'),
+  8: part('#aktion-unten > circle:first-child', 795.7, 515, 'A'),
+  11: part('#stick-links > ellipse:nth-child(4)'),
+  14: part('#stick-rechts > ellipse:nth-child(4)'),
+  15: part('#option-links > rect:first-child'),
+  16: part('#option-rechts > rect:first-child'),
+  17: part('#mitteltasten > rect:first-of-type'),
+  18: shape('M173 385 194 365 211 336 229 326 207 384 177 433 157 441Z', 179, 404, 'S1'),
+  19: shape('M897 385 876 365 859 336 841 326 863 384 893 433 913 441Z', 891, 404, 'S2'),
+  12: shape('M1200 319Q1243 287 1301 299L1331 312 1304 323Q1250 307 1208 333Z', 1251, 299, 'RB'),
+  13: shape('M1209 331Q1254 309 1307 323L1302 339C1297 374 1294 397 1255 403 1222 403 1211 370 1209 331Z', 1253, 380, 'RT'),
+  20: shape('M1265 746 1252 718Q1244 701 1249 685L1269 600 1273 569 1272 527Q1276 515 1280 526L1281 569 1278 598 1257 691Q1255 702 1264 717L1277 721Z', 1218, 705, 'P1'),
+  21: part('#ruecktaste-links > path:first-child', 1350, 631, 'P2'),
+};
+for (const [left, right, label] of [[12, 9, 'LB'], [13, 10, 'LT'], [20, 23, 'P4'], [21, 22, 'P3']]) {
+  BUTTONS[right] = mirror(BUTTONS[left]);
+  BUTTONS[right].legend[2] = label;
+}
+for (let i = 0; i < 5; i++) {
+  const x = 345 + i * 80;
+  BUTTONS[24 + i] = shape(`M${x} 688q0 -5 5 -5h50q5 0 5 5v18q0 5 -5 5h-50q-5 0 -5 -5Z`, x + 30, 668, `G${i + 1}`);
 }
 
-// Registry: template -> drawing. What a drawing has to bring:
-//   url        the SVG; its buttons carry data-btn="<id>", the back view sits in #rueckseite (placeDrawing of omega-common), lights are .led[data-led]
-//   btn        key bit (see KEYS) -> id of the drawing's button. The ids are also what omega-common's live preview (browser Gamepad API) lights up
-//   prepare    optional: adjusts the SVG after it was placed
-//   keys       the key page: vb (view box), call (id -> { a: anchor on the drawing, l: end of the line next to the label, s: side of the label }),
-//              dpad (bracket of the four directions)
-//   front      view box of the lighting page; sticks: view box of the sticks page
-// Keys without an id (or without a callout) are never dropped: they get a small list under the drawing.
-const OMEGA_PLACEHOLDER = {
-  placeholder: true,
-  url: '/static/ui/img/omega.svg',
-  btn: { 1: 2, 2: 4, 3: 1, 4: 3, 5: 8, 6: 5, 7: 6, 8: 7, 9: 9, 10: 12, 11: 10, 12: 13, 13: 11, 14: 14, 16: 15, 17: 16, 18: 20, 19: 21, 20: 22, 21: 23, 22: 18, 23: 19, 24: 0, 26: 24, 27: 25, 28: 26, 29: 27, 30: 28, 31: 17 },
-  prepare: preparePlaceholder,
-  keys: {
-    vb: { x: -310, y: 70, w: 2680, h: 980 },
-    // coordinates of the OMEGA drawing, back view including DX (omega-common). 't' above, 'b' below, 'l' left, 'r' right of the line end
-    call: {
-      18: { a: [149, 300], l: [-24, 222], s: 'l' }, 11: { a: [313, 590], l: [-24, 560], s: 'l' }, 17: { a: [499.5, 598], l: [-24, 633], s: 'l' },
-      24: { a: [354, 681], l: [170, 945], s: 'b', fan: true }, 25: { a: [443.6, 681], l: [351, 945], s: 'b', fan: true },
-      26: { a: [532.5, 681], l: [532.5, 945], s: 'b' }, 27: { a: [621.5, 681], l: [714, 945], s: 'b', fan: true }, 28: { a: [711, 681], l: [895, 945], s: 'b', fan: true },
-      9: { a: [251, 227], l: [165, 160], s: 't' }, 15: { a: [338, 273], l: [425, 160], s: 't' }, 0: { a: [532, 497], l: [532, 160], s: 't' },
-      16: { a: [727, 273], l: [640, 160], s: 't' }, 5: { a: [758, 364.5], l: [758, 160], s: 't' }, 12: { a: [814, 227], l: [900, 160], s: 't' },
-      19: { a: [916, 300], l: [1089, 222], s: 'r' }, 6: { a: [851.3, 331.3], l: [1089, 320], s: 'r' }, 7: { a: [915.8, 394], l: [1089, 394], s: 'r' },
-      8: { a: [851.3, 457], l: [1089, 470], s: 'r' }, 14: { a: [752, 590], l: [1089, 615], s: 'r' },
-      13: { a: [1539, 312], l: [1480, 160], s: 't' }, 10: { a: [2194, 312], l: [2253, 160], s: 't' },
-      20: { a: [1603, 720], l: [1603, 905], s: 'b' }, 21: { a: [1710, 657], l: [1740, 905], s: 'b' },
-      22: { a: [2023, 657], l: [1993, 905], s: 'b' }, 23: { a: [2130, 720], l: [2130, 905], s: 'b' }
-    },
-    dpad: { a: [161, 394], x: -10, rows: { 2: 296, 1: 358, 3: 420, 4: 482 } }
-  },
-  front: { x: 40, y: 215, w: 990, h: 670 },
-  sticks: { x: 0, y: 200, w: 1065, h: 690 }
-};
-export const DRAWINGS = { [TEMPLATE]: OMEGA_PLACEHOLDER };
-export const drawingOf = (dev, d) => DRAWINGS[d?.Template || dev?.template] || OMEGA_PLACEHOLDER;
+const DRAWING_ID = { 1: 2, 2: 4, 3: 1, 4: 3, 5: 8, 6: 5, 7: 6, 8: 7, 9: 9, 10: 12, 11: 10, 12: 13, 13: 11, 14: 14, 16: 15, 17: 16,
+  18: 20, 19: 21, 20: 22, 21: 23, 22: 18, 23: 19, 24: 0, 26: 24, 27: 25, 28: 26, 29: 27, 30: 28, 31: 17 };
+export const ENVISION_FRONT = '64 266 942 649';
 
-// the keys of the device with their place on the drawing: [{ mask, bit, k (id of the drawing, or "x<mask>"), id, name, a, placed }].
-// "Left Button" (bit 0) is the primary button of the driver: not assignable, the classic page hides it too.
-export function keyRows(d, spec) {
-  const call = spec.keys.call, dp = spec.keys.dpad?.rows || {};
+export const ENVISION_KEYS = [-150, 155, 2310, 885];
+// Leader lines start on the Envision's own button faces. The back view shows RB/RT on the left.
+const CALLOUTS = {
+  0: ['b', [485, 763], [485, 604], [521, 585]],
+  1: ['l', [34, 437], [56, 437]], 2: ['l', [34, 385], [56, 385]],
+  3: ['l', [34, 489], [56, 489]], 4: ['l', [34, 541], [56, 541]],
+  5: ['t', [752, 232], [735, 258], [735, 427]],
+  6: ['r', [996, 403], [848, 403], [821, 397]],
+  7: ['r', [996, 465], [884, 465], [879, 459]],
+  8: ['r', [996, 527], [843, 527], [822, 518]],
+  9: ['t', [1882, 232], [1787, 232], [1772, 295]],
+  10: ['t', [1677, 232], [1677, 286], [1756, 370]],
+  11: ['l', [34, 603], [278, 603], [350, 570]],
+  12: ['t', [1150, 232], [1240, 232], [1251, 295]],
+  13: ['t', [1344, 232], [1344, 286], [1266, 370]],
+  14: ['r', [996, 603], [783, 603], [725, 571]],
+  15: ['t', [368, 232], [368, 365]],
+  16: ['t', [616, 232], [616, 322], [697, 366]],
+  17: ['b', [585, 763], [585, 649], [561, 621]],
+  18: ['t', [170, 232], [170, 349], [195, 370]],
+  19: ['t', [920, 232], [920, 350], [875, 371]],
+  20: ['b', [1173, 909], [1173, 817], [1258, 705]],
+  21: ['b', [1376, 909], [1376, 678], [1346, 628]],
+  22: ['b', [1654, 909], [1654, 678], [1677, 628]],
+  23: ['b', [1857, 909], [1857, 817], [1765, 705]],
+};
+for (let i = 0; i < 5; i++) {
+  const x = 375 + i * 80, bottom = 225 + i * 155;
+  CALLOUTS[24 + i] = ['b', [bottom, 909], [bottom, 851], [x, 735], [x, 706]];
+}
+
+export function keyCallouts(rows, lists, hasDrawing) {
+  const [x, y, width, height] = ENVISION_KEYS;
+  const labels = rows.map((r) => {
+    const [side, point] = (hasDrawing && CALLOUTS[r.id]) || [];
+    const pos = point ? ` style="--label-x:${(point[0] - x) / width * 100}%;--label-y:${(point[1] - y) / height * 100}%"` : '';
+    const name = esc(r.name);
+    const mapped = isChanged(r.bit, r.a) ? `<span class="env-key-action">${assignSign(r.a, lists)}</span>` : '';
+    const word = [0, 15, 16, 17].includes(r.id);
+    const token = GLY[r.id] && /^(?:[ABXY]|[LR][BT]|[PSG]\d)$/.test(r.name);
+    return `<button type="button" class="env-key-label ${side ? `env-key-${side}` : ''}${word ? ' env-key-word' : ''}" data-box="${r.k}"${pos}
+      title="${name} · ${esc(assignText(r.a, lists))}" aria-label="${name} · ${esc(assignText(r.a, lists))}">
+      ${GLY[r.id] ? `<span class="env-key-sign">${GLY[r.id]}</span>` : ''}${token ? '' : `<span class="env-key-name">${name}</span>`}${mapped}</button>`;
+  }).join('');
+  const lines = rows.map((r) => {
+    const callout = CALLOUTS[r.id];
+    if (!callout) return '';
+    return `<polyline class="om-line" data-line="${r.k}" points="${callout.slice(1).map((point) => point.join(',')).join(' ')}"/>`;
+  }).join('');
+  const dpad = rows.some((r) => r.id >= 1 && r.id <= 4) ? '<path class="om-line" d="M56 385V541M56 458H200"/>' : '';
+  return { labels, lines: `<g class="om-lines" aria-hidden="true">${dpad}${lines}</g>` };
+}
+
+export function keyRows(d) {
   return sorted(d.KeyAssignment).filter(([mask]) => mask !== '1').map(([mask, a]) => {
-    const bit = bitOf(mask), id = spec.btn[bit], placed = id !== undefined && (!!call[id] || id in dp);
-    return { mask, bit, id, k: placed ? String(id) : `x${mask}`, name: tName('cbtn', a.name || mask), a, placed };
+    const bit = bitOf(mask), id = DRAWING_ID[bit], drawing = BUTTONS[id];
+    return { mask, bit, id, drawing, k: drawing ? String(id) : `x${mask}`, name: tName('cbtn', a.name || mask), a };
   });
-}
-
-/* ------------------------------------------------------------ labels, dock, chips ------------------------------------------------------------ */
-export function route({ a: [ax, ay], l: [lx, ly], s, fan }) {
-  // G1-G5: a short drop from the key, then slanting out to the label (fans out below the controller)
-  if (fan) return `${lx},${ly} ${lx},${ly - 26} ${ax},${ay + 44} ${ax},${ay}`;
-  if (s === 'l' || s === 'r') {
-    const dy = Math.abs(ly - ay), ex = s === 'l' ? Math.max(lx + 12, ax - dy) : Math.min(lx - 12, ax + dy);
-    return `${lx},${ly} ${ex},${ly} ${ax},${ay}`;
-  }
-  const dx = Math.abs(lx - ax), ey = s === 't' ? Math.max(ly + 12, ay - dx) : Math.min(ly - 12, ay + dx);
-  return `${lx},${ly} ${lx},${ey} ${ax},${ay}`;
 }
 
 export const CSS_KEYS = `
-  .om-hero { padding-bottom: 8px; }
-  .om-keys .btn { cursor: pointer; transition: color .12s; }
-  .om-keys .btn:not(.fixed):hover { color: #fff; }
-  .om-keys .btn.sel, .om-keys .btn.sel * { color: var(--accent-hi); }
-  .om-keys .btn.paddle .fillable, .om-keys .btn.trigger .fillable, .om-keys .btn.bumper .fillable { pointer-events: all; }
-  .om-keys path.btn { pointer-events: visibleStroke; }
-  /* the whole button takes the click, not only its outline; legends and light bar lie on top without catching it */
-  .om-keys g.btn:not(.fixed) * { pointer-events: all; }
-  .om-keys #legenden, .om-keys #lichtleiste, .om-keys #legenden *, .om-keys #lichtleiste * { pointer-events: none; }
-  .om-keys g.btn:not(.fixed) .hit { pointer-events: stroke; }
-  .om-keys rect.btn, .om-keys circle.btn { pointer-events: all; fill: transparent; }
-  .om-stage text.face { font-family: var(--font); }
-  /* labels: the sign of the button, a changed function next to it */
-  .om-lab { position: absolute; display: inline-flex; align-items: center; gap: 8px; padding: 2px 3px; border: 0; background: none; color: rgba(240, 240, 238, .85);
-    font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; transition: color .12s; }
-  .om-lab.s-l { transform: translate(calc(-100% - 6px), -50%); flex-direction: row-reverse; gap: 0; }
-  .om-lab.s-l .om-lab-t, .om-lab.s-r .om-lab-t { line-height: 24px; }
-  .om-lab.s-r { transform: translate(6px, -50%); }
-  .om-lab.s-t { transform: translate(-50%, calc(-100% - 4px)); flex-direction: column-reverse; gap: 2px; }
-  .om-lab.s-b { transform: translate(-50%, 4px); flex-direction: column; gap: 2px; }
-  .om-lab-g { display: inline-grid; place-items: center; min-width: 22px; height: 24px; }
-  .om-lab-g .om-g { width: auto; height: 22px; }
-  .om-lab-t { color: var(--accent-hi); max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
-  .om-lab-t:empty, .om-lab-t:not(:has(.om-as)):has([data-live]:empty) { display: none; }
-  .om-lab-t [data-live] { color: #fff; font-variant-numeric: tabular-nums; }
-  .om-lab-t [data-live]:not(:empty) + .om-as { display: none; }
-  .om-lab:hover { color: #fff; }
-  .om-lab.sel .om-lab-g { color: var(--accent-hi); filter: drop-shadow(0 0 4px rgba(106, 126, 240, .7)); }
-  .om-lab.on .om-lab-g { color: #fff; filter: drop-shadow(0 0 6px rgba(106, 126, 240, 1)); }
-  .om-lab:focus-visible { outline: 1.5px solid var(--accent-hi); outline-offset: 2px; border-radius: 4px; }
+  .om-hero { padding-block: 4px; }
+  .env-key-stage { width: min(100%, 1120px); container-type: inline-size; }
+  .env-key-stage > svg { position: static; display: block; width: 100%; height: auto; overflow: hidden; }
+  .env-key-stage .drawing-button text { font-size: 30px; }
   .om-tb { grid-column: 1 / -1; margin-top: 2px; }
-  /* the room sits between the controller and hint + dock: the hint belongs to the dock */
-  .om-keys + .hint { margin-top: 58px; }
-  /* keys the drawing has no place for: a small list, same signs */
-  .env-extra { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; margin: 14px 0 0; }
-  .env-extra .om-lab { position: static; transform: none; flex-direction: row; gap: 8px; }
+  .env-key-labels { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding-block: 4px; }
+  .env-key-label { display: inline-flex; align-items: center; gap: 5px; background: none; color: var(--text-2);
+    border: 0; border-radius: 4px; padding: 3px 6px; cursor: pointer; font: 500 12px var(--font); }
+  .env-key-sign { display: inline-grid; min-width: 20px; place-items: center; }
+  .env-key-sign .om-g, .env-key-action .om-g { width: 19px; height: 19px; }
+  .env-key-action { color: var(--accent-hi); max-width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .env-key-label:hover, .env-key-label.on { color: var(--text); }
+  .env-key-label.sel { color: var(--accent-hi); background: rgb(111 135 255 / 13%); }
+  .env-key-label:focus-visible { outline: 1.5px solid var(--accent-hi); outline-offset: 1px; }
+  @container (min-width: 760px) {
+    .env-key-label[style] { position: absolute; z-index: 1; left: var(--label-x); top: var(--label-y); }
+    .env-key-label[style]:not(.env-key-word) .env-key-name, .env-key-word[style] .env-key-sign { display: none; }
+    .env-key-l { flex-direction: row-reverse; transform: translate(-100%, -50%); }
+    .env-key-r { transform: translateY(-50%); }
+    .env-key-r .env-key-action { max-width: 33px; }
+    .env-key-t { flex-direction: column-reverse; transform: translate(-50%, -100%); gap: 1px; }
+    .env-key-b { flex-direction: column; transform: translateX(-50%); gap: 1px; }
+  }
+  @container (max-width: 759px) { .env-key-stage .om-lines { display: none; } }
   /* changed buttons: square chips with rounded corners, signs instead of names */
   .om-page .kb-chips { margin-top: 22px; }
   .om-page .kb-chip.om-chip { position: relative; height: 28px; border-radius: 6px; }
@@ -251,7 +250,6 @@ export const CSS_KEYS = `
   .om-kbd .om-gt { font-size: 12px; line-height: 18px; letter-spacing: .05em; }
   /* subtle separator between a button and its new function */
   .om-dash { margin: 0 .45em; color: var(--muted); font-weight: 400; }
-  .om-lab .om-dash { color: rgba(240, 240, 238, .35); }
   /* the extra field of the dock: hold toggle next to the value */
   .env-hold { display: inline-flex; align-items: center; gap: .55em; font-size: .93em; color: var(--text-2); }
   .env-hold[hidden] { display: none; }

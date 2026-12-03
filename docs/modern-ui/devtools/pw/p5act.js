@@ -85,15 +85,16 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   ok(ck?.keyAssignmentType === 4 && !('onRelease' in ck), 'controller key assignment sent without onRelease');
   // accessories
   await open('#/d/p5-mm800/light');
-  ok((await p.$$('[data-area]')).length === 15, 'MM800: 15 areas drawn');
-  await p.click('[data-area="6"]'); await p.waitForTimeout(600);
+  const areas = '[data-art="mm800"] .art-light[role="button"]';
+  ok((await p.$$(areas)).length === 15, 'MM800: 15 areas drawn');
+  await p.locator(`${areas}[data-art-zone="6"]`).press('Enter'); await p.waitForTimeout(600);
   await p.click('#main .side .seg button[data-v="1"]');
   await p.evaluate(() => { const red = [...document.querySelectorAll('#main .side [data-cdot]')].find((x) => /--c:\s*#(ff|f[0-9a-f])[0-5][0-9a-f][0-5][0-9a-f]/i.test(x.getAttribute('style') || '')); red?.click(); });
   reqs = []; await p.click('#main .side [data-paint-apply]'); await p.waitForTimeout(900);
   const mc = sent('/api/misc/color')[0]?.b;
   ok(mc?.areaId === 6 && mc?.areaOption === 1, 'area colour sent for the row ' + JSON.stringify(mc));
-  const rowCols = await p.$$eval('[data-row="5"]', (a) => [...new Set(a.map((x) => x.style.getPropertyValue('--ac')))]);
-  ok(rowCols.length === 1 && rowCols[0] !== '#00ffff', 'whole row recoloured');
+  const rowCols = await p.$$eval(areas, (a) => [...new Set(a.filter((x) => +x.dataset.artZone >= 5 && +x.dataset.artZone <= 11).map((x) => x.style.color))]);
+  ok(rowCols.length === 1 && rowCols[0] !== 'rgb(0, 255, 255)', 'whole row recoloured');
   reqs = []; await p.click('[data-asave]'); await p.waitForTimeout(700);
   ok(sent('/api/keyboard/profile/save')[0]?.b.keyboardProfileName === '0', 'colours saved to the profile');
   await open('#/d/p5-st100/eq');

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="2048" height="1152" viewBox="0 0 2048 1152" role="img" aria-labelledby="titel">
+  <title id="titel">Kühlblock in Drauf- und Seitenansicht</title>
+  <defs>
+    <radialGradient id="grundton" gradientUnits="userSpaceOnUse" cx="1010" cy="550" r="1410">
+      <stop stop-color="#252b30"/><stop offset="1" stop-color="#22292e"/>
+    </radialGradient>
+    <g id="schraubenkopf">
+      <path d="M39.60 0.00L40.45 1.93L40.32 3.85L39.20 5.64L39.77 7.66L39.36 9.55L38.00 11.16L38.27 13.25L37.60 15.05L36.02 16.45L36.00 18.56L35.07 20.25L33.31 21.41L32.99 23.49L31.84 25.04L29.93 25.93L29.31 27.95L27.95 29.31L25.93 29.93L25.04 31.84L23.49 32.99L21.41 33.31L20.25 35.07L18.56 36.00L16.45 36.02L15.05 37.60L13.25 38.27L11.16 38.00L9.55 39.36L7.66 39.77L5.64 39.20L3.85 40.32L1.93 40.45L0.00 39.60L-1.93 40.45L-3.85 40.32L-5.64 39.20L-7.66 39.77L-9.55 39.36L-11.16 38.00L-13.25 38.27L-15.05 37.60L-16.45 36.02L-18.56 36.00L-20.25 35.07L-21.41 33.31L-23.49 32.99L-25.04 31.84L-25.93 29.93L-27.95 29.31L-29.31 27.95L-29.93 25.93L-31.84 25.04L-32.99 23.49L-33.31 21.41L-35.07 20.25L-36.00 18.56L-36.02 16.45L-37.60 15.05L-38.27 13.25L-38.00 11.16L-39.36 9.55L-39.77 7.66L-39.20 5.64L-40.32 3.85L-40.45 1.93L-39.60 0.00L-40.45 -1.93L-40.32 -3.85L-39.20 -5.64L-39.77 -7.66L-39.36 -9.55L-38.00 -11.16L-38.27 -13.25L-37.60 -15.05L-36.02 -16.45L-36.00 -18.56L-35.07 -20.25L-33.31 -21.41L-32.99 -23.49L-31.84 -25.04L-29.93 -25.93L-29.31 -27.95L-27.95 -29.31L-25.93 -29.93L-25.04 -31.84L-23.49 -32.99L-21.41 -33.31L-20.25 -35.07L-18.56 -36.00L-16.45 -36.02L-15.05 -37.60L-13.25 -38.27L-11.16 -38.00L-9.55 -39.36L-7.66 -39.77L-5.64 -39.20L-3.85 -40.32L-1.93 -40.45L-0.00 -39.60L1.93 -40.45L3.85 -40.32L5.64 -39.20L7.66 -39.77L9.55 -39.36L11.16 -38.00L13.25 -38.27L15.05 -37.60L16.45 -36.02L18.56 -36.00L20.25 -35.07L21.41 -33.31L23.49 -32.99L25.04 -31.84L25.93 -29.93L27.95 -29.31L29.31 -27.95L29.93 -25.93L31.84 -25.04L32.99 -23.49L33.31 -21.41L35.07 -20.25L36.00 -18.56L36.02 -16.45L37.60 -15.05L38.27 -13.25L38.00 -11.16L39.36 -9.55L39.77 -7.66L39.20 -5.64L40.32 -3.85L40.45 -1.93Z"/>
+      <circle r="35.6"/>
+      <path d="M-3.6-17.5H3.6V-8.6L8.6-3.6H17.5V3.6H8.6L3.6 8.6V17.5H-3.6V8.6L-8.6 3.6H-17.5V-3.6H-8.6L-3.6-8.6Z"/>
+    </g>
+    <g id="anschluss-ringe">
+      <circle r="78"/>
+      <circle r="64.3"/>
+      <circle r="54.8"/>
+      <circle r="50.7"/>
+      <circle r="45.1"/>
+    </g>
+    <g id="anschluss-profil">
+      <path d="M-63.7 503.4V485.7L-57.9 480V393L-61.7 387.9V382.5L-55.6 372.3H55.6L61.7 382.5V387.9L57.9 393V480L63.7 485.7V503.4ZM-60.4 503.4V506.8M60.4 503.4V506.8"/>
+      <path d="M-61.7 382.5H61.7M-61.7 387.9H61.7M-57.9 393H57.9M-57.9 480H57.9M-63.7 485.7H63.7"/>
+    </g>
+    <g id="federbolzen">
+      <path d="M-34.9 619  -30.4 614H30.4L34.9 619V640H-34.9ZM-34.9 619H34.9M-16.5 640V703M16.5 640V703"/>
+      <path d="M-30.7 703H30.7L35 709.8H-35ZM-19.5 729.2V732.5Q-19.5 735-16 735H16Q19.5 735 19.5 732.5V729.2M-15.5 735V775.5L-11.9 780H11.9L15.5 775.5V735M-15.5 775.5H15.5"/>
+      <path d="M-22 640C-34 642-34 651-22 654L21 662M-22 644 21 652C34 654 35 663 20 667M-22 660C-34 662-34 671-22 674L21 682M-22 665 21 673C34 675 35 684 20 687M-22 682C-34 684-34 693-22 696L19 703M-22 687 21 695Q32 697 31 703M-21 699Q-29 700-29 703"/>
+    </g>
+  </defs>
+  <g fill="none" stroke="#edf0ee" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <g id="draufsicht">
+      <g id="befestigung-oben">
+        <path d="M200 329 156 285A45 45 0 0 1 219.7 221.3L264 265.9M758.7 265.9 803 221.3A45 45 0 0 1 866.7 285L822.7 329M200 823.3 156 867.5A45 45 0 0 0 219.7 931.2L264 886.6M758.7 886.6 803 931.2A45 45 0 0 0 866.7 867.5L822.7 823.3"/>
+        <use id="schraube-1" href="#schraubenkopf" xlink:href="#schraubenkopf" transform="translate(193.2 258.4)"/>
+        <use id="schraube-2" href="#schraubenkopf" xlink:href="#schraubenkopf" transform="translate(829.4 258.4)"/>
+        <use id="schraube-3" href="#schraubenkopf" xlink:href="#schraubenkopf" transform="translate(193.2 894.5)"/>
+        <use id="schraube-4" href="#schraubenkopf" xlink:href="#schraubenkopf" transform="translate(829.4 894.5)"/>
+      </g>
+      <g id="rahmen-oben">
+        <path d="M846.5 378C815 291 735 229.1 638.8 229.1H383.9C262 229.1 163.6 327.5 163.6 449.4V703.1C163.6 825.1 262 923.5 383.9 923.5H638.8C735 923.5 815 861.5 846.5 774.6M858.9 532.1V620.5"/>
+        <path d="M842.6 379.2C811.7 293.9 733 233 638.8 233H383.9C264.2 233 167.5 329.7 167.5 449.4V703.1C167.5 822.9 264.2 919.6 383.9 919.6H638.8C733 919.6 811.7 858.7 842.6 773.4M855 532.1V620.5"/>
+        <path stroke-width="1.15" d="M383.9 229.1V233M638.8 229.1V233M383.9 919.6V923.5M638.8 919.6V923.5M163.6 449.4H167.5M163.6 703.1H167.5"/>
+      </g>
+      <g id="kreisflaeche">
+        <circle id="kreis-aussen" cx="511.3" cy="576.3" r="284.9"/>
+        <circle cx="511.3" cy="576.3" r="276.4"/>
+        <circle cx="511.3" cy="576.3" r="273.4"/>
+        <circle cx="511.3" cy="576.3" r="262.7"/>
+        <circle id="kreis-innen" cx="511.3" cy="576.3" r="239.4"/>
+      </g>
+      <g id="anschluesse-oben">
+        <g id="anschluss-oben" transform="translate(865.2 454.2)">
+          <use href="#anschluss-ringe" xlink:href="#anschluss-ringe"/>
+          <path d="M-27.4-35.8V35.8M-12.5-43.2Q-8.5-22-9 0V43.8"/>
+        </g>
+        <g id="anschluss-unten" transform="translate(865.2 698.4)">
+          <use href="#anschluss-ringe" xlink:href="#anschluss-ringe"/>
+          <path d="M-27.4-35.8V35.8M-9-43.8V0Q-8.5 22-12.5 43.2"/>
+        </g>
+      </g>
+    </g>
+    <g id="seitenansicht">
+      <g id="anschluesse-seitlich">
+        <use id="stutzen-links" href="#anschluss-profil" xlink:href="#anschluss-profil" transform="translate(1618.4 0)"/>
+        <use id="stutzen-rechts" href="#anschluss-profil" xlink:href="#anschluss-profil" transform="translate(1829.7 0)"/>
+        <path d="M1753 506.8H1898Q1905 506.8 1905 512V639.8C1905 669 1880 693.7 1847 693.7M1760.5 512H1905M1829.6 507V614M1861 639.8H1905"/>
+      </g>
+      <g id="gehaeuse-seitlich">
+        <path d="M1171 553 1237 506.8H1745L1818.5 552.2 1821.5 607H1168.2ZM1171 553H1818.5M1170.2 558.2H1818.8M1753 507 1813.5 553 1816 607M1173.5 607V614M1812 607V614"/>
+        <path d="M1194.6 618.5H1790.3M1191 694.9H1794M1360.2 553V709.8M1624.5 553V709.8M1318.3 694.9 1328.1 709.8M1665.7 694.9 1656.5 709.8"/>
+      </g>
+      <g id="montageplatte">
+        <rect x="1104.5" y="709.8" width="775.9" height="19.4"/>
+        <path d="M1172.6 710V729M1237 710V729M1260 710V729M1725 710V729M1748 710V729M1812.7 710V729"/>
+      </g>
+      <g id="unterseite">
+        <path d="M1193.4 729.2V750.8L1198.4 755.9H1786.5L1791.4 750.8V729.2M1193.4 750.8H1791.4M1295.8 729.2V750.8L1298.2 755.9M1319.4 729.2V750.8L1322 755.9M1665.5 729.2V750.8L1663 755.9M1689.4 729.2V750.8L1686.7 755.9"/>
+        <path d="M1216.4 755.9V775.7L1220.5 780H1764.3L1768.2 775.7V755.9M1216.4 775.7H1768.2M1223.5 755.9V780M1324 755.9V780M1349.1 755.9V780M1635.6 755.9V780M1660.8 755.9V780M1761.1 755.9V780"/>
+      </g>
+      <g id="federbefestigung">
+        <use id="feder-links" href="#federbolzen" xlink:href="#federbolzen" transform="translate(1159.7 0)"/>
+        <use id="feder-rechts" href="#federbolzen" xlink:href="#federbolzen" transform="translate(1825.4 0)"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -10,6 +10,7 @@ import { store, refreshDevice, rerenderNav } from '../app.js';
 import { channelsOf, chName } from './shared.js';
 import { head } from './device.js';
 import { live } from '../effects.js';
+import { croppedDrawing, drawingName, drawingSvg } from './device-art.js';
 
 const IMAGE_MODE = 10, STAGE = 720, DISP = 520, ZMIN = 0.2, ZMAX = 4;
 // the pump head around the preview (user drawing "rahmen-mit-ringen.svg"): its three rounded outlines and
@@ -19,6 +20,14 @@ const HEAD_BODY = `<path d="M760 94.5H1288A210 211 0 0 1 1498 305.5V827A215 218 
   <path d="M760 134H1288A171.3 171.6 0 0 1 1459.3 305.6V828A177 178.3 0 0 1 1282.3 1006.3H765.7A177 178.3 0 0 1 588.7 828V305.6A171.3 171.6 0 0 1 760 134Z"/>
   <path d="M771 155.2H1277A160.3 161.2 0 0 1 1437.3 316.4V826A161 159.7 0 0 1 1276.3 985.7H771.7A161 159.7 0 0 1 610.7 826V316.4A160.3 161.2 0 0 1 771 155.2Z"/>`;
 const HEAD_RIM = '<circle cx="1024" cy="571.5" r="308.7"/>';
+// Front-view crop and the inner display circle in the source SVG coordinates.
+const LCD_HOUSING = {
+  'elitelcd': { crop: [145, 183, 827], screen: [558.4, 596.4, 280.2] },
+  'icue-link-aio-lcd': { crop: [96, 138, 876], screen: [480.45, 576, 215.4] },
+  'nautilus-lcd': { crop: [160, 165, 822], screen: [571.35, 576.05, 266.45] },
+  'xc7-elite-lcd': { crop: [6, 71, 1010], screen: [511.3, 576.3, 239.4] },
+  'xd5-elite-lcd': { crop: [395, 638, 442], screen: [615.9, 886.8, 117], view: 'vorderansicht' }
+};
 const st = {};                 // per serial:channel editor state
 let raf = 0, idleTimer = null, modeTimer = null, fontReady = null;
 let lastStage = null;            // the stage picture before the page was rebuilt, shown until the new one is there
@@ -34,32 +43,15 @@ function loadFont() {
 const whenVisible = () => new Promise((res) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); res(); } }; document.addEventListener('visibilitychange', f); f(); });
 // the last few pictures only (every GIF decoder holds its frames in memory): least recently used first out
 const LRU_MAX = 4;
-function lru(map, key, make, onEvict) {
+function lru(map, key, make) {
   if (map.has(key)) { const v = map.get(key); map.delete(key); map.set(key, v); return v; }
   const v = make(); map.set(key, v);
-  while (map.size > LRU_MAX) { const [k, old] = map.entries().next().value; map.delete(k); onEvict?.(old); }
+  while (map.size > LRU_MAX) map.delete(map.keys().next().value);
   return v;
 }
 const imgCache = new Map();
 function source(name) {
   return lru(imgCache, name, () => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = `/api/ui/lcd/source?name=${enc(name)}`; }));
-}
-// frames of the original file for the faint picture around the display, so a GIF keeps running there too
-// (ImageDecoder where the browser has it; otherwise the first frame stays)
-const decCache = new Map();
-function sourceFrames(name) {
-  return lru(decCache, name, () => (async () => {
-    if (typeof ImageDecoder === 'undefined') return null;
-    try {
-      const r = await fetch(`/api/ui/lcd/source?name=${enc(name)}`);
-      const type = (r.headers.get('Content-Type') || '').split(';')[0];
-      if (!r.ok || !type || !(await ImageDecoder.isTypeSupported(type))) return null;
-      const dec = new ImageDecoder({ data: r.body, type });
-      await dec.tracks.ready;
-      if (dec.tracks.selectedTrack.frameCount > 1) return dec;
-      dec.close(); return null;
-    } catch { return null; }
-  })(), (p) => p.then((d) => d?.close?.()).catch(() => {}));
 }
 // the preview never asks for more than ~15 pictures a second, whatever delay the file or the backend names
 // (the device and the saved layout keep the real delay)
@@ -99,7 +91,7 @@ function inkCentred(g, txt, cx, cy) {
 
 /* stage drawing ---------------------------------------------------------------- */
 function baseScale(img, S) { return Math.max(S / img.width, S / img.height); }   // zoom 1 = covers the display
-function drawStage(g, s, img, backendFrame, font, outside) {
+function drawStage(g, s, img, backendFrame, font) {
   const u = DISP / 480, c = STAGE / 2;
   g.save();
   g.clearRect(0, 0, STAGE, STAGE);   // around the display the drawn pump head shows through
@@ -107,8 +99,9 @@ function drawStage(g, s, img, backendFrame, font, outside) {
   if (s.mode === IMAGE_MODE && img) {
     const sc = baseScale(img, DISP) * s.zoom, w = img.width * sc, h = img.height * sc;
     const x = c - w / 2 + s.ox * DISP, y = c - h / 2 + s.oy * DISP;
-    // the whole picture, faint, around the display (a bit stronger while moving / zooming); GIFs run there too
-    g.globalAlpha = s.dirty ? 0.4 : 0.24; g.drawImage(outside || img, x, y, w, h); g.globalAlpha = 1;
+    // while the position or zoom is being changed (not saved yet) the whole picture shows faintly around the display,
+    // so the cropped part stays visible; once saved the housing drawing around the display is left free
+    if (s.dirty) { g.globalAlpha = 0.35; g.drawImage(img, x, y, w, h); g.globalAlpha = 1; }
     g.save(); g.beginPath(); g.arc(c, c, DISP / 2, 0, 7); g.clip();
     if (backendFrame && !s.dirty) g.drawImage(backendFrame, c - DISP / 2, c - DISP / 2, DISP, DISP);   // exact backend frame (played)
     else {
@@ -174,13 +167,22 @@ export async function render({ dev }) {
   const isXd5Pump = (dev.channels || []).some((c) => +c.fields.ChannelId === ch && c.fields.ContainsPump) && !chData?.AIO;
   const heads = +d.XD5LCDs > 1 && isXd5Pump && p.LCDDevices && typeof p.LCDDevices === 'object' && String(ch) in p.LCDDevices ? await lcdHeads(dev, ch) : [];
   const headNow = p.LCDDevices?.[ch] || '';
+  const drawing = isXd5Pump && headNow ? 'xd5-elite-lcd' : drawingName(dev, chData?.name) || drawingName(dev);
+  const housing = LCD_HOUSING[drawing];
+  const housingStyle = housing ? (() => {
+    const [x, y, size] = housing.crop, [cx, cy, radius] = housing.screen;
+    const diameter = 2 * radius * STAGE / DISP;
+    return `--lcd-left:${100 * (cx - x - diameter / 2) / size}%;--lcd-top:${100 * (cy - y - diameter / 2) / size}%;--lcd-size:${100 * diameter / size}%`;
+  })() : '';
   const pick = (v, fallback) => (v && typeof v === 'object' ? (ch in v ? v[ch] : fallback) : (v ?? fallback));
   const modes = Object.entries(d.LCDModes || {}).map(([k, v]) => [+k, v]).sort((a, b) => (a[0] === IMAGE_MODE ? -1 : b[0] === IMAGE_MODE ? 1 : a[0] - b[0]));
-  const [images, layout, font] = await Promise.all([
+  const [images, layout, font, svg] = await Promise.all([
     get('/api/ui/lcd/images').then((r) => (Array.isArray(r.data) ? r.data : [])).catch(() => []),
     get(`/api/ui/lcd/layout?serial=${enc(dev.serial)}&channel=${ch}`).then((r) => r.data || null).catch(() => null),
-    loadFont()
+    loadFont(),
+    drawingSvg(housing ? drawing : null)
   ]);
+  const housingSvg = housing && croppedDrawing(svg, `${housing.crop.join(' ')} ${housing.crop[2]}`, housing.view || 'draufsicht');
   const key = `${dev.serial}:${ch}`;
   const devMode = +pick(p.LCDModes, p.LCDMode ?? 0);
   const s = st[key] ||= {
@@ -211,10 +213,11 @@ export async function render({ dev }) {
     ${head(dev, (targets.length > 1 ? `<label style="display:flex;gap:8px;align-items:center">${t('lcd.display')} ${ui.select(targets, ch, t('lcd.display'), 'data-lcd-target')}</label>` : '')
       + (heads.length > 1 ? `<label style="display:flex;gap:8px;align-items:center">${t('lcd.module')} ${ui.select([...(headNow ? [] : [['', '–']]), ...heads.map((h) => [h.serial, `${h.name} · ${h.serial}`])], headNow, t('lcd.module'), 'data-lcd-head')}</label>` : ''))}
     <div class="lcd-stage">
-      <div class="lcd-frame device ${isImg ? 'editable' : ''}" data-lcd-frame>
-        <svg class="lcd-body" viewBox="${HEAD_BOX}" aria-hidden="true">${HEAD_BODY}</svg>
+      <div class="lcd-frame device ${housingSvg ? 'art-housing' : ''} ${isImg ? 'editable' : ''}" ${housingSvg ? `style="${housingStyle}" data-art="${drawing}"` : ''} data-lcd-frame>
+        ${housingSvg ? housingSvg
+          : `<svg class="lcd-body" viewBox="${HEAD_BOX}" aria-hidden="true">${HEAD_BODY}</svg>`}
         <canvas width="${STAGE}" height="${STAGE}" data-lcd aria-label="${t('lcd.preview')}"></canvas><div class="guide"></div>
-        <svg class="lcd-rim" viewBox="${HEAD_BOX}" aria-hidden="true">${HEAD_RIM}</svg>
+        ${housingSvg ? '' : `<svg class="lcd-rim" viewBox="${HEAD_BOX}" aria-hidden="true">${HEAD_RIM}</svg>`}
       </div>
       <div class="lcd-status">
         <span class="lcd-live"><i></i>${t('lcd.liveHint')}</span>
@@ -263,7 +266,7 @@ export async function render({ dev }) {
   // player: plays the frames exactly as rendered by the backend, at the GIF / animation frame delays (never faster
   // than PREVIEW_MIN_MS). Live overlays (clock, date, readings) and modes fetch every frame fresh; an animation
   // without them is fetched once, its pictures are kept and the loop runs locally.
-  let frame = null, frameOwned = false, playing = 0, outside = null, needsDraw = true;
+  let frame = null, frameOwned = false, playing = 0, needsDraw = true;
   const imgInfo = images.find((i) => i.name === s.image) || {};
   const DEFAULT_DELAY = 50;
   const LIVE_OVERLAY = new Set(['time', 'date', 'value']);
@@ -271,7 +274,7 @@ export async function render({ dev }) {
   const dropCache = () => { if (!frameOwned && cache.bmps.includes(frame)) frame = null; cache.bmps.forEach((b) => b?.close?.()); cache = { key: '', bmps: [] }; };
   // a picture the loop made itself is closed when the next one replaces it; the ones of the cache stay until the layout changes
   const setFrame = (bmp, owned) => { const old = frame, was = frameOwned; frame = bmp; frameOwned = owned; needsDraw = true; if (was && old && old !== bmp) old.close?.(); };
-  const release = () => { if (frameOwned) frame?.close?.(); frame = null; frameOwned = false; dropCache(); outside?.close?.(); outside = null; };
+  const release = () => { if (frameOwned) frame?.close?.(); frame = null; frameOwned = false; dropCache(); };
   // custom modes render the unsaved draft once something was changed; the saved state otherwise
   const modeFrame = async (n) => {
     const getUrl = `/api/ui/lcd/modepreview?serial=${enc(dev.serial)}&channel=${ch}&mode=${s.mode}&frame=${n}&t=${Date.now()}`;
@@ -312,14 +315,6 @@ export async function render({ dev }) {
             else if (ckey && cache.key === ckey) { cache.bmps[fi] = bmp; if (!s.dirty) setFrame(bmp, false); }
             else if (!s.dirty) setFrame(bmp, true);
             else bmp.close();
-          }
-        }
-        if (token === playing) {
-          // the same frame of the original file for the faint picture around the display
-          const dec = isImg && frames > 1 ? await sourceFrames(s.image) : null;
-          if (dec && token === playing) {
-            const { image } = await dec.decode({ frameIndex: n % dec.tracks.selectedTrack.frameCount }).catch(() => ({}));
-            if (image) { outside?.close?.(); outside = image; needsDraw = true; }
           }
         }
       } catch { /* keep the last frame */ }
@@ -368,7 +363,7 @@ export async function render({ dev }) {
       needsDraw = false; lastSig = sg;
       // until the first picture of the new state is there, the last one stays (no empty display)
       if (!frame && !(isImg && img) && lastStage) { g.clearRect(0, 0, STAGE, STAGE); g.drawImage(lastStage, 0, 0); }
-      else { try { drawStage(g, s, img, frame, font, outside); } catch (e) { console.warn(e); } lastStage = null; }
+      else { try { drawStage(g, s, img, frame, font); } catch (e) { console.warn(e); } lastStage = null; }
     }
     raf = requestAnimationFrame(loop);
   };

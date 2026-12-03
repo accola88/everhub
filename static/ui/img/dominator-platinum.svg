@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="1143" viewBox="0 0 2048 1143" role="img" aria-labelledby="titel">
+  <title id="titel">RAM-Modul mit zehn Lichtfeldern und Mittelfeld</title>
+  <defs>
+    <radialGradient id="grundton" cx="50%" cy="48%" r="74%">
+      <stop stop-color="#292f34"/>
+      <stop offset=".65" stop-color="#262c31"/>
+      <stop offset="1" stop-color="#23282d"/>
+    </radialGradient>
+  </defs>
+  <g fill="none" stroke="#f5f5f3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <g id="gehaeuse">
+      <path id="aussenkontur" d="M98 520Q98 516 104 514L233.5 479 263.5 473.9H1784.5L1814.5 479 1944 514Q1950 516 1950 520V623Q1950 627 1944 629L1814.5 663 1784.5 667.1H263.5L233.5 663 104 629Q98 627 98 623Z"/>
+      <path id="obere-fase" d="M98 524Q99 530.5 105 530.5L233.5 511.5H1814.5L1943 530.5Q1949 530.5 1950 524M263.5 473.9 246.5 502.5H1801.5L1784.5 473.9M246.5 502.5 233.5 511.5M1801.5 502.5 1814.5 511.5"/>
+      <path id="untere-fase" d="M98 619Q99 613 105 613L233.5 631.8H1814.5L1943 613Q1949 613 1950 619M263.5 667.1 246.5 640H1801.5L1784.5 667.1M246.5 640 233.5 631.8M1801.5 640 1814.5 631.8" opacity=".53"/>
+      <path id="endfugen" d="M104.5 530.5V566.7M104.5 576.3V613M233.5 511.5V566.7M233.5 576.3V631.8M1814.5 511.5V566.7M1814.5 576.3V631.8M1943.5 530.5V566.7M1943.5 576.3V613" opacity=".85"/>
+      <path id="steg" d="M98 566.7H262.5M98 576.3H262.5 M325.5 566.7H366M325.5 576.3H366 M429 566.7H469.5M429 576.3H469.5 M532.5 566.7H573M532.5 576.3H573 M636 566.7H676.5M636 576.3H676.5 M739.5 566.7H780M739.5 576.3H780 M1268 566.7H1308.5M1268 576.3H1308.5 M1371.5 566.7H1412M1371.5 576.3H1412 M1475 566.7H1515.5M1475 576.3H1515.5 M1578.5 566.7H1619M1578.5 576.3H1619 M1682 566.7H1722.5M1682 576.3H1722.5 M1785.5 566.7H1950M1785.5 576.3H1950"/>
+    </g>
+    <g id="lichtfelder">
+      <rect id="lichtfeld-01" x="262.5" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-02" x="366" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-03" x="469.5" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-04" x="573" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-05" x="676.5" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-06" x="1308.5" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-07" x="1412" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-08" x="1515.5" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-09" x="1619" y="540.2" width="63" height="63.3" rx="7.6"/>
+      <rect id="lichtfeld-10" x="1722.5" y="540.2" width="63" height="63.3" rx="7.6"/>
+    </g>
+    <g id="mittelfeld">
+      <rect id="mittelfeld-aussen" x="780" y="535.5" width="488" height="71.7" rx="14"/>
+      <rect id="mittelfeld-innen" x="785" y="540.6" width="478" height="61.6" rx="9.2"/>
+    </g>
+  </g>
+</svg>

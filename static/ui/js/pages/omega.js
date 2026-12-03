@@ -5,11 +5,13 @@
 import { $, $$, esc, ui, mount, act, poll } from '../core.js';
 import { t } from '../i18n.js';
 import { api, post } from '../api.js';
+import { fxIcon } from '../fxicons.js';
 import { store, refreshDevice, refreshUiDevices, rerenderNav } from '../app.js';
 import { head } from './device.js';
 import { tbSec, DI } from './keyboard.js';
 import { keySettingsHtml, bindKeySettings, KEYSET_CSS } from './omega-sys.js';
-import { profileOf, at, header, bindHeader, loadDrawing, placeDrawing, GLYPH, btnName, targetName, startLive, stopLive, isLocked, psNote, applyLocks, CSS_COMMON } from './omega-common.js';
+import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
+import { profileOf, at, header, bindHeader, loadDrawing, placeDrawing, GLYPH, btnName, targetName, startLive, stopLive, psNote, applyLocks, CSS_COMMON } from './omega-common.js';
 
 export const isOmega = (dev, d) => (d?.Template || dev?.template) === 'scufomega.html';
 
@@ -38,6 +40,8 @@ export async function render({ dev, sec }) {
     if (!onPage()) return stop?.();
     const next = await api.device(dev.serial).catch(() => null);
     if (!onPage() || !next || (next.Connected === d.Connected && next.StateLoading === d.StateLoading &&
+      next.PlayStationMode === d.PlayStationMode &&
+      next.ModeSwitch === d.ModeSwitch && next.OsSwitch === d.OsSwitch && next.Wired === d.Wired &&
       next.ControllerConnected === d.ControllerConnected && next.ControllerSerial === d.ControllerSerial)) return;
     store.data[dev.serial] = next;
     if (next.ControllerConnected && next.ControllerSerial &&
@@ -114,10 +118,13 @@ function assignText(a, b) {
 }
 let selBtn = null;
 const PAD_TARGETS = [2, 4, 1, 3, 6, 7, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+const PS_PAD_TARGETS = PAD_TARGETS.filter((target) => target <= 14);
 
 async function renderKeys({ dev, d, again }) {
   const svgText = await loadDrawing();
   const remap = new Set(d.Remappable || []);
+  const ps = d.PlayStationMode;
+  const padTargets = ps ? PS_PAD_TARGETS : PAD_TARGETS;
   if (selBtn !== null && !remap.has(selBtn)) selBtn = null;
   const vb = VB_KEYS, pos = (x, y) => `left:${((x - vb.x) / vb.w) * 100}%;top:${((y - vb.y) / vb.h) * 100}%`;
   // labels: only the sign; a changed button shows its new function next to it
@@ -133,18 +140,18 @@ async function renderKeys({ dev, d, again }) {
     const tip = t('om.fixedTip', { name: btnName(b) });
     return `<span class="om-lab fixed s-${s}" data-box="${b}" style="${pos(x, y)}" role="img" title="${esc(tip)}" aria-label="${esc(tip)}"><span class="om-lab-g">${b === 17 ? `<span class="om-gt">${esc(t('om.profile'))}</span>` : GLYPH[b] || esc(btnName(b))}</span></span>`;
   };
-  const drawn = remap.size ? Object.entries(CALL) : [];   // without any remappable button there is nothing to tell apart
+  const drawn = remap.size || ps ? Object.entries(CALL) : [];
   const fixed = drawn.filter(([b]) => !remap.has(+b)).map(([b]) => +b);
   const labels = drawn.map(([b, c]) => (remap.has(+b) ? label(+b, c.l[0], c.l[1], c.s) : fixedLabel(+b, c.l[0], c.l[1], c.s))).join('')
-    + Object.entries(DPAD.rows).filter(([b]) => remap.has(+b)).map(([b, y]) => label(+b, DPAD.x - 14, y, 'l')).join('');
+    + Object.entries(DPAD.rows).filter(([b]) => ps || remap.has(+b)).map(([b, y]) => (remap.has(+b) ? label : fixedLabel)(+b, DPAD.x - 14, y, 'l')).join('');
   const lines = drawn.map(([b, c]) => `<polyline class="om-line${remap.has(+b) ? '' : ' fixed'}" data-line="${b}" points="${route(c)}"/>`).join('')
-    + (remap.has(1) ? `<polyline class="om-line" points="${DPAD.a.join(',')} ${DPAD.x},${DPAD.a[1]}"/><polyline class="om-line" points="${DPAD.x},${DPAD.rows[2]} ${DPAD.x},${DPAD.rows[4]}"/>
-      ${Object.entries(DPAD.rows).map(([b, y]) => `<polyline class="om-line" data-line="${b}" points="${DPAD.x},${y} ${DPAD.x - 14},${y}"/>`).join('')}` : '');
+    + (remap.has(1) || ps ? `<polyline class="om-line${ps ? ' fixed' : ''}" points="${DPAD.a.join(',')} ${DPAD.x},${DPAD.a[1]}"/><polyline class="om-line${ps ? ' fixed' : ''}" points="${DPAD.x},${DPAD.rows[2]} ${DPAD.x},${DPAD.rows[4]}"/>
+      ${Object.entries(DPAD.rows).map(([b, y]) => `<polyline class="om-line${remap.has(+b) ? '' : ' fixed'}" data-line="${b}" points="${DPAD.x},${y} ${DPAD.x - 14},${y}"/>`).join('')}` : '');
 
   mount(`om-${dev.serial}-keys`, `
     ${header(dev, d)}
     <div class="hero om-hero">
-      <div class="om-stage om-keys" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${svgText || ''}${labels}</div>
+      <div class="om-stage om-keys" data-stage style="--om-key-ratio:${vb.w} / ${vb.h}">${svgText || ''}<div class="om-key-labels">${labels}</div></div>
       <span class="hint">${t('om.hint')} ${fixed.length ? `${t('om.hintFixed')} ` : ''}<span class="om-live" data-live-state>${t('om.live.wait')}</span></span>
     </div>
     <div data-tb class="om-tb"></div>
@@ -155,9 +162,11 @@ async function renderKeys({ dev, d, again }) {
   bindKeySettings(dev, d, again);
   applyLocks(d);
   const stage = $('[data-stage]'), svg = placeDrawing(stage, vb);
+  svg?.removeAttribute('width');
+  svg?.removeAttribute('height');
   svg?.insertAdjacentHTML('beforeend', `<g class="om-lines">${lines}</g>`);
   const send = async (assignment, button = selBtn) => {
-    if (button === null) return;
+    if (!remap.has(button)) return;
     const ok = await act(post('/api/ui/omega/remap', { deviceId: dev.serial, profile: profileOf(d), button, assignment }), assignment.Type ? t('keys.saved') : t('keys.resetDone'));
     if (ok) await refreshDevice(dev.serial);
     again();
@@ -167,18 +176,18 @@ async function renderKeys({ dev, d, again }) {
   const toolbar = () => {
     const box = $('[data-tb]'); if (!box) return;
     const a = selBtn !== null ? assignOf(d, selBtn) : null, changed = selBtn !== null && isChanged(selBtn, a);
-    const target = a && a.Type === 1 ? a.Target : selBtn !== null && selBtn <= 16 ? selBtn : 2;
+    const savedTarget = a && a.Type === 1 ? a.Target : selBtn !== null && selBtn <= 16 ? selBtn : 2;
+    const target = ps && !padTargets.includes(savedTarget) ? padTargets[0] : savedTarget;
     const kind = target >= 129 ? 2 : 1;
-    const values = (k) => (k === 2 ? AUDIO_TARGETS : PAD_TARGETS).map((v) => [v, targetName(v)]);
+    const values = (k) => (k === 2 ? AUDIO_TARGETS : padTargets).map((v) => [v, targetName(v)]);
     const sign = (b, a) => (a && a.Type === 1 && GLYPH[a.Target] ? GLYPH[a.Target] : `<span class="om-ct">${esc(assignText(a, b))}</span>`);
     const chips = [...remap].filter((b) => isChanged(b, assignOf(d, b))).map((b) => `<span class="kb-chip om-chip ${b === selBtn ? 'sel' : ''}"><button type="button" class="kb-chip-main" data-edit="${b}" title="${esc(`${btnName(b)} – ${assignText(assignOf(d, b), b)}`)}" aria-label="${esc(`${btnName(b)} – ${assignText(assignOf(d, b), b)}`)}"><b>${b >= 25 && b <= 27 ? `<span class="om-gt">G${b - 23}</span>` : GLYPH[b] || esc(btnName(b))}</b><span class="om-dash">–</span><span class="om-cs">${sign(b, assignOf(d, b))}</span></button>
       <button type="button" class="kb-chip-x" data-chip-reset="${b}" aria-label="${esc(t('keys.reset'))}: ${esc(btnName(b))}" title="${esc(t('keys.reset'))}">×</button></span>`);
     box.innerHTML = `
-      ${psNote(d, 'remap')}
       <section class="kb-toolbar" aria-label="${esc(t('nav.keys'))}">
         <div class="kd-sec" role="group"><div class="kd-row"><kbd class="kd-kbd om-kbd">${selBtn !== null ? GLYPH[selBtn] || esc(btnName(selBtn)) : '–'}</kbd></div></div>
         ${tbSec(DI.func, t('keys.function'), `<label class="kd-inline" title="${esc(t('keys.default'))}">${ui.toggle(!changed, t('keys.default'), 'data-a-default')}<span>${t('keys.std')}</span></label>
-          <span class="kd-assign" data-a-assign>${ui.select([[1, t('om.insp.pad')], [2, t('om.insp.audio')]], kind, t('keys.action'), 'data-a-type')}<span data-a-val>${ui.select(values(kind), target, t('keys.value'), 'data-a-value')}</span></span>`)}
+          <span class="kd-assign" data-a-assign>${ps ? '' : ui.select([[1, t('om.insp.pad')], [2, t('om.insp.audio')]], kind, t('keys.action'), 'data-a-type')}<span data-a-val>${ui.select(values(kind), target, t('keys.value'), 'data-a-value')}</span></span>`)}
         <div class="kd-sec kd-end" role="group" aria-label="${esc(t('keys.save'))}"><div class="kd-row">
           <button type="button" class="btn kd-icon" data-a-reset aria-label="${esc(t('keys.reset'))}" title="${esc(t('keys.reset'))}">${DI.reset}</button>
           <button type="button" class="btn primary kd-icon" data-a-save aria-label="${esc(t('keys.save'))}" title="${esc(t('keys.save'))}">${DI.save}</button>
@@ -188,15 +197,13 @@ async function renderKeys({ dev, d, again }) {
     const defT = $('[data-a-default]', box), assignBox = $('[data-a-assign]', box);
     const syncDef = () => { assignBox.classList.toggle('is-off', defT.checked); assignBox.inert = defT.checked; };
     defT.addEventListener('change', syncDef); syncDef();
-    $('[data-a-type]', box).addEventListener('change', (e) => { const k = +e.target.value; $('[data-a-val]', box).innerHTML = ui.select(values(k), values(k)[0][0], t('keys.value'), 'data-a-value'); });
+    $('[data-a-type]', box)?.addEventListener('change', (e) => { const k = +e.target.value; $('[data-a-val]', box).innerHTML = ui.select(values(k), values(k)[0][0], t('keys.value'), 'data-a-value'); });
     $('[data-a-save]', box).addEventListener('click', () => send(defT.checked ? { Type: 0 } : { Type: 1, Target: +$('[data-a-value]', box).value }));
     $('[data-a-reset]', box).addEventListener('click', () => send({ Type: 0 }));
     $$('[data-edit]', box).forEach((c) => c.addEventListener('click', () => select(+c.dataset.edit, false)));
     $$('[data-chip-reset]', box).forEach((c) => c.addEventListener('click', () => send({ Type: 0 }, +c.dataset.chipReset)));
     // no button chosen: function, reset and save wait for one
-    // (in PlayStation mode the controller ignores the key assignment: the buttons can be looked at, not changed)
-    if (selBtn === null || isLocked(d, 'remap')) $$('.kb-toolbar .kd-sec', box).forEach((sec, i) => { if (i > 0) { sec.inert = true; sec.classList.add('is-off'); } });
-    if (isLocked(d, 'remap')) $$('[data-chip-reset]', box).forEach((b) => { b.disabled = true; });
+    if (selBtn === null) $$('.kb-toolbar .kd-sec', box).forEach((sec, i) => { if (i > 0) { sec.inert = true; sec.classList.add('is-off'); } });
   };
   // choose a button: by clicking it or its sign, or by pressing it on the controller
   const select = (b, toggle = true) => {
@@ -252,7 +259,7 @@ const CSS_KEYS = `
   .om-line.fixed { stroke-opacity: .22; stroke-dasharray: 3 4; }
   .om-line.fixed.on { stroke: var(--accent-hi); stroke-opacity: 1; stroke-width: 1.7; stroke-dasharray: none; }
   /* Create and Options sit between the touchpad's line and each other: on a narrow drawing there is no room for them, the others stay */
-  .om-keys { container-type: inline-size; }
+  .om-keys { container-type: inline-size; aspect-ratio: var(--om-key-ratio); }
   @container (max-width: 800px) { .om-lab.fixed.s-l, .om-lab.fixed.s-r, .om-line.fixed[data-line="15"], .om-line.fixed[data-line="16"] { display: none; } }
   .om-tb { grid-column: 1 / -1; margin-top: 2px; }
   .om-tb > .om-ps { max-width: none; padding: 0 0 12px; text-align: center; }
@@ -279,11 +286,23 @@ const CSS_KEYS = `
   .om-dash { margin: 0 .45em; color: var(--muted); font-weight: 400; }
   .om-lab .om-dash { color: rgba(240, 240, 238, .35); }
   .om-kbd .om-gt { font-size: 12px; line-height: 18px; letter-spacing: .05em; }
+  @media (max-width: 940px) {
+    .om-keys { aspect-ratio: auto; }
+    .om-keys > svg { position: static; display: block; height: auto; overflow: hidden; }
+    .om-keys .om-lines { display: none; }
+    .om-key-labels { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 9px; }
+    .om-key-labels .om-lab { position: static; transform: none; }
+    .om-key-labels .om-lab.fixed.s-l, .om-key-labels .om-lab.fixed.s-r { display: inline-flex; }
+    .om-key-labels .om-lab.s-t, .om-key-labels .om-lab.s-b { flex-direction: row; }
+    .om-keys + .hint { margin-top: 20px; }
+    .om-tb .kb-toolbar > .kd-sec, .om-tb .kd-row { flex-wrap: wrap; justify-content: center; min-width: 0; }
+  }
 `;
 
 /* ---------------------------------------------------------------- lighting ---------------------------------------------------------------- */
 const VB_FRONT = { x: 40, y: 215, w: 990, h: 670 };      // the whole front; only G1-G5 legends and the light strip light up
 const FX = [0, 1, 2, 3, 4, 5, 6, 7];
+const FX_ICONS = ['off', 'static', 'watercolor', 'colorpulse', 'colorshift', 'rainbow', 'rainbowwave', 'wave'];
 const RGBc = (c) => [c?.Red ?? 0, c?.Green ?? 0, c?.Blue ?? 0];
 const hex = ([r, g, b]) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 const unhex = (h) => ({ Red: parseInt(h.slice(1, 3), 16), Green: parseInt(h.slice(3, 5), 16), Blue: parseInt(h.slice(5, 7), 16) });
@@ -308,7 +327,9 @@ function fxColor(e, led, time) {
 let draft = null;   // lighting being edited: { serial, profile, effect }
 
 async function renderLight({ dev, d, again, onStop }) {
+  const route = location.hash;
   const svgText = await loadDrawing();
+  if (location.hash !== route) return;
   const p = profileOf(d), saved = (d.Lighting || {})[p] || { Type: 1, Speed: 1, Color: { Red: 255, Green: 255, Blue: 255 }, Leds: d.Leds || [] };
   if (!draft || draft.serial !== dev.serial || draft.profile !== p) draft = { serial: dev.serial, profile: p, effect: JSON.parse(JSON.stringify(saved)) };
   const e = draft.effect;
@@ -322,20 +343,23 @@ async function renderLight({ dev, d, again, onStop }) {
     : e.Type === 3 || e.Type === 4 ? [ui.set(t('om.l.colors'), ui.seg([[0, t('om.l.random')], [2, t('om.l.two')]], e.ColorMode === 2 ? 2 : 0, t('om.l.colors'), 'data-l-mode')),
       ...(e.ColorMode === 2 ? [ui.set(t('om.l.color1'), ui.color(hex(RGBc(e.Color1)), t('om.l.color1'), '', 'data-l-col="Color1"')), ui.set(t('om.l.color2'), ui.color(hex(RGBc(e.Color2)), t('om.l.color2'), '', 'data-l-col="Color2"'))] : [])] : [];
   const rows = [
-    ui.set(t('light.effect'), ui.select(types.map((x) => [x, t(`om.fx.${x}`)]), e.Type, t('light.effect'), 'data-l-type')),
+    viewPicker(types.map((x) => [x, t(`om.fx.${x}`)]), e.Type, t('light.effect'), 'data-l-type', { icon: (id) => fxIcon(FX_ICONS[id]) }),
     ...colorRows,
     [2, 3, 4, 5, 6, 7].includes(e.Type) ? ui.set(t('om.l.speed'), ui.seg([[0, t('om.l.slow')], [1, t('om.l.mid')], [2, t('om.l.fast')]], e.Speed ?? 1, t('om.l.speed'), 'data-l-speed')) : '',
-    [6, 7].includes(e.Type) ? ui.set(t('om.l.dir'), ui.seg([[0, t('om.l.right')], [1, t('om.l.left')]], e.Direction ? 1 : 0, t('om.l.dir'), 'data-l-dir')) : '',
-    e.Type ? ui.set(t('om.l.leds'), ui.seg([['all', t('om.l.all')], ['g', t('om.l.gkeys')], ['bar', t('om.l.bar')]], hasSet(all) ? 'all' : hasSet(gk) ? 'g' : hasSet(bar) ? 'bar' : '', t('om.l.leds'), 'data-l-leds'), t('om.l.ledsHint')) : '',
     ui.set(t('light.brightness'), ui.slider(0, 100, +d.Brightness || 0, t('light.brightness'), ' %', 1, 'data-l-bright'))
   ];
+  const advanced = [
+    [6, 7].includes(e.Type) ? ui.set(t('om.l.dir'), ui.seg([[0, t('om.l.right')], [1, t('om.l.left')]], e.Direction ? 1 : 0, t('om.l.dir'), 'data-l-dir')) : '',
+    e.Type ? ui.set(t('om.l.leds'), ui.seg([['all', t('om.l.all')], ['g', t('om.l.gkeys')], ['bar', t('om.l.bar')]], hasSet(all) ? 'all' : hasSet(gk) ? 'g' : hasSet(bar) ? 'bar' : '', t('om.l.leds'), 'data-l-leds'), t('om.l.ledsHint')) : ''
+  ].join('');
   mount(`om-${dev.serial}-light`, `
-    ${header(dev, d)}
+    ${header(dev, d, true, viewSwitchHtml())}
     <div class="hero"><div class="om-stage om-front" data-stage style="aspect-ratio:${VB_FRONT.w} / ${VB_FRONT.h}">${svgText || ''}</div></div>
-    <section class="om-light" data-lock="lighting">
+    <section class="om-light rgb-controls" data-lock="lighting">
       <h2 class="section-title">${t('nav.light')}</h2>
       ${psNote(d, 'lighting')}
       <div class="set-list">${rows.join('')}</div>
+      ${advanced ? viewDetails(t('light.advanced'), `<div class="set-list">${advanced}</div>`) : ''}
       <div class="om-light-f">
         <button type="button" class="om-icb" data-l-reset aria-label="${esc(t('om.discard'))}" title="${esc(t('om.discard'))}" ${dirty ? '' : 'disabled'}>${DI.reset}</button>
         <button type="button" class="om-icb save" data-l-save aria-label="${esc(t('paint.apply'))}" title="${esc(t('paint.apply'))}" ${dirty ? '' : 'disabled'}>${DI.save}</button>
@@ -343,8 +367,9 @@ async function renderLight({ dev, d, again, onStop }) {
     </section>
     <style>${CSS_COMMON}${CSS_LIGHT}</style>`, 'wide om-page');
   bindHeader(dev, d, again);
+  bindRgbViewSwitch();
   applyLocks(d);
-  const stage = $('[data-stage]'), svg = placeDrawing(stage, VB_FRONT, { back: false });
+  const stage = $('[data-stage]'), svg = stage && placeDrawing(stage, VB_FRONT, { back: false });
   const leds = svg ? $$('.led', svg) : [];
   const set = (k, v) => { e[k] = v; again(); };
   $('[data-l-type]')?.addEventListener('change', (ev) => { e.Type = +ev.target.value; if (e.Type && !e.Leds.length) e.Leds = [...all]; again(); });
@@ -370,18 +395,20 @@ async function renderLight({ dev, d, again, onStop }) {
     if (!stage.isConnected) return;
     if (now - lastT >= (e.Type > 1 ? 33 : 100)) {
       lastT = now;
-      const time = (now - t0) / 1000, b = 0.25 + 0.75 * bright();
+      const time = (now - t0) / 1000, b = bright();
       const colOf = (l) => { const c = e.Leds.includes(l) ? fxColor(e, l, time) : null; return c ? hex(c.map((v) => v * b)) : null; };
       leds.forEach((el, i) => {
-        const c = colOf(+el.dataset.led);
+        const c = b > 0 ? colOf(+el.dataset.led) : null;
         if (prev[i] === c) return;
         prev[i] = c; el.classList.toggle('lit', !!c); el.style.color = c || '';
       });
     }
     raf = requestAnimationFrame(tick);
   };
-  tick();
-  onStop(() => cancelAnimationFrame(raf));
+  if (leds.length) {
+    tick();
+    onStop(() => cancelAnimationFrame(raf));
+  }
 }
 
 const CSS_LIGHT = `

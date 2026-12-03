@@ -816,6 +816,37 @@ func TestUsbModeSwitch(t *testing.T) {
 	}
 }
 
+func TestUsbModeReadbackWaitsForUdev(t *testing.T) {
+	e := healthyCard(t)
+	index := 0
+	e.handlers[cmdUsbDescriptorGet] = func([]byte) ([]byte, error) {
+		payload := make([]byte, 132)
+		payload[0], payload[4] = 1, byte(index)
+		return responsePacket(payload, true), nil
+	}
+	e.handlers[cmdUsbDescriptorSet] = func(data []byte) ([]byte, error) {
+		index = int(data[4])
+		e.openErr = syscall.EACCES
+		return ack(), nil
+	}
+	c, _, _ := testCard(t, e, card5(), Identity{Address: 6, VideoDevice: "/dev/video0"})
+	paused := 0
+	c.pause = func(delay time.Duration) bool {
+		if delay == reenumerationPoll {
+			paused++
+			e.openErr = nil
+		}
+		return true
+	}
+	r, err := c.SetUsbMode("4k144")
+	if err != nil || r.Index != 1 || r.IndexBefore != 0 || !r.Reenumerated {
+		t.Fatalf("switch did not verify: %+v %v", r, err)
+	}
+	if paused != 1 || len(e.sentData(cmdUsbDescriptorSet)) != 1 {
+		t.Fatal("expected one permission retry and one descriptor write")
+	}
+}
+
 func TestUsbModeAcknowledged(t *testing.T) {
 	// a card that answers the switch (and stays) is fine as long as the answer is the acknowledgement
 	e := healthyCard(t)

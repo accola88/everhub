@@ -48,6 +48,8 @@ export const ICON = {
   memory: I('<path d="M3 8h18v8H3zM6 16v3M10 16v3M14 16v3M18 16v3M7 11h2M11 11h2M15 11h2"/>'),
   psu: I('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="14" cy="12" r="4"/><path d="M6 9h2M6 12h2M6 15h2"/>'),
   display: I('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>'),
+  cable: I('<rect x="8" y="7" width="8" height="8" rx="2"/><path d="M10 7V3h4v4m-2 8v3a3 3 0 0 1-3 3H5"/>'),
+  wireless: I('<path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r=".7" fill="currentColor"/>'),
   // receiver / dongle: a small USB stick (plug with two contacts on top, body below)
   dongle: I('<rect x="7.5" y="9" width="9" height="12" rx="2"/><path d="M9.5 9V3.5h5V9"/><path d="M11 5.5h.01M13 5.5h.01"/><path d="M10.5 13h3"/>'),
   // GitHub mark: the path of upstream's static/img/icons/icon-github.svg, filled in the text colour

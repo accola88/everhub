@@ -51,7 +51,9 @@ export function bindKeySettings(dev, d, again) {
   $('[data-touch]')?.addEventListener('change', async (ev) => { if (!await setting(dev, d, 'touchpad', ev.target.checked)) again(); });
 }
 export const KEYSET_CSS = `
-  .om-keyset { grid-column: 1 / -1; width: min(100%, 1040px); margin: 44px auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 0 40px; align-items: start; }
+  .om-system { max-width: 640px; margin: 12px auto 0; }
+  .om-system section + section { margin-top: 24px; }
+  .om-keyset { grid-column: 1 / -1; width: min(100%, 1040px); margin: 44px auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 40px; align-items: start; }
   .om-keyset .set .ctl { gap: 10px; }
   .om-unit { color: var(--muted); font-size: 12px; }
   .om-sleep { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }

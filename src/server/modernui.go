@@ -25,6 +25,7 @@ const (
 func setModernUiPageRoutes(r *http.ServeMux) {
 	handleFunc(r, "/ui", http.MethodGet, uiModern)
 	handleFunc(r, "/ui/", http.MethodGet, uiModern)
+	handleFunc(r, "/ui/xeneon-preview", http.MethodGet, uiXeneonPreview)
 	setModernUiStaticRoutes(r)
 }
 

@@ -1,6 +1,6 @@
 // SCUF OMEGA pages: shared parts (header with profile switch, setting writes, the line drawing, button glyphs,
 // live preview through the browser's Gamepad API).
-import { $, $$, esc, act } from '../core.js';
+import { $, $$, esc, act, ICON } from '../core.js';
 import { t } from '../i18n.js';
 import { post } from '../api.js';
 import { refreshDevice } from '../app.js';
@@ -9,11 +9,23 @@ import { head } from './device.js';
 export const profileOf = (d) => +d.ActiveProfile || 0;
 export const at = (m, p, s) => (m?.[p] || {})[s] || null;
 
-// header: battery (head), firmware, profile switch (profiles hold lighting, key assignments and stick/trigger settings)
-export function header(dev, d, withProfile = true) {
+function connectionStatus(d) {
+  if (d.IsReceiver || d.Connected !== true) return '';
+  // Wired describes the driver's actual link. ModeSwitch only reports the switch position.
+  const connection = t(d.Wired ? 'om.cable' : 'om.wireless');
+  const platform = d.OsSwitch === 1 ? 'PS5' : d.OsSwitch === 0 ? t('om.sw.os.0') : '';
+  const platformLabel = platform ? t(`om.sw.os.${d.OsSwitch}`) : '';
+  return `<span class="om-connection" data-om-connection>
+    <span role="img" aria-label="${esc(connection)}" title="${esc(connection)}">${d.Wired ? ICON.cable : ICON.wireless}</span>
+    ${platform ? `<span title="${esc(platformLabel)}">${esc(platform)}</span>` : ''}
+  </span>`;
+}
+
+// header: battery (head), connection and platform, firmware, and onboard profile switch
+export function header(dev, d, withProfile = true, extra = '') {
   const n = +d.ProfileCount || 0, p = profileOf(d);
   const seg = withProfile && n > 1 ? `<span class="om-prof">${t('om.profile')} <span class="seg" role="group" aria-label="${esc(t('om.profile'))}">${Array.from({ length: n }, (_, i) => `<button type="button" data-om-prof="${i}" aria-pressed="${i === p}">${i + 1}</button>`).join('')}</span></span>` : '';
-  return head(dev, `${d.Firmware ? `<span>${t('dev.firmware')} ${esc(d.Firmware)}</span>` : ''}${seg}`, { profile: false });
+  return head(dev, `${connectionStatus(d)}${d.Firmware ? `<span>${t('dev.firmware')} ${esc(d.Firmware)}</span>` : ''}${seg}${extra}`, { profile: false });
 }
 export function bindHeader(dev, d, again) {
   $$('[data-om-prof]').forEach((b) => b.addEventListener('click', async () => {
@@ -30,7 +42,7 @@ export async function setting(dev, d, name, value, side = 0) {
 
 /* ------------------------------------------------------------ PlayStation mode ------------------------------------------------------------ */
 // With the platform switch on PlayStation the controller ignores some settings; the backend lists them in
-// d.PlayStationLocked (lighting, remap, touchpad, pollingRate, socd, receiverPollingRate) and refuses their writes.
+// d.PlayStationLocked and refuses their writes. The remap page uses the mode-specific Remappable list.
 export const isLocked = (d, kind) => (d.PlayStationLocked || []).includes(kind);
 // short hint at the top of a section whose controls are locked
 export const psNote = (d, kind, key = 'om.ps.note') => (isLocked(d, kind) ? `<p class="set-note warn om-ps">${t(key)}</p>` : '');
@@ -145,25 +157,27 @@ export function startLive({ stage, svg, ro, onFrame, serial, onPress, analog = f
   const state = $('[data-live-state]');
   const caps = svg ? [svg.querySelector('#stickkappe-links'), svg.querySelector('#stickkappe-rechts')] : [];
   const trig = svg ? { 10: svg.querySelector('#trigger-l'), 13: svg.querySelector('#trigger-r') } : {};
-  let lastId = null, on = new Set();
+  let lastState = null, on = new Set();
   const frame = () => {
     if (!stage.isConnected) return stopLive();
     const gp = pad();
-    const id = gp ? `${gp.id}|${gp.mapping}` : '';
-    if (state && id !== lastId) {
-      lastId = id;
-      state.textContent = !gp ? t('om.live.wait') : gp.mapping === 'standard' ? t('om.live.on') : t('om.live.raw');
-      state.classList.toggle('on', !!gp);
+    const standard = gp?.mapping === 'standard' ? gp : null;
+    const active = self.mask !== null || Boolean(standard);
+    const status = active ? 'on' : gp ? 'raw' : 'wait';
+    if (state && status !== lastState) {
+      lastState = status;
+      state.textContent = t(`om.live.${status}`);
+      state.classList.toggle('on', active);
     }
     const now = new Set();
     if (self.mask !== null) for (let b = 0; b < 30; b++) { if (self.mask & (1 << b)) now.add(b); }
-    if (gp) {
-      if (self.mask === null) gp.buttons.forEach((b, i) => { if (b.pressed && GP[i] !== undefined) now.add(GP[i]); });
-      const ax = gp.axes;
+    if (standard) {
+      if (self.mask === null) standard.buttons.forEach((b, i) => { if (b.pressed && GP[i] !== undefined) now.add(GP[i]); });
+      const ax = standard.axes;
       caps.forEach((c, i) => c?.setAttribute('transform', `translate(${((ax[i * 2] || 0) * 16).toFixed(1)} ${((ax[i * 2 + 1] || 0) * 16).toFixed(1)})`));
       // triggers fill from the top with the pressure; the label shows the percentage
       [[10, 6], [13, 7]].forEach(([b, i]) => {
-        const v = gp.buttons[i]?.value || 0;
+        const v = standard.buttons[i]?.value || 0;
         trig[b]?.querySelector('.trig-level')?.setAttribute('height', (v * 105).toFixed(1));
         const lv = stage.querySelector(`[data-box="${b}"] [data-live]`);
         if (lv) lv.textContent = v > 0.01 ? `${Math.round(v * 100)} %` : '';
@@ -177,10 +191,10 @@ export function startLive({ stage, svg, ro, onFrame, serial, onPress, analog = f
     }
     for (const b of now) if (!on.has(b)) onPress?.(b);
     on = now;
-    onFrame?.(gp, self.raw);
-    live.raf = requestAnimationFrame(frame);
+    onFrame?.(standard, self.raw);
+    if (live === self) self.raf = requestAnimationFrame(frame);
   };
-  live.raf = requestAnimationFrame(frame);
+  self.raf = requestAnimationFrame(frame);
 }
 
 // percentage row: label, slider, number field (1 % steps); onInput while dragging, onCommit on release / enter
@@ -209,6 +223,9 @@ export const CSS_COMMON = `
   .om-locked > .set-list, .om-locked > .om-light-f { opacity: .45; }
   .om-locked select, .om-locked button, .om-locked input { cursor: default; }
   .select:disabled { cursor: default; }
+  .om-connection { display: inline-flex; align-items: center; gap: 9px; color: var(--text-2); white-space: nowrap; }
+  .om-connection > [role="img"] { display: inline-flex; }
+  .om-connection .ico { width: 15px; height: 15px; }
   .om-prof { display: inline-flex; align-items: center; gap: 8px; }
   .om-live { margin-left: 10px; color: var(--muted); }
   .om-live.on { color: var(--ok); }

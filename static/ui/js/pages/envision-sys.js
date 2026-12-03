@@ -1,45 +1,75 @@
-// SCUF Envision Pro: the "Gerät" page after the OMEGA's: battery, connection, firmware, serial number, sleep timer and the strength of the
-// two vibration motors (what the driver has: UpdateSleepTimer, ProcessControllerVibration; requests as the classic page sends them).
-import { $, $$, esc, ui, mount, act } from '../core.js';
+// ENVISION system settings, using the same rows and groups as the OMEGA.
+import { $$, esc, ui, mount, act, battText } from '../core.js';
 import { t, tName } from '../i18n.js';
 import { post } from '../api.js';
 import { refreshDevice } from '../app.js';
-import { head } from './device.js';
 import { CSS_COMMON } from './omega-common.js';
+import { KEYSET_CSS } from './omega-sys.js';
+import { head } from './device.js';
 import { has, prof, sorted } from './envision-common.js';
 
-const row = (label, ctl, sub = '') => ui.set(esc(label), ctl, sub ? esc(sub) : '');
-const ro = (v) => `<span class="ro">${esc(v)}</span>`;
+const row = (label, ctl, sub = '') => ui.set(esc(label), ctl, esc(sub));
+const ro = (value) => `<span class="ro">${esc(value)}</span>`;
+const group = (title, rows, hint = '') => rows.length ? `
+  <section>
+    <h2 class="section-title">${esc(title)}</h2>
+    <div class="set-list">${rows.join('')}</div>
+    ${hint ? `<p class="hint om-ks-hint">${esc(hint)}</p>` : ''}
+  </section>` : '';
 
-export function renderSystem({ dev, d, again }) {
+function settings(dev, d) {
   const p = prof(d);
-  const rows = [
-    typeof d.BatteryLevel === 'number' && d.BatteryLevel > 0 ? row(t('om.batt'), ro(`${d.BatteryLevel} %`)) : '',
-    row(t('om.conn'), ro(d.Usb === true ? t('om.cable') : t('om.wireless'))),
-    d.firmware ? row(t('dev.firmware'), ro(d.firmware)) : '',
+  const vibration = has(dev, 'ProcessControllerVibration') ? ['Left', 'Right'].map((side, i) => {
+    const label = t(i === 0 ? 'env.vibLeft' : 'env.vibRight');
+    const value = Math.max(0, Math.min(100, Number(p[`${side}VibrationValue`]) || 0));
+    return row(label, ui.slider(0, 100, value, label, ' %', 1, `data-vib="${i}"`));
+  }) : [];
+  const sleep = has(dev, 'UpdateSleepTimer') && d.Usb !== true && d.SleepModes
+    ? [row(t('dev.sleep'), ui.select(sorted(d.SleepModes).map(([k, v]) => [k, tName('sleep', v)]),
+      String(p.SleepMode ?? ''), t('dev.sleep'), 'data-sleep'), t('dev.sleepHint'))] : [];
+  return group(t('ct.vibration'), vibration, t('env.vibHint')) + group(t('om.g.power'), sleep);
+}
+
+export function envisionKeySettings(dev, d) {
+  const html = settings(dev, d);
+  return html ? `<div class="om-keyset">${html}</div>` : '';
+}
+
+export function bindEnvisionSettings(dev, root) {
+  $$('[data-sleep], [data-vib]', root).forEach((field) => {
+    let saved = field.value;
+    field.addEventListener('change', async () => {
+      if (field.disabled || field.value === saved) return;
+      const value = field.value, vibration = field.hasAttribute('data-vib');
+      const payload = vibration ? { vibrationModule: +field.dataset.vib, vibrationValue: +value } : { sleepMode: +value };
+      field.disabled = true;
+      try {
+        if (await act(post(vibration ? '/api/controller/vibration' : '/api/controller/sleep', { deviceId: dev.serial, ...payload }))) {
+          saved = value;
+          await refreshDevice(dev.serial).catch(() => {});
+        }
+      } finally {
+        field.value = saved;
+        if (vibration) field.dispatchEvent(new Event('input'));
+        field.disabled = false;
+      }
+    });
+  });
+}
+
+export function renderSystem({ dev, d }) {
+  const info = [
+    ...(Number.isFinite(d.BatteryLevel) && d.BatteryLevel > 0 ? [row(t('om.batt'), battText(d.BatteryLevel))] : []),
+    ...(typeof d.Usb === 'boolean' ? [row(t('om.conn'), ro(t(d.Usb ? 'om.cable' : 'om.wireless')))] : []),
+    ...(d.firmware ? [row(t('dev.firmware'), ro(d.firmware))] : []),
     row(t('om.serial'), ro(dev.serial))
   ];
-  // sleep timer of a wireless controller (on the cable it does not sleep), like the generic device page
-  if (has(dev, 'UpdateSleepTimer') && d.SleepModes && d.Usb !== true) {
-    const opts = sorted(d.SleepModes).map(([k, v]) => [k, tName('sleep', v)]);
-    rows.push(row(t('dev.sleep'), ui.select(opts, String(p.SleepMode ?? ''), t('dev.sleep'), 'data-sleep'), t('dev.sleepHint')));
-  }
-  const vib = has(dev, 'ProcessControllerVibration')
-    ? [[0, 'Left', t('env.vibLeft')], [1, 'Right', t('env.vibRight')]].map(([i, L, label]) => row(label, ui.slider(0, 100, Math.max(0, Math.min(100, +p[`${L}VibrationValue`] || 0)), label, ' %', 1, `data-vib="${i}"`))) : [];
-  mount(`env-${dev.serial}-device`, `
+  const page = mount(`env-${dev.serial}-device`, `
     ${head(dev)}
-    <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
-      <h2 class="section-title">${t('nav.device')}</h2>
-      <div class="set-list">${rows.join('')}</div>
-      ${vib.length ? `<h2 class="section-title">${t('ct.vibration')}</h2>
-      <div class="set-list">${vib.join('')}</div>
-      <p class="hint" style="padding:12px 14px 0">${t('env.vibHint')}</p>` : ''}
-      <p class="hint" style="padding:16px 14px 0">${t('om.fwHint')}</p>
-    </section>
-    <style>${CSS_COMMON}</style>`, 'wide om-page');
-  $('[data-sleep]')?.addEventListener('change', async (e) => { if (await act(post('/api/controller/sleep', { deviceId: dev.serial, sleepMode: +e.target.value }))) await refreshDevice(dev.serial); else again(); });
-  // the driver gives a short pulse on every change, so the strength can be felt: sent when the slider is let go
-  $$('[data-vib]').forEach((r) => r.addEventListener('change', async () => {
-    if (await act(post('/api/controller/vibration', { deviceId: dev.serial, vibrationModule: +r.dataset.vib, vibrationValue: +r.value }))) await refreshDevice(dev.serial);
-  }));
+    <div class="om-system">
+      ${settings(dev, d)}
+      ${group(t('om.g.info'), info, t('om.fwHint'))}
+    </div>
+    <style>${CSS_COMMON}${KEYSET_CSS}</style>`, 'wide om-page');
+  bindEnvisionSettings(dev, page);
 }

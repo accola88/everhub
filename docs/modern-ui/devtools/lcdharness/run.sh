@@ -42,6 +42,7 @@ if [ -z "$KEEP" ] || [ ! -d "$DATA_DIR" ]; then
   cp -r "$REPO/database/lcd" "$DATA_DIR/database/lcd"
   cp "$REPO/static/fonts/teko.ttf" "$DATA_DIR/static/fonts/teko.ttf"
 fi
+[ -e "$DATA_DIR/web" ] || ln -s "$REPO/web" "$DATA_DIR/web"
 
 cd "$DATA_DIR"
 exec "$HERE/lcdharness" -listen "$LISTEN" "$@"

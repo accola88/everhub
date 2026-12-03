@@ -216,8 +216,11 @@ Standard HID LampArray feature reports on the hidraw node (report ids 1 attribut
 update, 6 autonomous mode). The driver sends reports only to a device whose HID report descriptor has the known SHA-256
 (`lampDescriptorSHA256`). The card has ten LEDs. A static colour is applied per lamp scaled by the lamp's level counts
 and the brightness (0 to 100); the card's minimum update interval is kept between reports. EverHub can also animate
-the LampArray with breathing, blinking and colour cycling at a user-selected speed. `autonomous` gives the lighting
-back to the card. The driver does not touch the lighting on start or stop.
+the LampArray with all 14 animated effects at a user-selected speed and brightness. The single-colour effects also use
+the selected colour. An animated effect runs in the EverHub service: when the service stops, the LEDs keep the last
+frame. The card's own presets (below) run on the card itself and keep running without EverHub; the lighting page offers
+them as a separate choice next to EverHub's effects. `autonomous` gives the lighting back to the card. The driver does
+not touch the lighting on start or stop.
 
 #### The card's own presets
 
@@ -274,24 +277,30 @@ readback, and the return from 2.0 to 2.1-144; reading the stored EDID table of a
 HDR-to-SDR off, on, off; the four audio gains, the non-PCM switch and HDCP detection changed and put back; the USB
 descriptor index 0 and 1 with the re-enumeration; the LampArray (ten LEDs, colour, return to the card's effect).
 
-Not yet tested under EverHub: the driver itself on a card. The parts below have sample answers and reports in the
-tests, but nothing of them has been shown working on a card under Linux:
+Later EverHub hardware checks on Linux with a PS5 source:
 
-- the HDR flag of the HDMI status: in the sample timing answers of an HDR and an SDR signal only bit 4 of payload byte
-  18 differs (and the data after it); it has not been shown on Linux;
-- Automatic VRR: the on and off packets and the card's echo are known; whether the setting takes effect, what the
-  HDMI output does with it, and whether the card keeps it across a restart are open;
+- The card reported a stable 3840 × 2160 HDMI input at 119.87 Hz with HDR detected and HDR-to-SDR enabled.
+  The resulting SDR picture still needs a visual comparison with the conversion toggled.
+- The monitor's refresh rate varied between 85 and 89 Hz during gameplay with Auto VRR enabled. This verifies VRR
+  passthrough when the monitor is connected to the capture card's HDMI output. The driver receives an echo when
+  it writes Auto VRR and has no verified readback of whether VRR is active at the HDMI input or output. Card-side
+  persistence across a restart remains unverified.
+- A 3840 × 2160 MJPEG USB capture test received 1,200 frames in about ten seconds. FFmpeg reported one damaged
+  buffer at stream startup, then completed the test without further warnings.
+
+The Windows Streaming Center manual documents a VRR recording toggle for this model. It does not document a live
+HDMI VRR status indicator. [AVerMedia Streaming Center manual](https://storage.avermedia.com/web_release_www/user_manual/Streaming_Center_User_Manual_JP_202603.pdf#page=14)
+
+Still open:
+
 - the card's own lighting presets: the report is known; whether the preset shows on the LEDs under Linux, what the
   four fixed bytes after the effect code mean, whether colour, speed or brightness can be changed, and what happens
   to a preset when a LampArray colour is set afterwards are open; the automatic hand-over to `autonomous` before a
   preset (after EverHub set a solid colour) has not been tried with this driver.
 
-Also open or unverified:
-
 - preset code 2 (`2.0`) was not read back separately; HDMI 1.4 is read, never selected;
 - what the HDMI audio format and sampling rate codes mean; whether the card delivers non-PCM audio (Dolby Digital 5.1)
   through the Linux audio devices;
-- whether the HDR-to-SDR switch changes the captured picture (no difference was measured);
 - the 4K120/144 capture formats are not checked after a USB mode switch; 4K144 capture itself has not been tested
   (the test source gives 120 Hz at most); the modes were only tested with a 10 Gbit/s link;
 - that the HDR InfoFrame read answers with a payload on every source (the driver only asks while the HDMI input is stable);

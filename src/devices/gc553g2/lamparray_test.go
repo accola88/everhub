@@ -82,6 +82,7 @@ func (l *fakeLamp) GetFeatureReport(p []byte) (int, error) {
 		}
 		binary.LittleEndian.PutUint16(p[1:], uint16(id))
 		a := l.lamps[l.requested]
+		binary.LittleEndian.PutUint32(p[3:], a.x)
 		p[23], p[24], p[25], p[26] = a.red, a.green, a.blue, a.intensity
 		if a.programmable {
 			p[27] = 1

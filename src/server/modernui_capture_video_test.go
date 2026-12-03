@@ -25,6 +25,7 @@ type fakeCaptureVideo struct {
 	setKeys   []string
 	setValues []int
 	readBack  func(key string, value int) int
+	formats   []gc553g2.CaptureFormat
 }
 
 func (f *fakeCaptureVideo) VideoInfo() (*gc553g2.VideoInfo, error) {
@@ -42,6 +43,25 @@ func (f *fakeCaptureVideo) SetVideoControl(key string, value int) (*gc553g2.Vide
 		got = f.readBack(key, value)
 	}
 	return &gc553g2.VideoControlResult{Control: key, Value: got}, nil
+}
+
+func (f *fakeCaptureVideo) SetCaptureFormat(format gc553g2.CaptureFormat) (*gc553g2.CaptureFormat, error) {
+	f.formats = append(f.formats, format)
+	return &format, nil
+}
+
+func TestUiCaptureFormatAcceptsAdvertisedSelection(t *testing.T) {
+	f := withFakeVideo(t)
+	want := gc553g2.CaptureFormat{Width: 3840, Height: 2160, FourCC: "MJPG", Fps: 120}
+	body := `{"deviceId":"CAP-1","width":3840,"height":2160,"fourcc":"MJPG","fps":120`
+	out := capturePost(setUiCaptureFormat, body+`}`)
+	if out["status"] != float64(1) || !reflect.DeepEqual(f.formats, []gc553g2.CaptureFormat{want}) {
+		t.Fatalf("the selected format did not reach the driver: %v, %v", out, f.formats)
+	}
+	out = capturePost(setUiCaptureFormat, body+`,"extra":true}`)
+	if out["status"] != float64(0) || len(f.formats) != 1 {
+		t.Fatalf("an unknown field reached the driver: %v, %v", out, f.formats)
+	}
 }
 
 func withFakeVideo(t *testing.T) *fakeCaptureVideo {

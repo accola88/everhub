@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="1152" viewBox="0 0 2048 1152" role="img" aria-labelledby="titel">
+  <title id="titel">Abgerundetes Gehäuse mit drei Ringen in Drauf- und Seitenansicht</title>
+  <defs>
+    <radialGradient id="grundton" cx="49%" cy="47%" r="74%">
+      <stop stop-color="#252a2e"/>
+      <stop offset=".7" stop-color="#242a2e"/>
+      <stop offset="1" stop-color="#22282d"/>
+    </radialGradient>
+  </defs>
+  <g fill="none" stroke="#eef0ef" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round">
+    <g id="draufsicht">
+      <g id="rahmen">
+        <rect id="rahmen-aussen" x="186.8" y="191.5" width="769.1" height="769.1" rx="252.3"/>
+        <rect id="rahmen-fase" x="202.8" y="207.5" width="737.1" height="737.1" rx="236.3" stroke-width="1.18"/>
+        <rect id="rahmen-innen" x="206.4" y="211.1" width="729.9" height="729.9" rx="232.7" stroke-width="1.18"/>
+        <path id="rahmenfugen" stroke-width="1.15" d="M439.1 191.5V211.1M703.6 191.5V211.1M439.1 941V960.6M703.6 941V960.6M186.8 443.8H206.4M186.8 708.3H206.4M936.3 443.8H955.9M936.3 708.3H955.9"/>
+      </g>
+      <g id="ringe">
+        <circle id="ring-aussen" cx="571.35" cy="576.05" r="297.7"/>
+        <circle id="ring-mitte" cx="571.35" cy="576.05" r="280.5" stroke-width="2.3"/>
+        <circle id="ring-innen" cx="571.35" cy="576.05" r="266.45"/>
+      </g>
+    </g>
+    <g id="seitenansicht">
+      <g id="sockel">
+        <path id="sockelkontur" d="M1114.9 696.3V718.2L1121.5 724.7H1831.6L1838.1 718.2V696.3"/>
+        <path stroke-width="1.18" d="M1114.9 718.2H1838.1"/>
+      </g>
+      <g id="untergehaeuse">
+        <path id="untergehaeuse-kontur" d="M1095.3 506.5H1857.7L1861.1 686.9 1851.7 696.3H1101.3L1091.9 686.9Z"/>
+        <path stroke-width="1.17" d="M1092 686H1861M1309.1 506.5 1306.9 685.9 1309.3 696.3M1643.7 506.5 1646.1 685.9 1643.7 696.3"/>
+      </g>
+      <path id="zwischenfuge" d="M1102.6 500.9V506.5M1850.4 500.9V506.5"/>
+      <g id="obergehaeuse">
+        <path id="obergehaeuse-kontur" d="M1095.4 500.9 1096.7 446.1C1097 436.1 1106.5 427.2 1116.7 427.2H1836.3C1846.5 427.2 1856 436.1 1856.3 446.1L1857.6 500.9Z"/>
+        <path stroke-width="1.18" d="M1096.9 444.5H1856.1M1314.5 427.2Q1310 428.6 1310 435.6L1309.1 500.9M1638.5 427.2Q1643 428.6 1643 435.6L1643.7 500.9"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -24,6 +24,10 @@ def struct_json(src, name):
     """Go field name -> json key for `type <name> struct`"""
     return {go: key for key, go, typ in struct_fields(src, name)}
 
+def int_slice(body, field):
+    match = re.search(r'\b' + field + r'\s*:\s*\[\]int\{([^}]*)\}', body)
+    return [int(value) for value in re.findall(r'-?\d+', match.group(1))] if match else None
+
 
 def literal_entry(src, body, typ, consts):
     """one map entry body -> dict with json keys of struct `typ`"""
@@ -33,7 +37,9 @@ def literal_entry(src, body, typ, consts):
         if re.search(r'\b' + go + r'\s*:\s*&?rgb\.Color\s*\{', body):
             out[key] = color(re.sub(r'\b' + go + r'\s*:', 'Color:', body, count=1))
             continue
-        v = scalar(body, go, consts)
+        v = int_slice(body, go)
+        if v is None:
+            v = scalar(body, go, consts)
         if v is not None: out[key] = v
     return out
 
@@ -47,10 +53,8 @@ def build_one(repo, drv, serial, category):
         if re.match(r'map\[\w+\]string', typ): d[key] = map_literal(src, go)
         elif typ == '[]string':
             m = re.search(r'\b' + go + r'\s*:\s*\[\]string\s*\{([^}]*)\}', src) or re.search(r'\b' + go[0].lower() + go[1:] + r'\s*=\s*\[\]string\s*\{([^}]*)\}', src)
-            # a name with a leading acronym (RGBModes -> var rgbModes) is only looked up for the SCUF Envision, whose effect list the
-            # modern UI needs; the other phase 5 fakes keep the lists they had (None)
-            if not m and drv.startswith('scufenvisionpro'):
-                m = re.search(r'\b' + re.sub(r'^[A-Z]+(?=[A-Z][a-z])', lambda x: x.group().lower(), go) + r'\s*=\s*\[\]string\s*\{([^}]*)\}', src)
+            if not m and go == 'RGBModes':
+                m = re.search(r'\brgbModes\s*=\s*\[\]string\s*\{([^}]*)\}', src)
             d[key] = re.findall(r'"([^"]+)"', m.group(1)) if m else None
         else:
             v = scalar(src, go, consts) if re.match(r'^(u?int\d*|bool|string|float\d+)$', typ) else None
@@ -88,7 +92,7 @@ def build_one(repo, drv, serial, category):
             rows = {}
             for r, rbody in entries(body[body.index('{') + 1:] if 'Row' in body[:30] else body).items():
                 rows[str(r)] = {'zones': {str(z): {'name': scalar(zb, 'Name') or '', 'width': scalar(zb, 'Width') or 0, 'height': scalar(zb, 'Height') or 0,
-                                                   'left': scalar(zb, 'Left') or 0, 'top': scalar(zb, 'Top') or 0, 'packetIndex': [],
+                                                   'left': scalar(zb, 'Left') or 0, 'top': scalar(zb, 'Top') or 0, 'packetIndex': int_slice(zb, 'PacketIndex') or [],
                                                    'color': color(zb)} for z, zb in entries(rbody).items()}}
             p[go] = {'row': rows}
         d['DeviceProfile'] = p

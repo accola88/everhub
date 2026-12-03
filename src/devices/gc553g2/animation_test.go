@@ -40,3 +40,46 @@ func TestLampArrayAnimationUsesColorAndSpeed(t *testing.T) {
 		t.Fatal("the previous animation still owns the lighting")
 	}
 }
+
+func TestLampArrayCometKeepsItsHue(t *testing.T) {
+	fake := newFakeLamp(5)
+	for i, x := range []uint32{300, 100, 400, 200, 500} {
+		fake.lamps[i].x = x
+	}
+	fake.minUpdate = 1_000_000
+	fake.trust(t)
+	lamp, err := OpenLampArray(fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := newDevice("Comet-test", nil)
+	d.setLamp(lamp, fake)
+	t.Cleanup(d.Stop)
+	if result := d.SetRgbAnimation("comet", 255, 0, 0, 100, 25); result != ResultOK {
+		t.Fatalf("comet refused: %d", result)
+	}
+	a := d.animation
+	if !d.writeAnimationFrame(a, a.period*2/5) {
+		t.Fatal("unable to write the comet frame")
+	}
+	last := fake.sets[len(fake.sets)-1]
+	const firstColor = 3 + 2*multiUpdateLamps
+	seenOn, seenOff := false, false
+	for i := range fake.lamps {
+		offset := firstColor + 4*i
+		r, g, b := last[offset], last[offset+1], last[offset+2]
+		if g != 0 || b != 0 {
+			t.Fatalf("lamp %d changed the selected hue: %d %d %d", i, r, g, b)
+		}
+		seenOn, seenOff = seenOn || r > 0, seenOff || r == 0
+	}
+	if !seenOn || !seenOff {
+		t.Fatal("the frame did not light a subset of the LEDs")
+	}
+	if last[firstColor] <= last[firstColor+3*4] || last[firstColor+3*4] == 0 {
+		t.Fatal("the head and tail did not follow the reported lamp positions")
+	}
+	if a.period != 4650*time.Millisecond {
+		t.Fatalf("unexpected period for speed 25: %v", a.period)
+	}
+}

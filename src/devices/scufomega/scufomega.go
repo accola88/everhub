@@ -652,6 +652,18 @@ func (d *Device) MarshalJSON() ([]byte, error) {
 	type deviceJSON Device
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	if d.PlayStationMode {
+		remappable := make([]int, 0, len(d.Remappable))
+		for _, button := range d.Remappable {
+			if playStationRemappable(button) {
+				remappable = append(remappable, button)
+			}
+		}
+		return json.Marshal(struct {
+			*deviceJSON
+			Remappable []int
+		}{deviceJSON: (*deviceJSON)(d), Remappable: remappable})
+	}
 	return json.Marshal((*deviceJSON)(d))
 }
 
@@ -987,12 +999,13 @@ func cowPut2[T any](m map[int]map[int]*T, a, b int, v *T) map[int]map[int]*T {
 func (d *Device) SetKeyAssignment(profile, button int, a KeyAssignment) uint8 {
 	d.mutex.Lock()
 	count, maxMacro := d.ProfileCount, d.MaxMacroEvents
+	modeAllows := !d.PlayStationMode || playStationAssignmentAllowed(button, a)
 	remappable := false
 	for _, b := range d.Remappable {
 		remappable = remappable || b == button
 	}
 	d.mutex.Unlock()
-	if profile < 0 || profile >= count || !remappable || !d.isConnected() || d.Locked("remap") != nil {
+	if profile < 0 || profile >= count || !remappable || !modeAllows || !d.isConnected() {
 		return 0
 	}
 	if err := d.t.writeAssignment(addrGamepad, profile, button, &a, maxMacro); err != nil {

@@ -564,8 +564,11 @@ func setUiCaptureControl(w http.ResponseWriter, r *http.Request) {
 
 func setUiCaptureFormat(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		DeviceId string `json:"deviceId"`
-		gc553g2.CaptureFormat
+		DeviceId string  `json:"deviceId"`
+		Width    int     `json:"width"`
+		Height   int     `json:"height"`
+		FourCC   string  `json:"fourcc"`
+		Fps      float64 `json:"fps"`
 	}
 	if !captureReadBody(w, r, &req) {
 		return
@@ -581,7 +584,9 @@ func setUiCaptureFormat(w http.ResponseWriter, r *http.Request) {
 		captureVideoFailure(w, &gc553g2.VideoError{Reason: gc553g2.VideoUnavailable})
 		return
 	}
-	result, err := video.SetCaptureFormat(req.CaptureFormat)
+	result, err := video.SetCaptureFormat(gc553g2.CaptureFormat{
+		Width: req.Width, Height: req.Height, FourCC: req.FourCC, Fps: req.Fps,
+	})
 	if err != nil {
 		captureVideoFailure(w, err)
 		return

@@ -76,11 +76,10 @@ func TestSwitchNames(t *testing.T) {
 	}
 }
 
-// In PlayStation mode lighting, key assignment, touchpad, polling rate and SOCD are refused and nothing is sent; the
+// In PlayStation mode lighting, touchpad, polling rate and SOCD are refused and nothing is sent; the
 // other settings still go out.
 func TestPlayStationModeRefusesWrites(t *testing.T) {
 	d, f := newFakeController(t)
-	d.Remappable = []int{24}
 	f.answer(addrGamepad, cmdGetPlatformSwitch, 0, byte(OsPlayStation))
 	d.readSwitches()
 	if !d.PlayStationMode {
@@ -91,7 +90,6 @@ func TestPlayStationModeRefusesWrites(t *testing.T) {
 	refused := map[string]uint8{
 		"lighting":    d.SetLightingEffect(0, effect),
 		"brightness":  d.ChangeDeviceBrightnessValue(50),
-		"remap":       d.SetKeyAssignment(0, 24, KeyAssignment{Type: AssignGamepad, Target: 8}),
 		"pollingRate": d.SetSetting("pollingRate", 0, 0, []byte("3")),
 		"socd":        d.SetSetting("socd", 0, 0, []byte("1")),
 		"touchpad":    d.SetSetting("touchpad", 0, 0, []byte("true")),
@@ -102,12 +100,12 @@ func TestPlayStationModeRefusesWrites(t *testing.T) {
 			t.Errorf("%s accepted in PlayStation mode", name)
 		}
 	}
-	for _, cmd := range []uint16{cmdSetEffect, cmdSetBrightness, cmdSetKeyMapFirst, cmdSetPollRate, cmdSetSocdMode, cmdSetTouchpadEnabled} {
+	for _, cmd := range []uint16{cmdSetEffect, cmdSetBrightness, cmdSetPollRate, cmdSetSocdMode, cmdSetTouchpadEnabled} {
 		if n := len(f.commands(cmd)); n != 0 {
 			t.Errorf("command %d was sent %d times in PlayStation mode", cmd, n)
 		}
 	}
-	for _, kind := range []string{"lighting", "brightness", "remap", "touchpad", "pollingRate", "socd", "receiverPollingRate"} {
+	for _, kind := range []string{"lighting", "brightness", "touchpad", "pollingRate", "socd", "receiverPollingRate"} {
 		if err := d.Locked(kind); err != ErrPlayStationMode {
 			t.Errorf("Locked(%q) = %v", kind, err)
 		}
@@ -121,6 +119,60 @@ func TestPlayStationModeRefusesWrites(t *testing.T) {
 	f.answer(addrGamepad, cmdGetSleepTimer, 0, 1, 0x58, 0x02)
 	if d.SetSetting("sleep", 0, 0, []byte(`{"Enabled":true,"Timeout":600}`)) != 1 || len(f.commands(cmdSetSleepTimer)) != 1 {
 		t.Fatal("sleep setting was refused in PlayStation mode")
+	}
+}
+
+func TestPlayStationModeRemap(t *testing.T) {
+	d, f := newFakeController(t)
+	d.Remappable = []int{8, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29}
+	f.answer(addrGamepad, cmdGetPlatformSwitch, 0, byte(OsPlayStation))
+	d.readSwitches()
+
+	want := []int{18, 19, 20, 21, 22, 23, 24, 28}
+	snapshot, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state struct{ Remappable []int }
+	if err := json.Unmarshal(snapshot, &state); err != nil || !reflect.DeepEqual(state.Remappable, want) {
+		t.Fatalf("PlayStation remappable buttons: %v, %v", state.Remappable, err)
+	}
+
+	gamepad := KeyAssignment{Type: AssignGamepad, Target: 8}
+	for _, button := range []int{8, 25, 26, 27, 29} {
+		if d.SetKeyAssignment(0, button, gamepad) != 0 {
+			t.Errorf("accepted fixed button %d", button)
+		}
+	}
+	for _, assignment := range []KeyAssignment{
+		{Type: AssignGamepad, Target: 15}, {Type: AssignGamepad, Target: 129},
+		{Type: AssignKeyboard, Key: 4}, {Type: AssignMacro, Macro: []MacroEvent{{Type: MacroButtonPress, Value: 8}}},
+	} {
+		if d.RemapRestriction(24, assignment) != ErrPlayStationMode || d.SetKeyAssignment(0, 24, assignment) != 0 {
+			t.Errorf("accepted unsupported assignment %+v", assignment)
+		}
+	}
+	if n := len(f.commands(cmdSetKeyMapFirst)); n != 0 {
+		t.Fatalf("sent %d unsupported remaps", n)
+	}
+
+	f.answer(addrGamepad, cmdGetKeyMapFirst, 0, 4, 0, 1, 4, 0, 1, 24, AssignGamepad, 8)
+	if d.SetKeyAssignment(0, 24, gamepad) != 1 || len(f.commands(cmdSetKeyMapFirst)) != 1 {
+		t.Fatal("G1 gamepad assignment did not write and read back")
+	}
+	f.answer(addrGamepad, cmdGetKeyMapFirst, 0, 3, 0, 1, 3, 0, 1, 20, AssignDefault)
+	if d.SetKeyAssignment(0, 20, KeyAssignment{Type: AssignDefault}) != 1 || len(f.commands(cmdSetKeyMapFirst)) != 2 {
+		t.Fatal("paddle reset did not write and read back")
+	}
+
+	f.answer(addrGamepad, cmdGetPlatformSwitch, 0, byte(OsPC))
+	d.readSwitches()
+	snapshot, err = json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(snapshot, &state); err != nil || !reflect.DeepEqual(state.Remappable, d.Remappable) {
+		t.Fatalf("PC remappable buttons: %v, %v", state.Remappable, err)
 	}
 }
 

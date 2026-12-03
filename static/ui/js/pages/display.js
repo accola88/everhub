@@ -1,11 +1,13 @@
 // Display devices with their own editors: iCUE NEXUS (touch strip 640 × 48: screen layouts of up to six tiles)
 // and XENEON EDGE (picture settings, eleven widget areas, per-widget settings). Same requests as the classic pages
 // (static/js/nexus.js, static/js/overview.js); everything comes from the device JSON or existing GET endpoints.
-import { $, $$, esc, ui, mount, act, toast } from '../core.js';
+import { $, $$, esc, ui, mount, act, toast, wireControls } from '../core.js';
 import { t, tName } from '../i18n.js';
 import { get, post, del } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { head } from './device.js';
+import { croppedDrawing, drawingPreview, drawingSvg } from './device-art.js';
+import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, bindViewPickers, viewDetails, isStudioView } from './view-style.js';
 
 const has = (dev, m) => (dev.methods || []).includes(m);
 const sorted = (map) => Object.entries(map || {}).sort((a, b) => (isNaN(a[0]) || isNaN(b[0]) ? String(a[0]).localeCompare(b[0]) : a[0] - b[0]));
@@ -52,12 +54,14 @@ const TILE_TYPES = ['button', 'sensor', 'track', 'battery', 'clock'];
 let nx = null;   // editor state: { serial, id, draft, sel }
 async function renderNexus(dev, d) {
   const p = prof(d), cat = catalog(d);
-  const [stats, battery, macros, apps] = await Promise.all([
+  const [stats, battery, macros, apps, svg] = await Promise.all([
     get('/api/stats/devices').then((r) => r.data || {}).catch(() => ({})),
     get('/api/batteryStats').then((r) => r.data || {}).catch(() => ({})),
     get('/api/macro/').then((r) => r.data || {}).catch(() => ({})),
-    get('/api/application/manualProfiles').then((r) => r.data || {}).catch(() => ({}))
+    get('/api/application/manualProfiles').then((r) => r.data || {}).catch(() => ({})),
+    drawingSvg('icue-nexus')
   ]);
+  const housing = croppedDrawing(svg, '85 400 1390 350');
   // profile select: LCD profiles (not "default"), catalog layouts (not media-control, it is an LCD profile), sensors
   const lcdProfiles = sorted(d.LCDProfiles?.profiles).filter(([id]) => id !== 'default').map(([id, x]) => [id, id === 'media-control' && cat[id] ? cat[id].name : x.name]);
   const layouts = Object.entries(cat).filter(([id]) => id !== 'media-control').map(([id, s]) => [id, s.name]);
@@ -85,8 +89,10 @@ async function renderNexus(dev, d) {
       <div class="set-list" style="max-width:640px">${ui.set(t('nexus.show'), ui.select(keepOpt(modeOpts, p.LCDMode), p.LCDMode || '', t('nexus.show'), 'data-nmode'), t('nexus.showHint'))}</div>
       <h2 class="section-title" style="margin-top:22px">${t('nexus.editor')}</h2>
       <div class="field-row" style="max-width:640px">${t('nexus.layout')} ${ui.select(Object.entries(cat).map(([id, s]) => [id, s.name]), nx.id, t('nexus.layout'), 'data-nlayout')}</div>
+      ${housing ? `<div class="nexus-housing" data-art="icue-nexus">${housing}` : ''}
       <div class="nexus-strip" role="group" aria-label="${esc(t('nexus.strip'))}">${dr.tiles.map((x, i) => `<button type="button" class="nexus-tile ${i === nx.sel ? 'sel' : ''}" data-ntile="${i}" style="flex:${+x.width || 1}">
         <b>${esc(x.label || tName('tile', x.type))}</b><small>${esc(tName('tile', x.type))}${x.action ? ` · ${esc(tName('naction', x.action))}` : ''}</small></button>`).join('')}</div>
+      ${housing ? '</div>' : ''}
       <p class="hint">${t('nexus.stripHint', { n: dr.tiles.length, w: total })}</p>
       <div class="actions">
         <button type="button" class="btn small" data-nmove="-1" ${nx.sel ? '' : 'disabled'}>←</button>
@@ -169,6 +175,7 @@ function renderScreen(dev, d) {
   if (has(dev, 'ChangeDeviceColorToneValue')) { sl(t('xe.red'), p.ColorToneRed, 0, 255, '', 'data-xt="0"'); sl(t('xe.green'), p.ColorToneGreen, 0, 255, '', 'data-xt="1"'); sl(t('xe.blue'), p.ColorToneBlue, 0, 255, '', 'data-xt="2"'); }
   mount(`xe-${dev.serial}-screen`, `
     ${head(dev)}
+    ${drawingPreview(dev, 'xeneon-edge')}
     <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
       <h2 class="section-title">${t('nav.screen')}</h2>
       <div class="set-list">${rows.join('')}</div>
@@ -190,36 +197,100 @@ function renderScreen(dev, d) {
 // area grid of the classic editor: left areas 1–2, middle 3–8 in pairs, right 9–11
 const GRID = [[1, 3, 4, 9], [null, 5, 6, 10], [2, 7, 8, 11]];
 const columnOf = (a) => (a <= 2 ? 1 : a <= 8 ? 2 : 3);
+const XE_BOX = [126, 310, 1287, 525];
+const XE_SIZE = [2560, 720];
 let xeSel = null;
+
+function widgetPreview(dev, source) {
+  const drawing = croppedDrawing(source, XE_BOX.join(' '), 'vorderansicht');
+  const query = new URLSearchParams({ deviceId: dev.serial });
+  return `<div class="hero"><div class="xe-preview" style="aspect-ratio:${XE_BOX[2]} / ${XE_BOX[3]}" data-art="xeneon-edge">
+    ${drawing}
+    <div class="xe-display"><iframe src="/ui/xeneon-preview?${esc(query)}" title="${esc(t('lcd.preview'))}" tabindex="-1" allow="geolocation 'none'" inert
+      width="${XE_SIZE[0]}" height="${XE_SIZE[1]}"></iframe></div>
+  </div></div>`;
+}
+
+// one observer for the preview frame: the one of the previous render is dropped (it would otherwise stay attached)
+let xeObserver = null;
+function fitWidgetPreview(page) {
+  const surface = $('.xe-display', page), frame = $('iframe', surface);
+  const rect = $('#displayflaeche', page);
+  if (rect) {
+    const [x, y, w, h] = XE_BOX;
+    surface.style.left = `${100 * (rect.x.baseVal.value - x) / w}%`;
+    surface.style.top = `${100 * (rect.y.baseVal.value - y) / h}%`;
+    surface.style.width = `${100 * rect.width.baseVal.value / w}%`;
+    surface.style.height = `${100 * rect.height.baseVal.value / h}%`;
+  }
+  xeObserver?.disconnect();
+  const observer = xeObserver = new ResizeObserver(([entry]) => {
+    if (!surface.isConnected) { observer.disconnect(); return; }
+    const { width, height } = entry.contentRect;
+    frame.style.scale = Math.min(width / XE_SIZE[0], height / XE_SIZE[1]);
+  });
+  observer.observe(surface);
+}
+
 async function renderWidgets(dev, d) {
+  const route = location.hash;
   const p = prof(d), areas = p.WidgetAreas || {};
   const widgets = (Array.isArray(p.widgets) ? p.widgets : Object.values(p.widgets || d.widgets || {}));
   const nameOf = (id) => tName('widget', widgets.find((w) => +w.id === +id)?.name || '');
   if (!xeSel || !areas[xeSel]) xeSel = '1';
-  const cur = areas[xeSel] || {};
-  const form = +cur.widgetId ? await widgetForm(dev, +cur.widgetId) : null;
-  mount(`xe-${dev.serial}-widgets`, `
-    ${head(dev)}
-    <section>
+  const source = await drawingSvg('xeneon-edge');
+  if (location.hash !== route) return;
+  const page = mount(`xe-${dev.serial}-widgets`, `
+    ${head(dev, viewSwitchHtml())}
+    ${widgetPreview(dev, source)}
+    <section class="rgb-controls">
       <h2 class="section-title">${t('nav.widgets')}</h2>
-      <div class="xe-grid">${GRID.map((row) => row.map((a) => a === null ? '<div class="xe-area empty"></div>' : `<button type="button" class="xe-area ${String(a) === xeSel ? 'sel' : ''} ${(areas[a]?.widgetId | 0) ? '' : 'none'}" data-xarea="${a}">
-          <small>${t('xe.area', { n: a })}</small><b>${esc(+areas[a]?.widgetId ? nameOf(areas[a].widgetId) : t('xe.noWidget'))}</b></button>`).join('')).join('')}</div>
+      <div class="xe-grid">${GRID.flat().map((a) => a === null ? '<div class="xe-area empty"></div>' : `<button type="button" class="xe-area ${areas[a]?.widgetId ? '' : 'none'}" data-xarea="${a}" aria-pressed="${String(a) === xeSel}">
+          <small>${t('xe.area', { n: a })}</small><b>${esc(+areas[a]?.widgetId ? nameOf(areas[a].widgetId) : t('xe.noWidget'))}</b></button>`).join('')}</div>
       <p class="hint">${t('xe.areasHint')}</p>
+      <div class="xe-widget-catalog" data-xcatalog></div>
     </section>
-    ${ui.side(`<h3>${t('xe.area', { n: xeSel })}</h3>
-      <div class="field-row">${t('xe.widget')} ${ui.select([['0', t('xe.noWidget')], ...widgets.filter((w) => (w.columns || []).includes(columnOf(+xeSel))).map((w) => [String(w.id), tName('widget', w.name)])], String(cur.widgetId || 0), t('xe.widget'), 'data-xwidget')}</div>
-      ${form ? `<hr style="border:0;border-top:1px solid var(--hairline);width:100%"><div data-xform style="display:grid;gap:10px">${form.html}</div>
-      <div class="actions"><button type="button" class="btn primary" data-xsave>${t('adv.save')}</button></div>` : `<p class="small">${t('xe.pickWidget')}</p>`}`)}`);
-  const rerender = () => renderWidgets(dev, store.data[dev.serial]);
-  $$('[data-xarea]').forEach((b) => b.addEventListener('click', () => { xeSel = b.dataset.xarea; rerender(); }));
-  $('[data-xwidget]').addEventListener('change', async (e) => {
-    if (await act(post('/api/xeneon/setWidgetArea', { deviceId: dev.serial, areaId: +xeSel, widgetId: +e.target.value }))) { await refreshDevice(dev.serial); rerender(); }
-  });
-  $('[data-xsave]')?.addEventListener('click', async () => {
-    const w = form.read();
-    if (!w) return;
-    if (await act(post('/api/xeneon/saveWidget', { deviceId: dev.serial, widget: w }))) { await refreshDevice(dev.serial); rerender(); }
-  });
+    ${ui.side('<div data-xsettings></div>')}`, 'xe-widget-page');
+  fitWidgetPreview(page);
+  const catalog = $('[data-xcatalog]', page);
+  const controls = $('[data-xsettings]', page), buttons = $$('[data-xarea]', page);
+  let picker;
+  const placePicker = () => {
+    if (picker) (isStudioView() ? catalog : $('[data-xcompact]', controls)).append(picker);
+  };
+  bindRgbViewSwitch(placePicker);
+  const after = async () => {
+    await refreshDevice(dev.serial);
+    if (page.isConnected && location.hash === route) await renderWidgets(dev, store.data[dev.serial]);
+  };
+  let selection = 0;
+  const renderArea = async (area) => {
+    const current = ++selection, widgetId = +areas[area]?.widgetId || 0;
+    buttons.forEach((b) => b.setAttribute('aria-pressed', b.dataset.xarea === area));
+    catalog.replaceChildren();
+    picker = null;
+    controls.innerHTML = `<h3>${t('xe.area', { n: area })}</h3>`;
+    const form = widgetId ? await widgetForm(dev, widgetId) : null;
+    if (!page.isConnected || current !== selection) return;
+    const choices = [['0', t('xe.noWidget')], ...widgets.filter((w) => (w.columns || []).includes(columnOf(+area))).map((w) => [String(w.id), tName('widget', w.name)])];
+    controls.insertAdjacentHTML('beforeend', `
+      <div data-xcompact>${viewPicker(choices, String(widgetId), t('xe.widget'), 'data-xwidget', { icon: null })}</div>
+      ${form ? `<hr><div data-xform>${form.html}</div>
+      <div class="actions"><button type="button" class="btn primary" data-xsave>${t('adv.save')}</button></div>` : `<p class="small">${t('xe.pickWidget')}</p>`}`);
+    wireControls(controls);
+    bindViewPickers(controls);
+    picker = $('[data-view-picker]', controls);
+    $('[data-xwidget]', controls).addEventListener('change', async (e) => {
+      if (await act(post('/api/xeneon/setWidgetArea', { deviceId: dev.serial, areaId: +area, widgetId: +e.target.value }))) await after();
+    });
+    $('[data-xsave]', controls)?.addEventListener('click', async () => {
+      const widget = form.read();
+      if (widget && await act(post('/api/xeneon/saveWidget', { deviceId: dev.serial, widget }))) await after();
+    });
+    placePicker();
+  };
+  buttons.forEach((b) => b.addEventListener('click', () => { xeSel = b.dataset.xarea; renderArea(xeSel); }));
+  await renderArea(xeSel);
 }
 
 /* per-template fields of the classic widget dialog: [field, label key, type, default, min | options, max] */
@@ -296,8 +367,10 @@ async function widgetForm(dev, widgetId) {
     if (type === 'text') return `<div class="field-row">${t(label)} <input class="num" style="width:160px;text-align:left" maxlength="${a || 100}" value="${esc(v ?? '')}" ${id} aria-label="${esc(t(label))}"></div>`;
     return `<div class="field-row">${t(label)} <input class="num" type="number" ${type === 'decimal' ? 'step="any"' : 'step="1"'} min="${a}" max="${b}" value="${esc(v)}" ${id} aria-label="${esc(t(label))}" style="width:96px"></div>`;
   };
+  const styleFields = spec.filter(([name, , type]) => type === 'color' || /^(?:fontSize|subFontSize|left|top|subLeft|subTop)$/.test(name));
+  const basicFields = spec.filter((f) => !styleFields.includes(f));
   return {
-    html: `<p class="small">${esc(tName('widget', w.name))}</p>${spec.map(field).join('')}`,
+    html: `<p class="small">${esc(tName('widget', w.name))}</p>${basicFields.map(field).join('')}${styleFields.length ? viewDetails(t('light.advanced'), styleFields.map(field).join(''), isStudioView()) : ''}`,
     read() {
       const out = { id: w.id };
       for (const f of spec) {
