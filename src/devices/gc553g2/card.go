@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 )
@@ -958,7 +959,7 @@ func (c *Card) SetUsbMode(mode string) (*UsbModeResult, error) {
 	if !changed {
 		return nil, errors.New("the capture device did not become ready after USB re-enumeration")
 	}
-	verified, err := c.readUsbMode()
+	verified, err := c.readUsbModeAfterReenumeration()
 	if err != nil {
 		return nil, fmt.Errorf("the mode switch could not be verified: %w", err)
 	}
@@ -967,6 +968,25 @@ func (c *Card) SetUsbMode(mode string) (*UsbModeResult, error) {
 	}
 	res.Index, res.Mode, res.Reenumerated, res.Usb = verified.Index, verified.Mode, true, &id
 	return res, nil
+}
+
+// A video node can appear before udev has finished assigning the new USB node's permissions.
+// Retry the readback only: a second descriptor write would restart a card that has already switched.
+func (c *Card) readUsbModeAfterReenumeration() (*UsbModeResult, error) {
+	var err error
+	for attempt := 0; attempt < reenumerationPolls; attempt++ {
+		var mode *UsbModeResult
+		mode, err = c.readUsbMode()
+		if !errors.Is(err, os.ErrPermission) && !IsGone(err) && !errors.Is(err, ErrNoCard) {
+			return mode, err
+		}
+		if attempt+1 < reenumerationPolls {
+			if waitErr := c.sleep(reenumerationPoll); waitErr != nil {
+				return nil, waitErr
+			}
+		}
+	}
+	return nil, err
 }
 
 // sendIndex asks the card to present descriptor 0 or 1

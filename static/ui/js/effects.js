@@ -1,6 +1,6 @@
 // Lighting: live effect preview, effect settings (written to the device's RGB profile via
 // PUT /api/color/change) and the shared colour picker with user colour slots.
-import { $, $$, esc, ui, toast } from './core.js';
+import { $, $$, esc, ui, toast, act } from './core.js';
 import { t, fxName } from './i18n.js';
 import { api, put, rgbToHex, hexToRgb } from './api.js';
 import { createEngine } from './fxengine.js';
@@ -178,7 +178,7 @@ export const stopEffects = () => { loops.forEach((l) => cancelAnimationFrame(l.i
    Same fields as the classic RGB editor, shown only where the effect uses them. */
 const used = (c) => (c?.brightness || 0) > 0;
 // effects whose backend code reads the start/end colours (src/rgb); unknown future ids get the pickers too
-const NO_COLORS = new Set(['rainbow', 'pastelrainbow', 'spiralrainbow', 'pastelspiralrainbow', 'watercolor', 'nebula', 'gradient', 'off', 'led', 'keyboard']);
+const NO_COLORS = new Set(['rainbow', 'pastelrainbow', 'spiralrainbow', 'pastelspiralrainbow', 'watercolor', 'nebula', 'colorwarp', 'gradient', 'off', 'led', 'keyboard']);
 // the backend uses random colours while start or end is an empty colour; saving always stores real ones
 // effects that only read the start colour (src/rgb/static.go, rotator.go)
 const ONE_COLOR = new Set(['static', 'rotator']);
@@ -194,7 +194,8 @@ function gradientBar(p) {
 // The backend speed is the length of one effect cycle (1 = fastest, 10 = slowest; firmware effects
 // use the same rule). The slider shows a tempo instead, so right means faster; the stored value is unchanged.
 const tempoOf = (speed, max) => Math.min(max, Math.max(1, max + 1 - Math.round(+speed || 1)));
-export function effectCard(id, p = {}) {
+const effectRow = (label, control, note) => `<div class="field-row">${label} ${control}${note ? `<span class="fx-note">${note}</span>` : ''}</div>`;
+export function effectCard(id, p = {}, { direction = true, alternate = true, maxTemperature = 120, row = effectRow } = {}) {
   const temp = TEMP.has(id), grad = hasGradient(p);
   const speed = !NO_SPEED.has(id);
   const sMax = SPEED_3.has(id) ? 3 : 10;
@@ -206,21 +207,28 @@ export function effectCard(id, p = {}) {
   const ca = random ? p._a : p.start, cb = random ? p._b : p.end;
   return `
     <div class="fx-head"><span class="fx-dot"></span><h3>${esc(fxName(id))}</h3></div>
-    ${speed ? `<div class="field-row">${t('fx.speed')} ${ui.slider(1, sMax, tempoOf(p.speed, sMax), t('fx.speed'), '', 1, `data-fx-speed data-max="${sMax}"`)}${WEAK_SPEED.has(id) ? `<span class="fx-note">${t('fx.speedWeak')}</span>` : ''}</div>` : ''}
-    ${(+p.rgbDirection || 0) > 0 ? `<div class="field-row">${t('fx.direction')} ${ui.seg(DIRS, String(p.rgbDirection), t('fx.direction'), 'data-fx-dir')}</div>` : ''}
-    ${single ? `<div class="field-row">${t('fx.color')} <span class="fx-colors">${cpick(ca, 'data-fx-c="both"', t('fx.color'))}</span></div>` : ''}
-    ${two && !single ? `<div class="field-row">${t('fx.colors')} <span class="fx-colors">${cpick(ca, 'data-fx-c="start"', t('fx.color1'))}${cpick(cb, 'data-fx-c="end"', t('fx.color2'))}</span></div>` : ''}
+    ${speed ? row(t('fx.speed'), ui.slider(1, sMax, tempoOf(p.speed, sMax), t('fx.speed'), '', 1, `data-fx-speed data-max="${sMax}"`), WEAK_SPEED.has(id) ? t('fx.speedWeak') : '') : ''}
+    ${direction && (+p.rgbDirection || 0) > 0 ? `<div class="field-row">${t('fx.direction')} ${ui.seg(DIRS, String(p.rgbDirection), t('fx.direction'), 'data-fx-dir')}</div>` : ''}
+    ${single ? row(t('fx.color'), `<span class="fx-colors">${cpick(ca, 'data-fx-c="both"', t('fx.color'))}</span>`) : ''}
+    ${two && !single ? row(t('fx.colors'), `<span class="fx-colors">${cpick(ca, 'data-fx-c="start"', t('fx.color1'))}${cpick(cb, 'data-fx-c="end"', t('fx.color2'))}</span>`) : ''}
     ${random ? `<p class="small" data-fx-random>${t('fx.randomNote')}</p>` : ''}
     ${temp ? `<div class="fx-tpoints">${coldHot()}${['start', 'middle', 'end'].map((k, i) => `<label class="fx-tpoint">
       ${cpick(p[k], `data-fx-c="${k}"`, `${t('fx.color')} ${i + 1}`)}
-      <span class="fx-tval"><input type="number" min="0" max="120" value="${Math.round(p[k]?.temperature || 0)}" style="--n:${String(Math.round(p[k]?.temperature || 0)).length}" data-fx-t="${k}" aria-label="${t('fx.temps')} ${i + 1}"><span class="u">°C</span></span></label>`).join('<span class="fx-tline"></span>')}</div>` : ''}
+      <span class="fx-tval"><input type="number" min="0" max="${maxTemperature}" value="${Math.round(p[k]?.temperature || 0)}" style="--n:${String(Math.round(p[k]?.temperature || 0)).length}" data-fx-t="${k}" aria-label="${t('fx.temps')} ${i + 1}"><span class="u">°C</span></span></label>`).join('<span class="fx-tline"></span>')}</div>` : ''}
     ${id === 'probe-temperature' ? `<div class="field-row">${t('fx.range')} <span class="fx-range">${ui.slider(0, 100, p.minTemp || 30, t('fx.min'), ' °C', 1, 'data-fx-min')}${ui.slider(0, 100, p.maxTemp || 80, t('fx.max'), ' °C', 1, 'data-fx-max')}</span></div>` : ''}
-    ${ALT.has(id) ? `<div class="field-row">${t('fx.alternate')} ${ui.toggle(!!p.alternateColors, t('fx.alternate'), 'data-fx-alt')}</div>` : ''}
+    ${alternate && ALT.has(id) ? `<div class="field-row">${t('fx.alternate')} ${ui.toggle(!!p.alternateColors, t('fx.alternate'), 'data-fx-alt')}</div>` : ''}
     ${grad ? `<div class="fx-grad"><div class="field-row"><span class="fx-glbl">${t('fx.gradient')}</span> <button type="button" class="btn small" data-grad-add>${t('fx.addStop')}</button></div>
       <div data-grad-box>${gradientBar(p)}</div><span class="small">${t('fx.gradHint')}</span>
       <input type="color" class="cpicker" data-grad-pick tabindex="-1" aria-hidden="true"></div>` : ''}
     ${id === 'off' ? `<p class="small">${t('fx.offNote')}</p>` : ''}
     ${id !== 'off' ? `<span class="fx-saved" data-fx-saved role="status" aria-live="polite"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${t('common.saved')}</span></span>` : ''}`;
+}
+
+// These drivers accept colours, speed and gradient stops. Direction and alternate colours are ignored.
+export function peripheralEffectCard(id, profile, withSave = false) {
+  if (!profile || ['off', 'mouse', 'headset', 'controller', 'stand', 'mousepad'].includes(id)) return '';
+  return effectCard(id, profile, { direction: false, alternate: false, maxTemperature: 105 }) +
+    (withSave ? `<div class="actions"><button type="button" class="btn primary" data-effect-save disabled>${t('adv.save')}</button></div>` : '');
 }
 
 // `p` is mutated for the preview. The caller can stage settings for an explicit save.
@@ -270,7 +278,12 @@ export function bindEffectCard(root, serial, id, p, onChange = null, stage = nul
     keys.forEach((k) => { p[k] = { ...(p[k] || {}), ...hexToRgb(inp.value), brightness: p[k]?.brightness || 1 }; });
     inp.parentElement.style.background = inp.value; save();
   }));
-  $$('[data-fx-t]', root).forEach((inp) => inp.addEventListener('change', () => { p[inp.dataset.fxT] = { ...(p[inp.dataset.fxT] || {}), temperature: +inp.value || 0 }; save(); }));
+  $$('[data-fx-t]', root).forEach((inp) => inp.addEventListener('change', () => {
+    const temperature = Math.min(+inp.max, Math.max(+inp.min, +inp.value || 0));
+    inp.value = temperature;
+    p[inp.dataset.fxT] = { ...(p[inp.dataset.fxT] || {}), temperature };
+    save();
+  }));
   $('[data-fx-min]', root)?.addEventListener('input', (e) => { p.minTemp = +e.target.value; save(); });
   $('[data-fx-max]', root)?.addEventListener('input', (e) => { p.maxTemp = +e.target.value; save(); });
   $('[data-fx-alt]', root)?.addEventListener('change', (e) => { p.alternateColors = e.target.checked; save(); });
@@ -296,7 +309,13 @@ export function bindEffectCard(root, serial, id, p, onChange = null, stage = nul
           const done = () => { p.gradients[k] = { ...p.gradients[k], ...hexToRgb(picker.value), brightness: p.gradients[k].brightness || 1 }; picker.removeEventListener('change', done); redraw(); save(); };
           picker.addEventListener('change', done); picker.showPicker ? picker.showPicker() : picker.click();
         });
-        h.addEventListener('dblclick', () => { delete p.gradients[k]; redraw(); save(); });
+        h.addEventListener('dblclick', () => {
+          if (Object.keys(p.gradients).length <= 2) return;
+          delete p.gradients[k];
+          p.gradients = Object.fromEntries(Object.values(p.gradients).map((g, i) => [i, g]));
+          redraw();
+          save();
+        });
       });
     };
     wire();
@@ -306,6 +325,27 @@ export function bindEffectCard(root, serial, id, p, onChange = null, stage = nul
       redraw(); save();
     });
   }
+}
+
+export function bindSavedEffectCard(root, serial, id, profile, onChange) {
+  if (!root) return;
+  const save = $('[data-effect-save]', root);
+  let pending;
+  bindEffectCard(root, serial, id, profile, onChange, (body) => {
+    pending = body;
+    save.disabled = false;
+  });
+  save.addEventListener('click', async () => {
+    if (!pending) return;
+    root.inert = true;
+    save.disabled = true;
+    try {
+      if (await act(api.putColorProfile(pending))) pending = null;
+    } finally {
+      root.inert = false;
+      save.disabled = !pending;
+    }
+  });
 }
 
 /* ---- colour slots: 4 editable presets + up to 10 own colours, stored on the server ---- */
@@ -336,12 +376,12 @@ export function paintCard({ title, sub = '', color = '#ffffff', scopes = null, s
     ${applyAll ? `<button type="button" class="btn paint-apply" data-paint-apply-all>${t('paint.applyAll')}</button>` : ''}`;
 }
 
-export function bindPaintCard(root, onApply) {
+export function bindPaintCard(root, onApply, onColor) {
   const box = $('[data-slots]', root), chip = $('[data-paint-chip]', root);
   if (!box) return;
   let current = box.dataset.current;
   let scope = $('.paint-scope .seg button[aria-pressed="true"]', root)?.dataset.v;
-  const redraw = () => { box.innerHTML = slotsHtml(current); if (chip) chip.style.background = current; wire(); };
+  const redraw = () => { box.innerHTML = slotsHtml(current); if (chip) chip.style.background = current; wire(); onColor?.(current, scope); };
   const pick = (start, onPick) => {
     const p = $('[data-cpicker]', box); p.value = start;
     const done = () => { onPick(p.value); p.removeEventListener('change', done); };
@@ -355,6 +395,7 @@ export function bindPaintCard(root, onApply) {
         current = list[+i];
         $$('[data-cdot]', box).forEach((o) => o.classList.toggle('on', o === b));
         if (chip) chip.style.background = current;
+        onColor?.(current, scope);
       });
       b.addEventListener('dblclick', () => pick(list[+i], (c) => { list[+i] = c; current = c; saveSlots(); redraw(); }));
     });
@@ -365,7 +406,7 @@ export function bindPaintCard(root, onApply) {
     }));
   }
   wire();
-  $('.paint-scope .seg', root)?.addEventListener('segchange', (e) => (scope = e.detail));
+  $('.paint-scope .seg', root)?.addEventListener('segchange', (e) => { scope = e.detail; onColor?.(current, scope); });
   $('[data-paint-apply]', root)?.addEventListener('click', () => onApply(current, scope));
   $('[data-paint-apply-all]', root)?.addEventListener('click', () => onApply(current, 'all'));
 }

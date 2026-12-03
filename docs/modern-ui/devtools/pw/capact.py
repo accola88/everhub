@@ -213,13 +213,17 @@ async def main():
             await tab.call('Page.reload')
             await tab.until("document.querySelector('[data-cap-speed]')?.value === '100'", 5)
             check(await tab.ev("document.querySelector('[data-cap-effect]').value === 'blinking' && document.querySelector('[data-cap-speed]').value === '100'"), 'effect and speed persist after reload')
-            http('/api/ui/capture/fake/state', {'failPreset': True})
+            http('/api/ui/capture/fake/state', {'lighting': False, 'failPreset': True})
+            await tab.goto('rgb')
             await tab.act("document.querySelector('[data-cap-fx=wave]').click()")
             await tab.act(save_light)
             check(await tab.ev("document.querySelector('[data-cap-current]').textContent") == T('cap.light.autonomous'), 'failed preset still reports the actual state after handover')
             check(await tab.ev("!document.querySelector('[data-cap-save]').disabled && document.querySelector('[data-cap-fx=wave]').getAttribute('aria-checked') === 'true'"), 'failed preset remains available to retry')
             http('/api/ui/capture/fake/state', {'failPreset': False})
             await tab.act(save_light)
+            check((await tab.ev("document.querySelector('[data-cap-current]').textContent")).endswith(T('cap.fx.wave')), 'firmware preset works without the LampArray')
+            http('/api/ui/capture/fake/state', {'lighting': True})
+            await tab.goto('rgb')
             posts, dlg = await tab.act("document.querySelector('[data-cap-auto]').click()")
             check(not posts and not dlg, f'card effect draft: {posts} {dlg}')
             posts, dlg = await tab.act(save_light)
@@ -230,15 +234,35 @@ async def main():
             check(await tab.ev("document.querySelector('[data-cap-auto]').getAttribute('aria-pressed')") == 'true', 'card effect button marked')
             effects = await tab.ev("[...document.querySelectorAll('[data-cap-fx]')].map(b => b.dataset.capFx)")
             check(effects == ['static', 'breathing', 'blinking', 'cycle', 'rainbow', 'rainbow-breath', 'comet', 'rainbow-comet', 'dancing-flash', 'rainbow-flash', 'wave', 'glowing-yoyo', 'starry-night', 'flashing', 'rainbow-wave'], f'presets: {effects}')
+            color = '#336699'
             for fx in effects:
                 posts, dlg = await tab.act(f"document.querySelector('[data-cap-fx=\"{fx}\"]').click()", wait=0.5)
-                check(not posts and not dlg, f'preset {fx} staged: {posts} {dlg}')
+                check(not posts and not dlg, f'effect {fx} staged: {posts} {dlg}')
                 marked = await tab.ev("[...document.querySelectorAll('[data-cap-fx][aria-checked=true]')].map(b => b.dataset.capFx)")
-                check(marked == [fx], f'preset {fx} marked: {marked}')
+                check(marked == [fx], f'effect {fx} marked: {marked}')
+                check(await tab.ev("document.querySelector('[data-cap-speed]').closest('.set').hidden") == (fx == 'static'), f'{fx}: tempo is offered for moving effects')
+                check(await tab.ev("document.querySelector('[data-cap-color]').closest('.set').hidden") == fx.startswith('rainbow'), f'{fx}: colour editor matches the effect')
+                if fx == 'comet':
+                    color = '#ff0000'
+                    posts, dlg = await tab.act(setc % color)
+                    check(not posts and not dlg, 'comet colour stays in the preview until Save')
+                    check(await tab.until(r"""(() => {
+                      const reds = [...document.querySelectorAll('#rgb-vorschau-verlauf stop')].map(s => s.getAttribute('stop-color'));
+                      return reds.some(s => s !== 'rgb(0,0,0)') && reds.some(s => s === 'rgb(0,0,0)') &&
+                        reds.every(s => /^rgb\(\d+,0,0\)$/.test(s));
+                    })()""", 3), 'the comet has one hue and a tail on the oval')
                 if fx == 'rainbow-wave':
                     check('#rgb-vorschau-verlauf' in await tab.ev(oval_fill) and await tab.ev(fin_style) == original_fin, 'the rainbow gradient fills the oval only')
+                body = {'deviceId': SERIAL, 'mode': 'static', 'color': color, 'brightness': 40}
+                if fx != 'static':
+                    posts, dlg = await tab.act("""(() => {
+                      const speed = document.querySelector('[data-cap-speed]');
+                      speed.value = 70; speed.dispatchEvent(new Event('input', { bubbles:true }));
+                    })()""", wait=0.1)
+                    check(not posts and not dlg, f'{fx}: changing speed does not write before Save')
+                    body.update(mode='animated', effect=fx, speed=70)
                 posts, dlg = await tab.act(save_light, wait=0.5)
-                check(posts == [('/api/ui/capture/rgb', {'deviceId': SERIAL, 'mode': 'effect', 'effect': fx})] and not dlg, f'preset {fx} Save: {posts}')
+                check(posts == [('/api/ui/capture/rgb', body)] and not dlg, f'effect {fx} Save: {posts}')
             check('interruptOk' not in json.dumps([p for p in tab.posts if p[0] == '/api/ui/capture/rgb']), 'lighting never sends interruptOk')
             names = await tab.ev("[...document.querySelectorAll('.cap-tl')].map(e => e.textContent.trim())")
             check(len(names) == 15 and all(n and '.' not in n for n in names), f'preset names translated: {names}')
@@ -254,13 +278,15 @@ async def main():
             check(await tab.ev("!!document.querySelector('[data-cap-format]')"), 'capture format is available without interrupting HDMI')
             await tab.ev("""(() => {
               const size = document.querySelector('[data-cap-format-size]');
-              size.value = '1280 × 720'; size.dispatchEvent(new Event('change', {bubbles:true}));
+              size.value = '3840 × 2160'; size.dispatchEvent(new Event('change', {bubbles:true}));
+              const fps = document.querySelector('[data-cap-format-fps]');
+              fps.value = '120'; fps.dispatchEvent(new Event('change', {bubbles:true}));
               const form = document.querySelector('[data-cap-format]');
               if (form.querySelector('button').disabled) throw new Error('Apply is disabled');
             })()""")
             posts, dlg = await tab.act("document.querySelector('[data-cap-format] button').click()")
-            check(posts == [('/api/ui/capture/format', {'deviceId': SERIAL, 'width': 1280, 'height': 720, 'fps': 60, 'fourcc': 'NV12'})] and not dlg, f'apply capture format: {posts} {dlg}')
-            check(await tab.ev("document.querySelector('[data-cap-format-size]').value") == '1280 × 720', 'capture format read back')
+            check(posts == [('/api/ui/capture/format', {'deviceId': SERIAL, 'width': 3840, 'height': 2160, 'fps': 120, 'fourcc': 'MJPG'})] and not dlg, f'apply 4K120 MJPEG: {posts} {dlg}')
+            check(await tab.ev("document.querySelector('[data-cap-format-size]').value === '3840 × 2160' && document.querySelector('[data-cap-format-fps]').value === '120' && document.querySelector('[data-cap-format-pixel]').value === 'MJPG'"), '4K120 MJPEG read back')
             await tab.shot('cap-ui-empty.png')
             posts, dlg = await tab.act("document.querySelector('[data-cap-read]').click()", accept=False)
             check(not posts and dlg == [T('cap.confirmInterrupt')], f'read dismissed: nothing sent, one dialog: {posts} {dlg}')
@@ -419,7 +445,7 @@ async def main():
             # ---- lighting not available -----------------------------------------------------------------------------------------------
             http('/api/ui/capture/fake/state', {'native': False})
             await tab.goto('rgb'); await tab.drain(0.3)
-            check(await tab.ev("document.querySelectorAll('[data-cap-fx]').length === 0 && !!document.querySelector('[data-cap-color]')"), 'without presets only colour and card effect')
+            check(await tab.ev("document.querySelectorAll('[data-cap-fx]').length === 15 && !!document.querySelector('[data-cap-color]')"), 'all software effects work without the firmware presets')
             http('/api/ui/capture/fake/state', {'native': True, 'lighting': False})
             await tab.goto('rgb'); await tab.drain(0.3)
             check(await tab.ev("document.querySelectorAll('[data-cap-fx]').length === 15 && !document.querySelector('[data-cap-color]')"), 'without the lamp array only the presets')

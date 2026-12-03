@@ -66,6 +66,27 @@ var GamepadTargets = map[int]string{
 	129: "Microphone mute", 130: "Volume up", 131: "Volume down", 132: "Sidetone up", 133: "Sidetone down", 134: "Sidetone on/off",
 }
 
+// SCUF allows PlayStation remaps on the side buttons, paddles, G1 and G5.
+func playStationRemappable(button int) bool {
+	return (button >= 18 && button <= 24) || button == 28
+}
+
+func playStationAssignmentAllowed(button int, a KeyAssignment) bool {
+	// Targets 1–14 are the D-pad, action buttons and L1–L3/R1–R3.
+	return playStationRemappable(button) &&
+		(a.Type == AssignDefault || (a.Type == AssignGamepad && a.Target >= 1 && a.Target <= 14))
+}
+
+// RemapRestriction reports whether a mapping is unavailable in the current platform mode.
+func (d *Device) RemapRestriction(button int, a KeyAssignment) error {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	if d.PlayStationMode && !playStationAssignmentAllowed(button, a) {
+		return ErrPlayStationMode
+	}
+	return nil
+}
+
 // encodeAssignment builds the remap data of one button: button, type, body
 func encodeAssignment(button int, a *KeyAssignment, maxMacroEvents int) ([]byte, error) {
 	if button < 0 || button > 255 {

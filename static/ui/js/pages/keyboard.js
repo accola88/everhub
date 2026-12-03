@@ -10,6 +10,7 @@ import { head, profileMenu, profileWrites } from './device.js';
 import { fxIcon } from '../fxicons.js';
 import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
 import { drawKeyboard } from './kbdraw.js';
+import { isStudioView, viewSwitchHtml, bindViewSwitch } from './view-style.js';
 
 const selKeys = new Set();       // lighting: several keys
 let selAll = false;              // lighting: "All" chosen - the colour goes to the whole keyboard
@@ -113,11 +114,18 @@ async function mountKeyboard(host, dev, d, kb, { sel, colors = true, changed = n
   const ok = await drawKeyboard(root, {
     cacheKey: `${dev.serial}|${p.Profile}|${p.Layout}|${keyMap.size}`, classicHtml: keyboardDom(d, kb),
     keyOf: (uid) => keyMap.get(uid) || {}, selKeys: sel, label: keyLabel, colors, changed,
-    // the wired K100 has its own line drawing (ISO layouts; other layouts fall back to the generic drawing)
-    skin: dev.template === 'k100.html' ? 'k100' : null, uids: [...keyMap.keys()]
+    skin: dev.template === 'k100.html' ? 'k100'
+      : /^(k70pro|k70max)\.html$/i.test(dev.template) ? 'k70-pro' : null, uids: [...keyMap.keys()]
   });
   if (!ok) root.innerHTML = `<link rel="stylesheet" href="/static/css/themes/default.css"><style>${FALLBACK_CSS}</style>${keyboardDom(d, kb, sel)}`;
   root.addEventListener('click', (e) => { const k = e.target.closest('[data-key]'); if (k) onKey(+k.dataset.key, e); });
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const key = e.target.closest('svg [data-key][role="button"]');
+    if (!key) return;
+    e.preventDefault();
+    onKey(+key.dataset.key, e);
+  });
   return keyMap;
 }
 /* Which effect LED colours a key, as the drivers copy the effect output into their packets. Read from the data,
@@ -241,7 +249,7 @@ function physicalKey(e, kb) {
 // one listener for the whole UI; the current keyboard page hands in what a press should do
 let physHandler = null;
 window.addEventListener('keydown', (e) => {
-  if (!physHandler || e.repeat) return;
+  if (!physHandler || e.repeat || e.defaultPrevented) return;
   // shortcuts (Ctrl+R, Alt+Tab ...) stay with the browser; a modifier pressed alone is a key like any other
   if ((e.ctrlKey || e.metaKey || e.altKey) && !/^(Control|Shift|Alt|Meta)/.test(e.code)) return;
   if (e.target.closest?.('input, select, textarea, [contenteditable], .menu, [role="menu"], [role="listbox"]')) return;
@@ -334,9 +342,9 @@ async function renderLight(dev, d, kb) {
       </div></div>` : '';
   // two looks of the same page, chosen at the top right and kept: "Kompakt" (toolbar under the keyboard) and
   // "Studio" (colour profiles beside the keyboard, effects as tiles, the effect's settings next to them)
-  const studio = store.layout?.viewStyle === 'studio';
+  const studio = isStudioView();
   const userMenu = studio ? profileMenu(dev) : '';
-  const viewSwitch = ui.seg([['compact', t('view.compact')], ['studio', t('view.studio')]], studio ? 'studio' : 'compact', t('view.label'), 'data-kview');
+  const viewSwitch = viewSwitchHtml();
   // studio, custom colours: the selection as small key caps with labelled tools, then the colours
   const selCaps = (() => {
     if (onReceiver(d)) return `<span class="ks-none">${esc(t('kb.wholeBoard'))}</span>`;
@@ -400,12 +408,8 @@ async function renderLight(dev, d, kb) {
       ${profMenu ? tbSec(DI.prof, t('kb.colorProfile'), profMenu + (canSaveColours ? saveBtn : ''), '', `${t('kb.colorProfile')} – ${t('kb.colorProfileHint')}`) : ''}
       ${extra.join('')}
     </section>`, `wide kb-page ${studio ? 'ks-page' : ''}`);
-  $('[data-kview]').addEventListener('segchange', async (e) => {
-    store.layout = store.layout || {}; store.layout.viewStyle = e.detail;
-    await api.setUiLayout('viewStyle', e.detail).catch(() => {});
-    if (location.hash === route) rerender();
-  });
   const rerender = () => renderLight(dev, store.data[dev.serial], keyboardOf(store.data[dev.serial]));
+  bindViewSwitch(rerender);
   const chooseEffect = (id) => {
     if (id === (draft.effect ?? activeEffect) || savingLight.has(dev.serial)) return;
     draft.effect = id === activeEffect ? null : id;
@@ -602,7 +606,7 @@ async function renderKeys(dev, d, kb) {
     modifierOptions(dev) ? get(`/api/keyboard/assignmentsModifiers/${encodeURIComponent(dev.serial)}`).then((r) => r.data || {}).catch(() => ({})) : Promise.resolve({})
   ]);
   const typeName = (id) => tName('at', types[id] ?? id);
-  if (store.layout?.viewStyle === 'studio') return renderKeysStudio(dev, d, kb, { keys, byId, assignable, types, mods, typeName });
+  if (isStudioView()) return renderKeysStudio(dev, d, kb, { keys, byId, assignable, types, mods, typeName });
   const changedKeys = assignable.filter(([, k]) => k.default === false);
   // changed keys as chips under the toolbar: click selects the key, × gives it its standard function back
   const changedChips = await Promise.all(changedKeys.map(async ([id, k]) => {
@@ -682,15 +686,6 @@ async function renderKeys(dev, d, kb) {
 }
 
 /* ---------- key assignment, "Studio" view ---------- */
-// The same switch as on the lighting page (kept in the UI store, valid for all devices)
-export const viewSwitchHtml = () => ui.seg([['compact', t('view.compact')], ['studio', t('view.studio')]], store.layout?.viewStyle === 'studio' ? 'studio' : 'compact', t('view.label'), 'data-kview');
-export function bindViewSwitch(again) {
-  $('[data-kview]')?.addEventListener('segchange', async (e) => {
-    store.layout = store.layout || {}; store.layout.viewStyle = e.detail;
-    await api.setUiLayout('viewStyle', e.detail).catch(() => {});
-    again();
-  });
-}
 // categories of the assignment types (only those the driver offers are shown; unknown future types land in "more")
 export const ASSIGN_CATS = [
   ['key', [3]], ['mouse', [9]], ['media', [1]], ['macro', [10]], ['text', [25]],

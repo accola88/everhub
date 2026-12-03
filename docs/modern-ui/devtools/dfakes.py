@@ -84,27 +84,39 @@ def build(repo):
 
 
 def build_memory(repo, real):
-    """mem-4: a 4 module kit (2 x DOMINATOR PLATINUM RGB with 12 LEDs, 2 x VENGEANCE RGB with 10 LEDs) shaped like the real
-    memory device `real` (device JSON of the installed service, read only): same keys, per-module RGB profile and override,
-    methods of src/devices/memory. Lets the memory page be tried with more than two modules and with different effects."""
+    """Separate RAM kits for the showcase and a mixed configuration for testing per-module settings."""
     import copy
     src = open(os.path.join(repo, 'src/devices/memory/memory.go'), encoding='utf-8').read()
     methods = sorted(set(re.findall(r'^func \(d \*Device\) ([A-Z]\w*)\(', src, re.M)))
-    d = copy.deepcopy(real)
-    d['serial'], d['product'] = 'mem-4', 'Memory (4 modules)'
     tmpl = next(iter(real['devices'].values()))
-    mods, hidden = {}, {}
-    for i, (cid, name, leds) in enumerate([(1, 'DOMINATOR PLATINUM RGB', 12), (3, 'DOMINATOR PLATINUM RGB', 12), (5, 'VENGEANCE RGB', 10), (7, 'VENGEANCE RGB', 10)]):
-        mods[str(cid)] = {**copy.deepcopy(tmpl), 'channelId': cid, 'deviceId': cid, 'name': name, 'ledChannels': leds, 'temperature': 38 + i * 1.5,
-                          'temperatureString': '%.1f \u00b0C' % (38 + i * 1.5), 'rgb': 'static', 'label': 'Set Label'}
-        hidden[cid] = {'LedChannels': leds}
-    d['devices'] = mods
-    p = d['DeviceProfile']
-    p.update({'Product': d['product'], 'Serial': 'mem-4', 'RGBCluster': False, 'RGBProfiles': {c: 'static' for c in mods}, 'Labels': {c: 'Set Label' for c in mods}})
-    ov = next(iter(p['RGBOverride'].values()))
-    p['RGBOverride'] = {c: copy.deepcopy(ov) for c in mods}
-    d['userProfiles'] = {'default': {'Active': True}}
-    return {'mem-4': ('memory', methods, d, hidden)}
+    dominator = ('DOMINATOR PLATINUM RGB', 12)
+    vengeance = ('VENGEANCE RGB', 10)
+    kits = {
+        'mem-dominator': (dominator[0], [dominator] * 4),
+        'mem-vengeance': (vengeance[0], [vengeance] * 4),
+        'mem-4': ('Memory (mixed test configuration)', [dominator] * 2 + [vengeance] * 2),
+    }
+    fixtures = {}
+    for serial, (product, kit) in kits.items():
+        d = copy.deepcopy(real)
+        d['serial'], d['product'] = serial, product
+        mods, hidden = {}, {}
+        for i, (cid, (name, leds)) in enumerate(zip((1, 3, 5, 7), kit)):
+            temp = 38 + i * 1.5
+            mods[str(cid)] = {**copy.deepcopy(tmpl), 'channelId': cid, 'deviceId': cid, 'name': name,
+                              'ledChannels': leds, 'temperature': temp, 'temperatureString': f'{temp:.1f} °C',
+                              'rgb': 'static', 'label': 'Set Label'}
+            hidden[cid] = {'LedChannels': leds}
+        d['devices'] = mods
+        d['LEDChannels'] = sum(leds for _, leds in kit)
+        p = d['DeviceProfile']
+        p.update({'Product': product, 'Serial': serial, 'RGBCluster': False, 'RGBProfiles': {c: 'static' for c in mods},
+                  'Labels': {c: 'Set Label' for c in mods}})
+        ov = next(iter((p.get('RGBOverride') or {}).values()), {})
+        p['RGBOverride'] = {c: copy.deepcopy(ov) for c in mods}
+        d['userProfiles'] = {'default': {'Active': True}}
+        fixtures[serial] = ('memory', methods, d, hidden)
+    return fixtures
 
 
 if __name__ == '__main__':   # python3 dfakes.py <repo>: print what the fakes look like

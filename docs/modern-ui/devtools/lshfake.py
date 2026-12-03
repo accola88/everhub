@@ -74,9 +74,8 @@ def build(repo, fk):
               powerOut=round(sum(v * a for v, a in zip(volts, amps)), 2), powerOutString=f'{sum(v * a for v, a in zip(volts, amps)):.2f}'),
         _chan(9, 'iCUE LINK XG7 RGB', 'Fan', type=13),
     ]
-    leds = {1: 34, 2: 34, 3: 24, 4: 22, 5: 0, 6: 68, 7: 0, 8: 0, 9: 16}
     pump = {3: True, 4: True}
-    hidden = {c['channelId']: {'LedChannels': leds[c['channelId']], **({'ContainsPump': True} if c['channelId'] in pump else {})} for c in chans}
+    hidden = {c['channelId']: {'LedChannels': CHANNEL_LEDS[c['channelId']], **({'ContainsPump': True} if c['channelId'] in pump else {})} for c in chans}
     devices = {str(c['channelId']): c for c in chans}
     ids = [c['channelId'] for c in chans]
 
@@ -88,7 +87,7 @@ def build(repo, fk):
             subs = c['SubDevices'] or {}
             rgb_per_led[str(k)] = {str(s): per_led(v['Total']) for s, v in subs.items()} or {str(s): per_led(1) for s in range(6)}
         else:
-            rgb_per_led[str(k)] = {'0': per_led(leds[k] or 1)}
+            rgb_per_led[str(k)] = {'0': per_led(CHANNEL_LEDS[k] or 1)}
     ovr = lambda: {'Enabled': False, 'RGBStartColor': _col(0, 255, 255), 'RGBEndColor': _col(0, 255, 255), 'RGBMiddleColor': _col(0, 0, 0), 'RgbModeSpeed': 3}
     rgb_override = {}
     for c in chans:
@@ -125,7 +124,7 @@ def led_count(d, ch, sub=0):
     return int((CHANNEL_LEDS.get(int(ch)) or 1))
 
 
-CHANNEL_LEDS = {1: 34, 2: 34, 3: 24, 4: 22, 5: 0, 6: 68, 7: 0, 8: 0, 9: 16}
+CHANNEL_LEDS = {1: 34, 2: 34, 3: 44, 4: 22, 5: 0, 6: 68, 7: 0, 8: 0, 9: 16}
 
 
 def led_overrides(T):

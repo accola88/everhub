@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="1152" viewBox="0 0 2048 1152" role="img" aria-labelledby="titel">
+  <title id="titel">Gehäuse in Vorder- und Seitenansicht</title>
+  <defs>
+    <radialGradient id="grundton" cx="50%" cy="47%" r="74%">
+      <stop stop-color="#232a2e"/>
+      <stop offset="1" stop-color="#21282d"/>
+    </radialGradient>
+    <g id="rasterfeld" stroke-width=".58">
+      <path d="M0 0H19V5H0Z M2 1.15H16.8V3.9H2Z M11 7H23V12H11Z M12.7 8.15H21.2V10.9H12.7Z M1 14H20V19H1Z M3 15.1H17.6V17.9H3Z"/>
+      <path d="M3 5V7H8V12H3V14M19 4H23V7M23 12V16H20M0 10H4M0 18H1"/>
+    </g>
+    <clipPath id="rastermaske-vorn"><path d="M489 582H742L754 600Q735 605 703 605H526Q493 604 477 600Z"/></clipPath>
+    <clipPath id="rastermaske-seitlich"><path d="M1304 582H1555L1568 600Q1548 605 1518 605H1341Q1309 604 1292 600Z"/></clipPath>
+  </defs>
+  <g fill="none" stroke="#edf0ee" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+    <g id="vorderansicht">
+      <g id="deckel-vorn">
+        <path stroke-width=".93" d="M519 89.7V81Q519 78.1 523 78.1H589Q593 78.1 593 81V89.7 M519 81H593"/>
+        <path stroke-width=".93" d="M639 89.7V81Q639 78.1 643 78.1H709Q713 78.1 713 81V89.7 M639 81H713"/>
+      <g transform="translate(0 0)">
+        <path d="M464.8 105.3 506.5 89.7H724.9L767 105.3V127.8H464.8Z M465 104H766 M465 107H767 M465 130.6H767 M467 128V130.6 M764 128V130.6"/>
+        <ellipse cx="509" cy="96.8" rx="13" ry="2.6" transform="rotate(-13 509 96.8)"/>
+        <ellipse cx="722.7" cy="96.8" rx="13" ry="2.6" transform="rotate(13 722.7 96.8)"/>
+        <path stroke-width=".76" d="M542.5 104V130.6 M689.3 104V130.6"/>
+      </g>
+      </g>
+      <g id="obergehaeuse-vorn">
+      <g transform="translate(0 0)">
+        <path d="M461.8 581.2 464.8 130.6H767L769.9 581.2Z"/>
+        <path stroke-width=".78" d="M480.2 130.6 477.1 581.2 M751.5 130.6 754.8 581.2 M542.5 130.6 539.8 581.2 M689.3 130.6 691.9 581.2 M480.1 143.5H751.6"/>
+        <g transform="translate(0 0)" stroke-width=".77">
+          <path d="M636.4 143.5V148.7H717V143.5 M638.8 148.7 644.3 155.2H708.8L714.6 148.7 M644.3 155.2V453.6H708.8V155.2 M652.8 155.2V453.6 M700.3 155.2V453.6"/>
+        </g>
+      </g>
+      </g>
+      <g transform="translate(0 0)">
+        <path d="M461.8 581.2 442.4 605.7V610.8H789.3V605.7L769.9 581.2 M442.4 605.7Q613 610.4 789.3 605.7 M417.9 635 437.9 611H794.2L813.8 635 M418 635H813.8 M418 637.4H813.8"/>
+        <path stroke-width=".82" d="M461.8 581.2 479.8 594.6Q489.7 603.5 512 604.1H720Q742 603.5 752 594.6L769.9 581.2 M455.8 589.4 475.9 599.4Q485 605.1 512 606.2H720Q746.9 605.1 756 599.4L776 589.4 M489 581.5 474.4 607.8 M741.8 581.5 757.4 607.8"/>
+      </g>
+      <g xmlns:xlink="http://www.w3.org/1999/xlink" id="raster-vorn" clip-path="url(#rastermaske-vorn)">
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="489.0" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="514.2" y="583.55"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="539.4" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="564.6" y="583.55"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="589.8" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="615.0" y="583.55"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="640.2" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="665.4" y="583.55"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="690.6" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="715.8" y="583.55"/>
+      </g>
+      <g id="sockel-vorn">
+        <path d="M418 635 414.9 706.3V1034L415.8 1042.2 M813.8 635 816.8 706.3V1034L815.9 1042.2 M815.2 666.5Q819.8 667.3 819.8 671V741.8Q819.8 744.7 816.8 745.7"/>
+        <path d="M415 705.2H498.5M415 707H498.5 M578 705.2H653 M578 707H653 M733 705.2H816.7 M733 707H816.7"/>
+        <path stroke-width=".78" d="M539.8 581.2 538.7 666.3 M538.7 746V775 M538.7 999V1036L540.2 1064.7 M691.9 581.2 692.9 666.3 M692.9 746V775 M692.9 999V1036L691.5 1064.7"/>
+      <g transform="translate(0 0)">
+        <path d="M414.9 1034H816.8 M415.2 1037.9H816.5 M415.8 1042.2H815.9L796.3 1064.7H786.5 M445.7 1064.7H435.6L415.8 1042.2 M481.3 1064.7H750.7"/>
+        <path d="M445.7 1055.4 450.5 1055.5 465.2 1063.5Q467.3 1064.7 470.6 1064.7H481.3V1071Q481.3 1073.8 477.7 1073.8H449.2Q445.7 1073.8 445.7 1071Z M786.5 1055.4 781.7 1055.5 767 1063.5Q764.9 1064.7 761.6 1064.7H750.7V1071Q750.7 1073.8 754.3 1073.8H782.9Q786.5 1073.8 786.5 1071Z M445.8 1071.3H481 M751 1071.3H786.4"/>
+      </g>
+      </g>
+      <g id="oeffnungen-vorn">
+        <g id="kleine-oeffnung-links">
+          <circle cx="538.4" cy="706.2" r="39.9"/>
+          <circle cx="538.4" cy="706.2" r="37.5" stroke-width=".85"/>
+          <circle cx="538.4" cy="706.2" r="28.7" stroke-width=".85"/>
+          <circle cx="538.4" cy="706.2" r="25.9" stroke-width=".85"/>
+          <circle cx="538.4" cy="706.2" r="23.5" stroke-width=".85"/>
+          <circle cx="538.4" cy="706.2" r="20.9" stroke-width=".85"/>
+          <path stroke-width=".75" d="M521.3 720.2H555.5 M521.9 690.4H554.9"/>
+        </g>
+        <g id="kleine-oeffnung-rechts">
+          <circle cx="693" cy="706.2" r="39.9"/>
+          <circle cx="693" cy="706.2" r="37.5" stroke-width=".85"/>
+          <circle cx="693" cy="706.2" r="28.7" stroke-width=".85"/>
+          <circle cx="693" cy="706.2" r="25.9" stroke-width=".85"/>
+          <circle cx="693" cy="706.2" r="23.5" stroke-width=".85"/>
+          <circle cx="693" cy="706.2" r="20.9" stroke-width=".85"/>
+          <path stroke-width=".75" d="M675.9 720.2H710.1 M676.5 690.4H709.5"/>
+        </g>
+        <g id="grosse-oeffnung">
+          <circle cx="615.9" cy="886.8" r="135.2"/>
+          <circle cx="615.9" cy="886.8" r="132.5" stroke-width=".85"/>
+          <circle cx="615.9" cy="886.8" r="129.1" stroke-width=".85"/>
+          <circle cx="615.9" cy="886.8" r="117" stroke-width=".85"/>
+        </g>
+      </g>
+    </g>
+    <g id="seitenansicht">
+      <g id="deckel-seitlich">
+        <path stroke-width=".93" d="M1392.8 89.7V81Q1392.8 78.1 1396.8 78.1H1462.8Q1466.8 78.1 1466.8 81V89.7 M1392.8 81H1466.8"/>
+      <g transform="translate(814 0)">
+        <path d="M464.8 105.3 506.5 89.7H724.9L767 105.3V127.8H464.8Z M465 104H766 M465 107H767 M465 130.6H767 M467 128V130.6 M764 128V130.6"/>
+        <ellipse cx="509" cy="96.8" rx="13" ry="2.6" transform="rotate(-13 509 96.8)"/>
+        <ellipse cx="722.7" cy="96.8" rx="13" ry="2.6" transform="rotate(13 722.7 96.8)"/>
+        <path stroke-width=".76" d="M542.5 104V130.6 M689.3 104V130.6"/>
+      </g>
+      </g>
+      <g id="obergehaeuse-seitlich">
+      <g transform="translate(814 0)">
+        <path d="M461.8 581.2 464.8 130.6H767L769.9 581.2Z"/>
+        <path stroke-width=".78" d="M480.2 130.6 477.1 581.2 M751.5 130.6 754.8 581.2 M542.5 130.6 539.8 581.2 M689.3 130.6 691.9 581.2 M480.1 143.5H751.6"/>
+        <g transform="translate(-61 0)" stroke-width=".77">
+          <path d="M636.4 143.5V148.7H717V143.5 M638.8 148.7 644.3 155.2H708.8L714.6 148.7 M644.3 155.2V453.6H708.8V155.2 M652.8 155.2V453.6 M700.3 155.2V453.6"/>
+        </g>
+      </g>
+      </g>
+      <g transform="translate(813.8 0)">
+        <path d="M461.8 581.2 442.4 605.7V610.8H789.3V605.7L769.9 581.2 M442.4 605.7Q613 610.4 789.3 605.7 M417.9 635 437.9 611H794.2L813.8 635 M418 635H813.8 M418 637.4H813.8"/>
+        <path stroke-width=".82" d="M461.8 581.2 479.8 594.6Q489.7 603.5 512 604.1H720Q742 603.5 752 594.6L769.9 581.2 M455.8 589.4 475.9 599.4Q485 605.1 512 606.2H720Q746.9 605.1 756 599.4L776 589.4 M489 581.5 474.4 607.8 M741.8 581.5 757.4 607.8"/>
+      </g>
+      <g xmlns:xlink="http://www.w3.org/1999/xlink" id="raster-seitlich" clip-path="url(#rastermaske-seitlich)">
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1303.0" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1328.2" y="583.55"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1353.4" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1378.6" y="583.55"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1403.8" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1429.0" y="583.55"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1454.2" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1479.4" y="583.55"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1504.6" y="583"/>
+        <use href="#rasterfeld" xlink:href="#rasterfeld" x="1529.8" y="583.55"/>
+      </g>
+      <g id="sockel-seitlich">
+        <path d="M1232.7 635 1230.1 706.3V760Q1229.3 780.6 1234 797.2C1244.4 839 1250.8 855.4 1251 886.8 1251.1 919.4 1244.5 941.7 1233.9 980.6Q1229.4 997.7 1230.1 1018.6V1034L1231.2 1042.2 M1626.7 635 1629.5 666.7V944 M1629.5 1026V1034L1628.7 1042.2 M1239.9 819.2V952.7"/>
+        <path d="M1230.6 705.2H1390.2 M1230.6 707H1390.2 M1469.9 705.2H1622.2 M1469.9 707H1622.2"/>
+        <path stroke-width=".78" d="M1353.8 581.2 1352.9 637V1036L1354.5 1064.7 M1505.9 581.2 1506.5 637V1036L1505.1 1064.7"/>
+        <path d="M1230.6 666.7Q1227.1 667.4 1227.1 671.9V741.4Q1227.1 745 1230.6 746.1C1237.8 724.7 1239.1 692.7 1230.6 666.7Z M1629.5 666.7Q1633.7 666.7 1633.7 670.3V744.4Q1633.7 748.1 1629.5 748.1C1622.6 741.2 1622.2 731.6 1622.2 723V691.7Q1622.2 672.4 1629.5 666.7Z M1623 681.4H1633.7 M1623 732.4H1633.7 M1629.5 944Q1633.7 944 1633.7 947.7V1022.7Q1633.7 1026.5 1629.5 1026.5C1622.8 1020.3 1622.2 1011.4 1622.2 1002.7V969.6Q1622.2 949.9 1629.5 944Z M1623 958.6H1633.7 M1623 1011.1H1633.7"/>
+      <g transform="translate(814 0)">
+        <path d="M414.9 1034H816.8 M415.2 1037.9H816.5 M415.8 1042.2H815.9L796.3 1064.7H786.5 M445.7 1064.7H435.6L415.8 1042.2 M481.3 1064.7H750.7"/>
+        <path d="M445.7 1055.4 450.5 1055.5 465.2 1063.5Q467.3 1064.7 470.6 1064.7H481.3V1071Q481.3 1073.8 477.7 1073.8H449.2Q445.7 1073.8 445.7 1071Z M786.5 1055.4 781.7 1055.5 767 1063.5Q764.9 1064.7 761.6 1064.7H750.7V1071Q750.7 1073.8 754.3 1073.8H782.9Q786.5 1073.8 786.5 1071Z M445.8 1071.3H481 M751 1071.3H786.4"/>
+      </g>
+      </g>
+      <g id="oeffnung-seitlich">
+          <circle cx="1430.1" cy="706.2" r="39.9"/>
+          <circle cx="1430.1" cy="706.2" r="37.6" stroke-width=".85"/>
+          <circle cx="1430.1" cy="706.2" r="27.8" stroke-width=".85"/>
+          <circle cx="1430.1" cy="706.2" r="24.5" stroke-width=".85"/>
+        <path stroke-width=".84" d="M1406 703.4H1454.2"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -7,8 +7,12 @@ import { t, fxName, tName, sortFx } from '../i18n.js';
 import { api, post, rgbToHex, hexToRgb } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { head } from './device.js';
-import { runEffect } from '../effects.js';
+import { runEffect, peripheralEffectCard, bindSavedEffectCard } from '../effects.js';
 import { renderAssign } from './mouse.js';
+import { peripheralLightArt } from './lighting-art.js';
+import { croppedDrawing, drawingName, drawingSvg } from './device-art.js';
+import { bindDrawingButtons } from './device-buttons.js';
+import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
 
 export const has = (dev, m) => (dev.methods || []).includes(m);
 const sorted = (map) => Object.entries(map || {}).sort((a, b) => a[0] - b[0]);
@@ -33,8 +37,43 @@ export async function render({ dev, sec }) {
   if (d.Connected === false) { mount(`hs-${dev.serial}-off`, `${head(dev)}<p class="empty-note" style="grid-column:1/-1">${t('hs.offline')}</p>`); return; }
   if (sec === 'eq') return renderEq(dev, d, '/api/headset/equalizer');
   if (sec === 'audio') return renderAudio(dev, d);
-  if (sec === 'keys') return renderAssign(dev, d, { url: '/api/headset/updateKeyAssignment', release: true, key: 'headset' });
+  if (sec === 'keys') {
+    const renderKeys = async () => {
+      const route = location.hash, current = store.data[dev.serial] || {};
+      const hero = await wheelDrawing(dev, current);
+      if (location.hash === route) return renderAssign(dev, current, {
+        url: '/api/headset/updateKeyAssignment', release: true, key: 'headset', hero, rerender: renderKeys
+      });
+    };
+    return renderKeys();
+  }
   return renderZoneLight(dev, d, { zonesMethod: 'SaveHeadsetZoneColors', zonesUrl: '/api/headset/zoneColors' });
+}
+
+async function wheelDrawing(dev, d) {
+  const wheel = sorted(d.KeyAssignment).find(([, a]) => /^scroll press$/i.test(a.name));
+  if (drawingName(dev) !== 'hs80' || !wheel) return null;
+  const svg = await drawingSvg('hs80');
+  if (!svg) return null;
+  const [id, assignment] = wheel, label = tName('cbtn', assignment.name);
+  return {
+    html: `<div class="hero"><div class="device-preview device-preview-svg" data-headset-wheel>
+      ${croppedDrawing(svg, '158 18 2045 1080')}
+      </div></div>`,
+    bind(onPick) {
+      const root = $('[data-headset-wheel] svg');
+      if (!root) return;
+      root.removeAttribute('aria-hidden');
+      root.setAttribute('aria-label', dev.product);
+      root.insertAdjacentHTML('beforeend', `<g class="om-lines" aria-hidden="true">
+        <path d="M1870 821H1950" fill="none" stroke="currentColor" opacity=".6" vector-effect="non-scaling-stroke"/>
+        <text x="1970" y="821" font-size="35" fill="currentColor" dominant-baseline="central">${esc(label)}</text></g>`);
+      bindDrawingButtons(root, [{
+        id, label, shapes: [{ part: '#lautstaerkerad' }],
+        selected: Boolean($(`[data-mk="${id}"].sel`))
+      }], onPick);
+    }
+  };
 }
 
 /* ---------------------------------------------- lighting with zone colours (headset, controller) ---------------------------------------------- */
@@ -45,15 +84,24 @@ export async function renderZoneLight(dev, d, { zonesMethod, zonesUrl }) {
   const fxOpts = canFx ? sortFx(d.RGBModes.map((m) => [m, fxLabel(m)]), ['headset', 'controller', 'mouse', 'mousepad', 'stand']) : [];
   const zones = sorted(p.ZoneColors);
   const canZones = has(dev, zonesMethod) && zones.length;
-  const profiles = canFx ? ((await api.rgbProfiles(dev.serial).catch(() => ({}))).profiles || {}) : {};
+  const route = location.hash;
+  const [profiles, art] = await Promise.all([
+    canFx ? api.rgbProfiles(dev.serial).then((r) => r.profiles || {}).catch(() => ({})) : {},
+    dev.category === 'headset' ? peripheralLightArt(dev, zones.map(([k, z]) => [k, z.Name || '']),
+      Object.fromEntries(zones.map(([k, z]) => [k, tName('zone', z.Name || k)]))) : null
+  ]);
+  if (location.hash !== route) return;
   const bright = typeof p.BrightnessSlider === 'number' && has(dev, 'ChangeDeviceBrightnessValue');
+  const brightness = p.BrightnessSlider;
+  const editor = canFx && has(dev, 'UpdateRgbProfileData') ? peripheralEffectCard(effect, profiles[effect], true) : '';
   mount(`zl-${dev.serial}`, `
-    ${head(dev)}
-    <section>
+    ${head(dev, canFx ? viewSwitchHtml() : '')}
+    ${art?.html || ''}
+    <section class="rgb-controls">
       ${canFx || bright ? `<h2 class="section-title">${t('nav.light')}</h2>
       <div class="set-list">
-        ${canFx ? ui.set(t('light.effect'), ui.select(fxOpts.some(([v]) => v === effect) ? fxOpts : [[effect, fxLabel(effect)], ...fxOpts], effect, t('light.effect'), 'data-zfx')) : ''}
-        ${bright ? ui.set(t('light.brightness'), ui.slider(0, 100, p.BrightnessSlider, t('light.brightness'), ' %', 1, 'data-zbright')) : ''}
+        ${canFx ? viewPicker(fxOpts.some(([v]) => v === effect) ? fxOpts : [[effect, fxLabel(effect)], ...fxOpts], effect, t('light.effect'), 'data-zfx') : ''}
+        ${bright ? ui.set(t('light.brightness'), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, 'data-zbright')) : ''}
       </div>` : ''}
       ${canZones ? `<h2 class="section-title">${t('mouse.zones')}</h2>
       <div class="rows" data-zones>${zones.map(([k, z]) => `<div class="lrow" data-zone="${k}" style="cursor:default">
@@ -61,22 +109,48 @@ export async function renderZoneLight(dev, d, { zonesMethod, zonesUrl }) {
           <span class="name">${esc(tName('zone', z.Name || `#${+k + 1}`))}</span><span class="end"></span></div>`).join('')}</div>
       <div class="actions" style="padding:12px 2px 0"><button type="button" class="btn primary" data-zsave>${t('mouse.saveZones')}</button></div>` : ''}
     </section>
-    ${ui.side(`<h3>${esc(fxLabel(effect || '-'))}</h3><p class="small">${t('hs.zonesHint')}</p>`)}`);
-  $$('#main [data-zcol]').forEach((i) => i.addEventListener('input', () => { i.parentElement.style.background = i.value; }));
-  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); renderZoneLight(dev, store.data[dev.serial], { zonesMethod, zonesUrl }); };
+    ${ui.side(`<p class="small">${t('hs.zonesHint')}</p>${editor ? viewDetails(t('light.advanced'), `<div class="view-effect-form" data-zfx-settings>${editor}</div>`) : ''}`)}`);
+  bindRgbViewSwitch();
+  const field = (key) => $(`#main [data-zcol="${CSS.escape(key)}"]`);
+  const staticColor = effect === 'static' && profiles.static?.start;
+  art?.bind((key) => {
+    if (effect === 'off') return null;
+    if (staticColor) return rgbToHex(staticColor);
+    return field(key)?.value ?? rgbToHex(p.ZoneColors?.[key]?.Color);
+  }, canZones ? (key) => {
+    const input = field(key);
+    if (input) { try { input.showPicker(); } catch { input.click(); } }
+  } : null);
+  $$('#main [data-zcol]').forEach((i) => i.addEventListener('input', () => {
+    i.parentElement.style.background = i.value;
+    art?.paint(i.dataset.zcol, i.value);
+  }));
+  const rerender = () => renderZoneLight(dev, store.data[dev.serial], { zonesMethod, zonesUrl });
+  const brightnessField = $('[data-zbright]');
+  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); if (location.hash === route) await rerender(); };
   $('[data-zfx]')?.addEventListener('change', async (e) => { if (await act(api.setColor(dev.serial, 0, e.target.value))) await after(); });
   let bt = null;
-  $('[data-zbright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
+  brightnessField?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
   $('[data-zsave]')?.addEventListener('click', async () => {
     const colorZones = Object.fromEntries($$('[data-zcol]').map((i) => [i.dataset.zcol, rgb3(i.value)]));
     if (await act(post(zonesUrl, { deviceId: dev.serial, colorZones }))) await after();
   });
   // live preview of software effects on the zone swatches (one LED per zone, in zone order)
-  if (canFx && canZones && profiles[effect] && !['static', 'off'].includes(effect)) {
-    const n = Math.max(zones.length, +d.LEDChannels || 0);
-    runEffect($('#main [data-zones]'), '[data-zone] .cpick', () => ({ id: effect, profile: profiles[effect] }), (el, c) => { el.style.background = c; },
-      { ledOf: (el) => ({ group: 'zones', index: zones.findIndex(([k]) => k === el.closest('[data-zone]').dataset.zone), n }) });
+  let preview;
+  if (canFx && canZones && profiles[effect] && !['headset', 'off'].includes(effect)) {
+    const n = effect === 'static' ? zones.length : +d.ChangeableLedChannels || +d.LEDChannels || zones.length;
+    const indices = new Map(zones.map(([key], i) => [key, i]));
+    preview = runEffect($('#main [data-zones]'), '[data-zone] .cpick', () => ({ id: effect, profile: profiles[effect] }), (el, c) => {
+      el.style.background = c;
+      art?.paint(el.closest('[data-zone]').dataset.zone, c);
+    },
+      { deviceBrightness: bright ? brightness / 100 : null, unlit: 'transparent',
+        ledOf: (el) => {
+          const index = indices.get(el.closest('[data-zone]').dataset.zone);
+          return index < n ? { group: 'zones', index, n } : null;
+        } });
   }
+  bindSavedEffectCard($('[data-zfx-settings]'), dev.serial, effect, profiles[effect], () => preview?.reset());
 }
 
 /* ------------------------------------------------------- equalizer (headsets, ST100) ------------------------------------------------------- */

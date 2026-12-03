@@ -4,6 +4,24 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+### New
+- Device drawings for the LCD pump heads and modules (ELITE LCD, iCUE LINK AIO, NAUTILUS, XC7 ELITE, XD5 ELITE), the
+  iCUE NEXUS, the XENEON EDGE, the MM700/MM800 mouse pads, the ST100 and LT100, the memory modules and the SCUF Envision
+  Pro; the lighting pages of these devices preview the effects on the drawing.
+- XENEON EDGE: the display page shows the kiosk page of the display as a preview inside the drawing (upstream's page,
+  unchanged, through `/ui/xeneon-preview`).
+- AVerMedia Live Gamer Ultra 2.1: all 14 effects run on the LampArray with colour, speed and brightness, previewed on
+  the drawing; the card's own presets (they keep running without EverHub) stay a separate choice.
+- SCUF OMEGA: the header shows the connection (cable or wireless) and the platform switch; in PlayStation mode only the
+  buttons the controller remaps there (side buttons, paddles, G1, G5) are offered.
+- SCUF Envision Pro: own drawing with its buttons, the lighting strip below G1–G5.
+
+### Fixed
+- AVerMedia: after the USB mode switch the new mode is read again until udev has set the permissions of the new node.
+- The LCD editor shows the picture faintly around the display while its position or zoom is being changed.
+
 ## 0.3.0 – 2026-11-30 (based on OpenLinkHub 0.9.6)
 
 ### New

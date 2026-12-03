@@ -8,6 +8,8 @@ import { channelsOf, chName, clusterBanner } from './shared.js';
 import { head } from './device.js';
 import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
 import { has, overridePanel } from './rgbextra.js';
+import { drawingName, drawingSvg } from './device-art.js';
+import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails, isStudioView } from './view-style.js';
 
 const selLeds = new Set(['0:0']);
 let rgbProfiles = null;
@@ -44,26 +46,46 @@ const RAM_BODY = `<path d="M98 520Q98 516 104 514L233.5 479 263.5 473.9H1784.5L1
   <path d="M98 524Q99 530.5 105 530.5L233.5 511.5H1814.5L1943 530.5Q1949 530.5 1950 524M263.5 473.9 246.5 502.5H1801.5L1784.5 473.9M246.5 502.5 233.5 511.5M1801.5 502.5 1814.5 511.5"/>
   <path d="M98 619Q99 613 105 613L233.5 631.8H1814.5L1943 613Q1949 613 1950 619M263.5 667.1 246.5 640H1801.5L1784.5 667.1M246.5 640 233.5 631.8M1801.5 640 1814.5 631.8" opacity=".53"/>
   <path d="M104.5 530.5V566.7M104.5 576.3V613M233.5 511.5V566.7M233.5 576.3V631.8M1814.5 511.5V566.7M1814.5 576.3V631.8M1943.5 530.5V566.7M1943.5 576.3V613" opacity=".85"/>`;
-const RAM_DOMINATOR = `<path d="M98 566.7H262.5M98 576.3H262.5 M325.5 566.7H366M325.5 576.3H366 M429 566.7H469.5M429 576.3H469.5 M532.5 566.7H573M532.5 576.3H573 M636 566.7H676.5M636 576.3H676.5 M739.5 566.7H780M739.5 576.3H780 M1268 566.7H1308.5M1268 576.3H1308.5 M1371.5 566.7H1412M1371.5 576.3H1412 M1475 566.7H1515.5M1475 576.3H1515.5 M1578.5 566.7H1619M1578.5 576.3H1619 M1682 566.7H1722.5M1682 576.3H1722.5 M1785.5 566.7H1950M1785.5 576.3H1950"/>
-  <rect x="780" y="535.5" width="488" height="71.7" rx="14"/>`;
-// light field of every LED: [x, y, width, height, radius]
-function ramFields(m, n) {
-  if (n === 12 && /dominator\s*platinum/i.test(m.name || '')) {
-    const side = (x) => [x, 540.2, 63, 63.3, 7.6];
-    return [262.5, 366, 469.5, 573, 676.5].map(side).concat([[785, 540.6, 239, 61.6, 9.2], [1024, 540.6, 239, 61.6, 9.2]], [1308.5, 1412, 1515.5, 1619, 1722.5].map(side));
+async function ramDrawing(name) {
+  const raw = await drawingSvg(name);
+  if (!raw) return null;
+  const svg = new DOMParser().parseFromString(raw, 'image/svg+xml').documentElement;
+  const body = svg.querySelector(':scope > g');
+  if (!body) return null;
+  const box = (el) => ['x', 'y', 'width', 'height', 'rx'].map((a) => Number(el.getAttribute(a)));
+  const outside = [...svg.querySelectorAll('#lichtfelder rect')].map(box);
+  const middle = svg.getElementById('mittelfeld-innen');
+  const fields = outside.length === 10 && middle ? (() => {
+    const [x, y, w, h, r] = box(middle);
+    return [...outside.slice(0, 5), [x, y, w / 2, h, r], [x + w / 2, y, w / 2, h, r], ...outside.slice(5)];
+  })() : [];
+  body.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  body.classList.add('ram-model');
+  return { body: body.outerHTML, fields };
+}
+
+// Each field is [x, y, width, height, corner radius] in the original SVG coordinates.
+function ramFields(name, drawing, n) {
+  if (drawing?.fields.length === n && n) return drawing.fields;
+  if (name === 'ddr-vengeance') {
+    // The full diffuser lies between the two inner end lines of the SVG at x=124 and x=1924.
+    const left = 124, right = 1924, pitch = (right - left) / Math.max(1, n);
+    return Array.from({ length: n }, (_, i) => [left + i * pitch, 540, pitch, 72, 0]);
   }
   const pitch = 1523 / Math.max(1, n), w = Math.min(63, pitch * 0.62);
   return Array.from({ length: n }, (_, i) => [262.5 + i * pitch + (pitch - w) / 2, 540.2, w, 63.3, 7.6]);
 }
-function art(mods, cols) {
+function art(mods, cols, names, drawings) {
   const allSel = (mi) => cols[mi].length && cols[mi].every((_, li) => selLeds.has(`${mi}:${li}`));
   return `<div class="ram-art ${mods.length >= 4 ? 'two' : ''}" aria-label="${esc(t('nav.light'))}">
     ${mods.map((m, mi) => {
-      const n = cols[mi].length || 12, fields = ramFields(m, n), dom = fields.length === 12 && fields[5][2] > 100;
+      const n = cols[mi].length, name = names[mi], drawing = drawings.get(name);
+      const fields = ramFields(name, drawing, n);
+      const viewBox = name === 'ddr-vengeance' ? '42 470 1964 209' : RAM_BOX;
       return `<div class="ram-mod">
         <button type="button" class="ram-name" data-msel-mod="${mi}" aria-pressed="${allSel(mi)}" title="${esc(t('mem.onlyModule', { n: mi + 1 }))}"><b>${mi + 1}</b>${esc(chName(m))}</button>
-        <svg viewBox="${RAM_BOX}" aria-hidden="true">
-          <g class="ram-body">${RAM_BODY}${dom ? RAM_DOMINATOR : ''}</g>
+        <svg viewBox="${viewBox}" data-art="${esc(drawing ? name : '')}" aria-hidden="true">
+          ${drawing?.body || `<g class="ram-body">${RAM_BODY}</g>`}
           ${cols[mi].map((c, li) => { const [x, y, w, h, r] = fields[li] || fields[fields.length - 1]; return `<g class="ram-led ${selLeds.has(`${mi}:${li}`) ? 'sel' : ''}" data-led="${mi}:${li}" data-li="${li}" data-n="${n}" data-m="${mi}">
             <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}" opacity="${m.rgb === 'off' ? 0.08 : 0.88}"/>
             <rect class="lf" x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/>
@@ -73,9 +95,15 @@ function art(mods, cols) {
 }
 
 async function renderLight(dev) {
+  const route = location.hash;
   const data = store.data[dev.serial], mods = channelsOf(data);
-  const leds = await Promise.all(mods.map((m) => api.getLedData(dev.serial, m.channelId).catch(() => ({}))));
+  const names = mods.map((m) => drawingName({}, m.name));
+  const [leds, drawings] = await Promise.all([
+    Promise.all(mods.map((m) => api.getLedData(dev.serial, m.channelId).catch(() => ({})))),
+    Promise.all([...new Set(names.filter(Boolean))].map(async (name) => [name, await ramDrawing(name)])).then((entries) => new Map(entries))
+  ]);
   const cols = leds.map((l, i) => {
+    if (mods[i].ledChannels === 0) return [];
     const keys = Object.keys(l).sort((a, b) => a - b);
     return keys.length ? keys.map((k) => rgbToHex(l[k])) : Array(mods[i].ledChannels || 12).fill('#ffffff');
   });
@@ -96,22 +124,22 @@ async function renderLight(dev) {
   const ovAll = ovScope === 'all' && mods.length > 1;
   const ov = ref && has(dev, 'ProcessGetRgbOverride')
     ? await overridePanel(dev.serial, ovAll ? [ref.channelId, ...mods.filter((m) => m !== ref).map((m) => m.channelId)] : [ref.channelId], effect) : null;
-  const ovHtml = ov ? `<details class="adv" ${ovOpen ? 'open' : ''} data-ovbox><summary>${t('mem.byTemp')}</summary><div>
+  const ovHtml = ov ? `<details class="adv view-details" ${ovOpen ? 'open' : ''} data-view-details data-ovbox><summary>${t('mem.byTemp')}</summary><div>
     ${mods.length > 1 ? `<div class="field-row">${t('mem.ovFor')} ${ui.seg([['this', t('mem.module', { n: refMi + 1 })], ['all', t('mem.allModules')]], ovAll ? 'all' : 'this', t('mem.ovFor'), 'data-ovscope')}</div>` : ''}
     ${ov.html}</div></details>` : '';
+  if (location.hash !== route) return;
   mount(`mem-${dev.serial}`, `
-    ${head(dev)}${clusterBanner(dev)}
-    <div class="hero">${art(mods, cols)}
+    ${head(dev, viewSwitchHtml())}${clusterBanner(dev)}
+    <div class="hero">${art(mods, cols, names, drawings)}
       <div class="ram-tools"><button type="button" data-msel="all" aria-label="${esc(t('mem.allLeds'))}" title="${esc(t('mem.allLeds'))}" aria-pressed="${selLeds.size > 0 && cols.every((c, mi) => c.every((_, li) => selLeds.has(`${mi}:${li}`)))}">${RAM_ICON.all}</button><button type="button" data-msel="none" aria-label="${esc(t('mem.clear'))}" title="${esc(t('mem.clear'))}">${RAM_ICON.none}</button></div>
       <span class="hint">${t('mem.hint')}</span></div>
-    <section>
+    <section class="rgb-controls">
       <h2 class="section-title">${t('mem.allModules')}</h2>
       <div class="set-list">
-        ${ui.set(t('light.effect'), ui.select(allFx ? fxSel(allFx) : [['', '–'], ...fxOpts], allFx, t('light.effect'), 'data-mfx'), allFx === 'led' ? t('mem.customHint') : t('mem.effectHint'))}
+        ${viewPicker(allFx ? fxSel(allFx) : [['', t('light.mixed')], ...fxOpts], allFx, t('light.effect'), 'data-mfx', { hint: t(allFx === 'led' ? 'mem.customHint' : 'mem.effectHint') })}
         ${typeof brightness === 'number' ? ui.set(t('light.brightness'), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, 'data-bright')) : ''}
       </div>
-      ${rgbMods.length > 1 ? `<h2 class="section-title">${t('mem.perModule')}</h2>
-      <div class="set-list">${rgbMods.map(([m, mi]) => ui.set(esc(chName(m)), ui.select(fxSel(fxIdOf(m)), fxIdOf(m), `${chName(m)} – ${t('light.effect')}`, `data-mfx-mod="${m.channelId}"`), esc(t('mem.module', { n: mi + 1 })))).join('')}</div>` : ''}
+      ${rgbMods.length > 1 ? viewDetails(t('mem.perModule'), `<div class="set-list">${rgbMods.map(([m, mi]) => ui.set(esc(chName(m)), ui.select(fxSel(fxIdOf(m)), fxIdOf(m), `${chName(m)} – ${t('light.effect')}`, `data-mfx-mod="${m.channelId}"`), esc(t('mem.module', { n: mi + 1 })))).join('')}</div>`) : ''}
     </section>
     ${ui.side(`${mods.length > 1 ? `<p class="small" data-ref>${esc(t('mem.module', { n: refMi + 1 }))} · ${esc(chName(ref))}</p>` : ''}${custom ? `
       <div class="field-row">${t('mem.fill')} ${ui.seg([['solid', t('mem.solid')], ['grad', t('mem.gradient')]], fill, t('mem.fill'), 'data-fill')}</div>
@@ -123,7 +151,9 @@ async function renderLight(dev) {
       : `<div data-fxcard style="display:grid;gap:12px">${effectCard(effect, rgbProfiles[effect])}</div><p class="small">${t('mem.customNote')}</p>`}${ovHtml}`)}`);
 
   const rerender = () => renderLight(dev);
-  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); rerender(); };
+  const brightnessField = $('[data-bright]');
+  bindRgbViewSwitch();
+  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); if (location.hash === route) await rerender(); };
   const svg = $('.ram-art');   // all modules; LED selection by click, drag, Ctrl / Shift
   const paintSel = () => $$('.ram-led', svg).forEach((g) => g.classList.toggle('sel', selLeds.has(g.dataset.led)));
   svg.addEventListener('pointerdown', (e) => {
@@ -167,9 +197,9 @@ async function renderLight(dev) {
   }));
   $('[data-ovscope]')?.addEventListener('segchange', (e) => { ovScope = e.detail; rerender(); });
   let bt = null;
-  $('[data-bright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
+  brightnessField?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
   $('[data-fill]')?.addEventListener('segchange', (e) => { fill = e.detail; rerender(); });
-  const ovEl = $('[data-ovbox]'); ovEl?.addEventListener('toggle', () => { ovOpen = ovEl.open; });
+  const ovEl = $('[data-ovbox]'); ovEl?.addEventListener('toggle', () => { if (!isStudioView()) ovOpen = ovEl.open; });
   ov?.bind($('#main .side'), after);
 
   // write colours per module (setLedData), then switch to the per-LED profile

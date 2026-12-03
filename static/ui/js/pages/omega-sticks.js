@@ -10,42 +10,50 @@ const RATES = { 0: '500 Hz', 1: '1000 Hz', 2: '2000 Hz', 3: '4000 Hz', 4: '8000 
 const RES = { 0: '8 bit', 1: '10 bit', 2: '12 bit' };
 const PRESETS = [1, 2, 3, 4, 0];
 const VB = { x: 0, y: 200, w: 1065, h: 690 };
-const R = 96;     // stick circle radius
-const CW = 200, CH = 200;   // square, so a linear curve runs exactly diagonal
+export const STICK_RADIUS = 96;
+export const CURVE_SIZE = 200;
 const DEF_SENS = { Preset: 1, MinDeadzone: 0, MaxDeadzone: 0, AntiDeadzone: 0 };
 
 function curveOf(d, kind, side, preset) {
   if (preset === 0) return at(kind === 'stick' ? d.StickCurves : d.TriggerCurves, profileOf(d), side)?.Points || [[0, 0], [20, 20], [40, 40], [60, 60], [80, 80], [100, 100]];
   return (kind === 'stick' ? d.PredefinedStick : d.PredefinedTrigger)?.find((c) => c.Preset === preset)?.Points || [[0, 0], [100, 100]];
 }
-const curveSvg = (pts, edit) => `<svg class="om-curve" viewBox="-8 -8 ${CW + 16} ${CH + 16}" aria-hidden="true">
-  <rect width="${CW}" height="${CH}" class="om-c-frame"/>
-  ${[10, 20, 30, 40, 50, 60, 70, 80, 90].map((v) => `<line x1="${(v / 100) * CW}" x2="${(v / 100) * CW}" y2="${CH}" class="om-c-grid ${v === 50 ? 'mid' : ''}"/><line y1="${CH - (v / 100) * CH}" y2="${CH - (v / 100) * CH}" x2="${CW}" class="om-c-grid ${v === 50 ? 'mid' : ''}"/>`).join('')}
-  <line x2="${CW}" y1="${CH}" y2="0" class="om-c-ref"/>
-  <path data-cpath class="om-c-path" d="${pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x / 100) * CW} ${CH - (y / 100) * CH}`).join(' ')}"/>
-  ${edit ? pts.map(([x, y], i) => `<circle class="om-c-pt ${i && i < pts.length - 1 ? 'mv' : ''}" data-cpt="${i}" cx="${(x / 100) * CW}" cy="${CH - (y / 100) * CH}" r="5"/>`).join('') : ''}
+export const curveSvg = (pts, edit) => `<svg class="om-curve" viewBox="-8 -8 ${CURVE_SIZE + 16} ${CURVE_SIZE + 16}" aria-hidden="true">
+  <rect width="${CURVE_SIZE}" height="${CURVE_SIZE}" class="om-c-frame"/>
+  ${[10, 20, 30, 40, 50, 60, 70, 80, 90].map((v) => `<line x1="${(v / 100) * CURVE_SIZE}" x2="${(v / 100) * CURVE_SIZE}" y2="${CURVE_SIZE}" class="om-c-grid ${v === 50 ? 'mid' : ''}"/><line y1="${CURVE_SIZE - (v / 100) * CURVE_SIZE}" y2="${CURVE_SIZE - (v / 100) * CURVE_SIZE}" x2="${CURVE_SIZE}" class="om-c-grid ${v === 50 ? 'mid' : ''}"/>`).join('')}
+  <line x2="${CURVE_SIZE}" y1="${CURVE_SIZE}" y2="0" class="om-c-ref"/>
+  <path data-cpath class="om-c-path" d="${pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x / 100) * CURVE_SIZE} ${CURVE_SIZE - (y / 100) * CURVE_SIZE}`).join(' ')}"/>
+  ${edit ? pts.map(([x, y], i) => `<circle class="om-c-pt ${i && i < pts.length - 1 ? 'mv' : ''}" data-cpt="${i}" cx="${(x / 100) * CURVE_SIZE}" cy="${CURVE_SIZE - (y / 100) * CURVE_SIZE}" r="5"/>`).join('') : ''}
 </svg>`;
 
 // stick: full travel circle, inner deadzone disc, outer deadzone band, anti-deadzone ring, live dot
-const stickViz = (side) => `<svg class="om-sv" viewBox="-104 -104 208 208" aria-hidden="true">
+export const stickViz = (side, sensor = true) => `<svg class="om-sv" viewBox="-104 -104 208 208" aria-hidden="true">
   <defs><radialGradient id="om-sv-bg-${side}"><stop offset="0" stop-color="rgba(106,126,240,.10)"/><stop offset="1" stop-color="rgba(106,126,240,.015)"/></radialGradient></defs>
-  <circle r="${R}" fill="url(#om-sv-bg-${side})"/>
-  ${[0.25, 0.5, 0.75].map((f) => `<circle r="${R * f}" class="om-sv-grid"/>`).join('')}
-  <line x1="-${R}" x2="${R}" class="om-sv-axis"/><line y1="-${R}" y2="${R}" class="om-sv-axis"/>
-  <circle r="${R}" class="om-sv-out" data-zout/>
+  <circle r="${STICK_RADIUS}" fill="url(#om-sv-bg-${side})"/>
+  ${[0.25, 0.5, 0.75].map((f) => `<circle r="${STICK_RADIUS * f}" class="om-sv-grid"/>`).join('')}
+  <line x1="-${STICK_RADIUS}" x2="${STICK_RADIUS}" class="om-sv-axis"/><line y1="-${STICK_RADIUS}" y2="${STICK_RADIUS}" class="om-sv-axis"/>
+  <circle r="${STICK_RADIUS}" class="om-sv-out" data-zout/>
   <circle r="0" class="om-sv-in" data-zin/>
-  <circle r="0" class="om-sv-anti" data-anti/>
-  <circle r="${R}" class="om-sv-ring"/>
+  ${sensor ? '<circle r="0" class="om-sv-anti" data-anti/>' : ''}
+  <circle r="${STICK_RADIUS}" class="om-sv-ring"/>
   <line class="om-sv-vec" data-vec="${side}" x2="0" y2="0"/>
-  <circle r="6" class="om-sv-phys" data-pdot="${side}" style="display:none"/>
+  ${sensor ? `<circle r="6" class="om-sv-phys" data-pdot="${side}" style="display:none"/>` : ''}
   <circle r="4" class="om-sv-dot" data-dot="${side}"/>
-  <text x="${R - 2}" y="-5" class="om-sv-lbl" text-anchor="end">X</text><text x="5" y="${-R + 10}" class="om-sv-lbl">Y</text>
+  <text x="${STICK_RADIUS - 2}" y="-5" class="om-sv-lbl" text-anchor="end">X</text><text x="5" y="${-STICK_RADIUS + 10}" class="om-sv-lbl">Y</text>
 </svg>`;
 // trigger: thin track with live fill, inner / outer deadzone and the actuation point
-const trigViz = (side) => `<div class="om-tv"><div class="om-tb" aria-hidden="true">
-  <i class="om-tb-fill" data-tfill="${side}"></i><i class="om-tb-dz" data-tin></i><i class="om-tb-dz r" data-tout></i><i class="om-tb-act" data-tact></i><i class="om-tb-sens" data-tsens="${side}" style="display:none"></i>
+export const trigViz = (side, sensor = true) => `<div class="om-tv"><div class="om-tb" aria-hidden="true">
+  <i class="om-tb-fill" data-tfill="${side}"></i><i class="om-tb-dz" data-tin></i><i class="om-tb-dz r" data-tout></i>
+  ${sensor ? `<i class="om-tb-act" data-tact></i><i class="om-tb-sens" data-tsens="${side}" style="display:none"></i>` : ''}
 </div><span class="om-tval" data-tval="${side}">0 %</span></div>
-<div class="om-sread om-tread"><span class="om-sr-k"><i class="om-key-ring"></i>${t('om.st.sensor')}</span><span><b data-tsv="${side}">–</b></span><span class="om-sr-k"><i class="om-key-dot"></i>${t('om.st.output')}</span><span><b data-tval="${side}x">–</b></span></div>`;
+${sensor ? `<div class="om-sread om-tread"><span class="om-sr-k"><i class="om-key-ring"></i>${t('om.st.sensor')}</span><span><b data-tsv="${side}">–</b></span><span class="om-sr-k"><i class="om-key-dot"></i>${t('om.st.output')}</span><span><b data-tval="${side}x">–</b></span></div>` : ''}`;
+
+export const stickPanel = ({ side, tabs, tab, body, footer = '', icon = GLYPH[side ? 14 : 11] }) => `<section class="om-pnl" data-side="${side}">
+      <header class="om-pnl-h"><span class="om-pnl-ic">${icon}</span><h3>${side ? t('om.rightT') : t('om.leftT')}</h3></header>
+      <nav class="om-tabs" role="tablist">${tabs.map((x) => `<button type="button" role="tab" data-tab="${x}" aria-selected="${x === tab}">${t(`om.tab.${x}`)}</button>`).join('')}</nav>
+      <div class="om-pnl-b">${body}</div>
+      ${footer}
+    </section>`;
 
 export async function renderSticks({ dev, d, again }) {
   const svgText = await loadDrawing();
@@ -77,11 +85,7 @@ export async function renderSticks({ dev, d, again }) {
       more: `<h4 class="om-sub">${t('om.stick')}</h4>${sel(RATES, st.SampleRate ?? 1, t('om.rate'), 'data-st="SampleRate"')}${sel(RES, st.Resolution ?? 2, t('om.res'), 'data-st="Resolution"')}
         <h4 class="om-sub">${t('om.trigger')} ${trig}</h4>${sel(RATES, tt.SampleRate ?? 1, t('om.rate'), 'data-tt="SampleRate"')}${sel(RES, tt.Resolution ?? 2, t('om.res'), 'data-tt="Resolution"')}`
     }[tab];
-    return `<section class="om-pnl" data-side="${side}">
-      <header class="om-pnl-h"><span class="om-pnl-ic">${GLYPH[side ? 14 : 11]}</span><h3>${side ? t('om.rightT') : t('om.leftT')}</h3></header>
-      <nav class="om-tabs" role="tablist">${TABS.map((x) => `<button type="button" role="tab" data-tab="${x}" aria-selected="${x === tab}">${t(`om.tab.${x}`)}</button>`).join('')}</nav>
-      <div class="om-pnl-b">${body}</div>
-    </section>`;
+    return stickPanel({ side, tabs: TABS, tab, body });
   };
 
   mount(`om-${dev.serial}-sticks`, `
@@ -94,7 +98,7 @@ export async function renderSticks({ dev, d, again }) {
       </div>
       ${panel(1)}
     </section>
-    <style>${CSS_COMMON}${CSS}</style>`, 'wide om-page');
+    <style>${CSS_COMMON}${STICKS_CSS}</style>`, 'wide om-page');
   bindHeader(dev, d, again);
   const stage = $('[data-stage]'), svg = placeDrawing(stage, VB, { back: false });
 
@@ -106,10 +110,10 @@ export async function renderSticks({ dev, d, again }) {
     const preview = () => {
       const sv = $('.om-sv', pn); if (!sv) return;
       const s = vals('[data-sens="stick"]'), tr = vals('[data-sens="trigger"]'), a = vals('[data-tset]').ActuationPoint;
-      $('[data-zin]', sv).setAttribute('r', (R * s.MinDeadzone) / 100);
-      $('[data-anti]', sv).setAttribute('r', (R * s.AntiDeadzone) / 100);
-      const w = (R * s.MaxDeadzone) / 100;
-      $('[data-zout]', sv).setAttribute('r', R - w / 2); $('[data-zout]', sv).style.strokeWidth = `${w}px`;
+      $('[data-zin]', sv).setAttribute('r', (STICK_RADIUS * s.MinDeadzone) / 100);
+      $('[data-anti]', sv).setAttribute('r', (STICK_RADIUS * s.AntiDeadzone) / 100);
+      const w = (STICK_RADIUS * s.MaxDeadzone) / 100;
+      $('[data-zout]', sv).setAttribute('r', STICK_RADIUS - w / 2); $('[data-zout]', sv).style.strokeWidth = `${w}px`;
       const tb = $('.om-tb', pn);
       $('[data-tin]', tb).style.width = `${tr.MinDeadzone}%`;
       $('[data-tout]', tb).style.width = `${tr.MaxDeadzone}%`;
@@ -145,15 +149,15 @@ export async function renderSticks({ dev, d, again }) {
       if (!$('[data-cpt]', svgC)) return;
       const pts = curveOf(d, kind, side, 0).map((q) => [...q]);
       const redraw = () => {
-        $('[data-cpath]', svgC).setAttribute('d', pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x / 100) * CW} ${CH - (y / 100) * CH}`).join(' '));
-        $$('[data-cpt]', svgC).forEach((c) => c.setAttribute('cy', CH - (pts[+c.dataset.cpt][1] / 100) * CH));
+        $('[data-cpath]', svgC).setAttribute('d', pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x / 100) * CURVE_SIZE} ${CURVE_SIZE - (y / 100) * CURVE_SIZE}`).join(' '));
+        $$('[data-cpt]', svgC).forEach((c) => c.setAttribute('cy', CURVE_SIZE - (pts[+c.dataset.cpt][1] / 100) * CURVE_SIZE));
       };
       let drag = null;
       $$('[data-cpt]', svgC).forEach((c) => c.addEventListener('pointerdown', (ev) => { const i = +c.dataset.cpt; if (!i || i === pts.length - 1) return; drag = i; svgC.setPointerCapture(ev.pointerId); }));
       svgC.addEventListener('pointermove', (ev) => {
         if (drag === null) return;
-        const r = svgC.getBoundingClientRect(), y = ((ev.clientY - r.top) / r.height) * (CH + 16) - 8;
-        pts[drag][1] = Math.round(Math.max(0, Math.min(100, (1 - y / CH) * 100))); redraw();
+        const r = svgC.getBoundingClientRect(), y = ((ev.clientY - r.top) / r.height) * (CURVE_SIZE + 16) - 8;
+        pts[drag][1] = Math.round(Math.max(0, Math.min(100, (1 - y / CURVE_SIZE) * 100))); redraw();
       });
       svgC.addEventListener('pointerup', () => { drag = null; });
       $(`[data-curve-save="${kind}"]`, cb)?.addEventListener('click', async () => { if (await setting(dev, d, `${kind}Curve`, { Points: pts }, side)) again(); });
@@ -164,7 +168,7 @@ export async function renderSticks({ dev, d, again }) {
   // without it the browser's Gamepad API (output only)
   const fmt = (n) => { const r = Math.round(n * 100); return r > 0 ? `+${r}` : String(r); };
   const put = (sel, s) => { const el = $(sel); if (el && el.textContent !== s) el.textContent = s; };
-  const pos = (el, x, y, attrX = 'cx', attrY = 'cy') => { if (el) { el.setAttribute(attrX, (x * R).toFixed(2)); el.setAttribute(attrY, (y * R).toFixed(2)); } };
+  const pos = (el, x, y, attrX = 'cx', attrY = 'cy') => { if (el) { el.setAttribute(attrX, (x * STICK_RADIUS).toFixed(2)); el.setAttribute(attrY, (y * STICK_RADIUS).toFixed(2)); } };
   // the live stream delivers the controller's positions at up to 60 per second (measured on the owner's OMEGA while
   // moving: one every 16 ms): the drawing shows each value as it comes. A glide between values (SMOOTH_MS > 0) only
   // added lag, so it is off; the helper stays for a slower source.
@@ -211,7 +215,7 @@ export async function renderSticks({ dev, d, again }) {
   });
 }
 
-const CSS = `
+export const STICKS_CSS = `
   .om-st { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(320px, 370px) minmax(0, 1fr) minmax(320px, 370px); gap: 0 56px; align-items: start; width: 100%; }
   .om-st-mid { display: grid; gap: 16px; justify-items: center; padding-top: 90px; min-width: 0; }
   .om-st-mid .om-stage { max-width: 440px; }

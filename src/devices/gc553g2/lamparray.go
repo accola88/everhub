@@ -48,6 +48,7 @@ type lampDevice interface {
 type lampAttrs struct {
 	red, green, blue, intensity uint8
 	programmable                bool
+	x                           uint32
 }
 
 // LampArray is the lighting of the card
@@ -171,7 +172,8 @@ func (l *LampArray) readLamps() error {
 		if id := int(binary.LittleEndian.Uint16(r[1:])); id != i {
 			return fmt.Errorf("lamp %d attributes returned for lamp %d", i, id)
 		}
-		attrs[i] = lampAttrs{red: r[23], green: r[24], blue: r[25], intensity: r[26], programmable: r[27] != 0}
+		attrs[i] = lampAttrs{red: r[23], green: r[24], blue: r[25], intensity: r[26], programmable: r[27] != 0,
+			x: binary.LittleEndian.Uint32(r[3:])}
 		programmable = programmable || attrs[i].programmable
 	}
 	if !programmable {
@@ -184,11 +186,28 @@ func (l *LampArray) readLamps() error {
 // colorReports builds the multi update reports that give every lamp the colour at a brightness of 0 to 100 percent.
 // The colour channels are scaled even when a lamp's overall intensity is binary.
 func colorReports(lamps []lampAttrs, rgb [3]uint8, brightness int) [][]byte {
+	return lampReports(lamps, func(float64) [3]uint8 { return rgb }, brightness)
+}
+
+// lampReports encodes a spatial frame, committing it with the last report.
+func lampReports(lamps []lampAttrs, colorAt func(float64) [3]uint8, brightness int) [][]byte {
+	if len(lamps) == 0 {
+		return nil
+	}
+	left, right := lamps[0].x, lamps[0].x
+	for _, lamp := range lamps[1:] {
+		left, right = min(left, lamp.x), max(right, lamp.x)
+	}
 	var out [][]byte
 	for start := 0; start < len(lamps); start += multiUpdateLamps {
 		end := min(start+multiUpdateLamps, len(lamps))
 		updates := make([]byte, 0, 4*multiUpdateLamps)
-		for _, lamp := range lamps[start:end] {
+		for i, lamp := range lamps[start:end] {
+			position := float64(start+i) / float64(max(1, len(lamps)-1))
+			if right > left {
+				position = float64(lamp.x-left) / float64(right-left)
+			}
+			rgb := colorAt(position)
 			levels := [3]uint8{lamp.red, lamp.green, lamp.blue}
 			if !lamp.programmable {
 				levels = [3]uint8{}
@@ -232,6 +251,10 @@ func (l *LampArray) SetColor(red, green, blue uint8, brightness int) error {
 }
 
 func (l *LampArray) setColor(color [3]uint8, brightness int, takeControl bool) error {
+	return l.setFrame(func(float64) [3]uint8 { return color }, brightness, takeControl)
+}
+
+func (l *LampArray) setFrame(colorAt func(float64) [3]uint8, brightness int, takeControl bool) error {
 	if brightness < 0 || brightness > 100 {
 		return errors.New("brightness must be from 0 to 100")
 	}
@@ -252,7 +275,7 @@ func (l *LampArray) setColor(color [3]uint8, brightness int, takeControl bool) e
 			return err
 		}
 	}
-	for i, report := range colorReports(l.attrs, color, brightness) {
+	for i, report := range lampReports(l.attrs, colorAt, brightness) {
 		if i > 0 && l.minUpdateUs > 0 {
 			l.pause(time.Duration(l.minUpdateUs) * time.Microsecond)
 		}

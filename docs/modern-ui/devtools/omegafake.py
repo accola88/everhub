@@ -21,7 +21,8 @@ FACTORY = {**{b: b for b in range(1, 15)}, 18: 9, 19: 12, 20: 7, 21: 6, 22: 5, 2
 # switch positions, names and the settings the controller ignores in PlayStation mode (src/devices/scufomega/modes.go)
 MODE_NAMES = {'0': 'Wireless', '1': 'Wired', '2': 'Bluetooth'}
 OS_NAMES = {'0': 'PC', '1': 'PlayStation'}
-PS_LOCKED = ['lighting', 'remap', 'touchpad', 'pollingRate', 'socd', 'receiverPollingRate']
+PS_LOCKED = ['lighting', 'touchpad', 'pollingRate', 'socd', 'receiverPollingRate']
+PS_REMAPPABLE = {18, 19, 20, 21, 22, 23, 24, 28}
 RX_RATES = {'0': '125 Hz', '1': '250 Hz', '2': '500 Hz', '3': '1000 Hz'}   # offered for the receiver
 POLL_NAMES = {**RX_RATES, '4': '2000 Hz', '5': '4000 Hz', '6': '8000 Hz'}
 PAIRING_NAMES = {'0': 'Started', '1': 'Paired', '2': 'Aborted', '3': 'Failed', '4': 'Timed out'}
@@ -94,6 +95,7 @@ def _apply_switches():
     DEVICE['PlayStationMode'] = DEVICE['OsSwitch'] == 1
     DEVICE['BleMode'] = DEVICE['ModeSwitch'] == 2
     DEVICE['PlayStationLocked'] = list(PS_LOCKED) if DEVICE['PlayStationMode'] else []
+    DEVICE['Remappable'] = [b for b in BUTTONS if b not in FIXED and (not DEVICE['PlayStationMode'] or b in PS_REMAPPABLE)]
 
 def _locked(kind):
     """the refusal of a write the controller ignores in PlayStation mode, or None (Device.Locked)"""
@@ -151,11 +153,13 @@ def write(path, req):
         DEVICE['ActiveProfile'] = p
         return {'code': 200, 'status': 1}
     if path == '/api/ui/omega/remap':
-        if _locked('remap'): return _locked('remap')
         b, p, a = int(req.get('button', -1)), int(req.get('profile', -1)), req.get('assignment') or {}
+        kind, target = int(a.get('Type', 0)), int(a.get('Target', 0))
+        if DEVICE['PlayStationMode'] and (b not in PS_REMAPPABLE or not (kind == 0 or (kind == 1 and 1 <= target <= 14))):
+            return {'code': 200, 'status': 0, 'message': MSG_PS}
         if b not in DEVICE['Remappable'] or not 0 <= p < DEVICE['ProfileCount']: return {'code': 200, 'status': 0, 'message': 'Unable to validate request'}
         mods = [int(m) for m in (a.get('Modifiers') or [])][:3]
-        DEVICE['KeyAssignments'][str(p)][str(b)] = {'Type': int(a.get('Type', 0)), 'Target': int(a.get('Target', 0)), 'Key': int(a.get('Key', 0)),
+        DEVICE['KeyAssignments'][str(p)][str(b)] = {'Type': kind, 'Target': target, 'Key': int(a.get('Key', 0)),
                                                      'Modifiers': (mods + [0, 0, 0])[:3] if a.get('Type') == 2 else None, 'Macro': copy.deepcopy(a.get('Macro'))}
         return {'code': 200, 'status': 1}
     if path == '/api/ui/omega/lighting':

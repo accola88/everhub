@@ -130,8 +130,15 @@ def build(repo):
         m = re.search(r'deviceProfile\.Profiles\s*=\s*map\[int\]DPIProfile\s*\{', src)
         if m and 'Profiles' in p:
             body, _ = block(src, m.end() - 1)
-            p['Profiles'] = {str(k): {kk: vv for kk, vv in (('name', scalar(e, 'Name')), ('Value', scalar(e, 'Value', consts)), ('PackerIndex', scalar(e, 'PackerIndex')),
-                                                           ('Color', color(e)), ('Sniper', bool(scalar(e, 'Sniper'))))} for k, e in entries(body).items()}
+            p['Profiles'] = {}
+            for k, e in entries(body).items():
+                stage = {'name': scalar(e, 'Name'), 'Value': scalar(e, 'Value', consts), 'PackerIndex': scalar(e, 'PackerIndex'),
+                         'Color': color(e), 'Sniper': bool(scalar(e, 'Sniper'))}
+                indices = re.search(r'ColorIndex\s*:\s*map\[int\]\[\]int\s*\{', e)
+                if indices:
+                    mapping, _ = block(e, indices.end() - 1)
+                    stage['ColorIndex'] = {str(i): [int(v) for v in re.findall(r'\d+', channel)] for i, channel in entries(mapping).items()}
+                p['Profiles'][str(k)] = stage
         m = re.search(r'deviceProfile\.ZoneColors\s*=\s*map\[int\]ZoneColors\s*\{', src)
         if m and 'ZoneColors' in p:
             body, _ = block(src, m.end() - 1)

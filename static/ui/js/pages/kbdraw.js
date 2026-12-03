@@ -9,6 +9,7 @@
 import { esc } from '../core.js';
 import { rgbToHex } from '../api.js';
 import { k100Html } from './k100skin.js';
+import { k70Html } from './k70skin.js';
 
 const geoCache = new Map();
 let classicCss = null;
@@ -303,9 +304,9 @@ function drawHtml(m, { keyOf, selKeys, label, colors, changed }) {
 
 /* draw into a shadow root; returns false when the layout could not be measured (caller falls back) */
 export async function drawKeyboard(root, { cacheKey, classicHtml, keyOf, selKeys, label, colors = true, changed = null, skin = null, uids = [] }) {
-  // a model with its own drawing (K100): used when its layout matches the drawing, otherwise the generic drawing
-  if (skin === 'k100') {
-    const html = await k100Html({ uids, keyOf, selKeys, label, colors, changed }).catch((e) => { console.warn('k100', e); return null; });
+  const nativeDrawing = skin === 'k100' ? k100Html : skin === 'k70-pro' ? k70Html : null;
+  if (nativeDrawing) {
+    const html = await nativeDrawing({ uids, keyOf, selKeys, label, colors, changed }).catch((e) => { console.warn('keyboard drawing', e); return null; });
     if (html) { root.innerHTML = html; root.host.style.height = ''; return true; }
   }
   let geo = geoCache.get(cacheKey);

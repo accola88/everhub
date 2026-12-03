@@ -9,6 +9,7 @@ import (
 	"OpenLinkHub/src/devices/lcd"
 	"OpenLinkHub/src/logger"
 	"OpenLinkHub/src/server"
+	"OpenLinkHub/src/templates"
 	"flag"
 	"log"
 	"net"
@@ -58,6 +59,7 @@ func main() {
 	config.Init()
 	logger.Init()
 	dashboard.Init()
+	templates.Init()
 	if err := lcd.EnsurePreviewAssets(); err != nil {
 		log.Fatalf("unable to load LCD assets from %s: %v", pwd, err)
 	}

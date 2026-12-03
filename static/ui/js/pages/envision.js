@@ -1,18 +1,23 @@
 // SCUF Envision Pro (drivers scufenvisionproW / WU / V2W / V2WU, template scufenvisionproW.html): own pages after the model of the
 // SCUF OMEGA pages. Writes go to upstream's classic /api/controller/* requests (what the classic page sends); every control appears
-// only when the driver has the field or method. The drawing is the PLACEHOLDER from envision-common.js until the Envision has its own.
+// only when the driver has the field or method. Lighting uses the Envision drawing.
 // Live preview: the browser's Gamepad API (the Envision has no EverHub live stream).
-import { $, $$, esc, ui, mount, act, toast } from '../core.js';
+import { $, $$, esc, ui, mount, act, toast, wireControls } from '../core.js';
 import { t, fxName, sortFx, tName } from '../i18n.js';
 import { api, post, hexToRgb, rgbToHex } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
-import { head } from './device.js';
 import { tbSec, DI } from './keyboard.js';
-import { runEffect } from '../effects.js';
+import { runEffect, effectCard, bindEffectCard } from '../effects.js';
+import { head } from './device.js';
 import { lightAvailable } from './headset.js';
-import { placeDrawing, startLive, stopLive, CSS_COMMON } from './omega-common.js';
-import { isEnvision, has, prof, sorted, factoryBody, isChanged, GLY, drawingOf, loadSvg, keyRows, loadLists, envisionPad,
-  assignText, assignSign, route, CSS_KEYS, CSS_FOOT, footHtml } from './envision-common.js';
+import { startLive, stopLive, CSS_COMMON } from './omega-common.js';
+import { croppedDrawing, drawingSvg, lightDrawing } from './device-art.js';
+import { bindDrawingButtons } from './device-buttons.js';
+import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
+import { isEnvision, has, prof, sorted, factoryBody, isChanged, GLY, ENVISION_KEYS, ENVISION_FRONT, keyRows, keyCallouts, loadLists, envisionPad,
+  assignText, assignSign, CSS_KEYS, CSS_FOOT, footHtml } from './envision-common.js';
+import { KEYSET_CSS } from './omega-sys.js';
+import { bindEnvisionSettings, envisionKeySettings, renderSystem } from './envision-sys.js';
 
 export { isEnvision };
 
@@ -27,17 +32,16 @@ export function envisionSections(dev, d) {
 
 let cur = { dev: null, sec: null };
 const again = () => render({ ...cur, keep: true });
-const stops = [];   // cleanup of the open page (timers, animations)
 
 export async function render({ dev, sec, keep = false }) {
   const d = store.data[dev.serial] || {};
-  stopLive(); stops.splice(0).forEach((f) => f());
+  stopLive();
   cur = { dev, sec };
   if (d.Connected === false) { mount(`env-${dev.serial}-off`, `${head(dev)}<p class="empty-note" style="grid-column:1/-1">${t('ct.offline')}</p>`); return; }
-  const ctx = { dev, d, again, keep, onStop: (f) => stops.push(f) };
+  const ctx = { dev, d, again, keep };
   if (sec === 'light') return renderLight(ctx);
   if (sec === 'sticks') return (await import('./envision-sticks.js')).renderSticks(ctx);
-  if (sec === 'device') return (await import('./envision-sys.js')).renderSystem(ctx);
+  if (sec === 'device') return renderSystem(ctx);
   return renderKeys(ctx);
 }
 
@@ -46,41 +50,30 @@ let sel = null;   // chosen key: id of the drawing's button, or "x<mask>" for a 
 const TYPES_HOLD = new Set([1, 3, 4, 8, 9]);   // types that can be held while the button is held
 
 async function renderKeys({ dev, d, again }) {
-  const spec = drawingOf(dev, d), K = spec.keys, vb = K.vb;
-  const [svgText, lists] = await Promise.all([loadSvg(spec.url), loadLists(d)]);
-  const rows = keyRows(d, spec), byK = Object.fromEntries(rows.map((r) => [r.k, r]));
+  const hash = location.hash;
+  const [svgText, lists] = await Promise.all([drawingSvg('scuf-envision'), loadLists(d)]);
+  if (location.hash !== hash) return;
+  const rows = keyRows(d), byK = Object.fromEntries(rows.map((row) => [row.k, row]));
   if (sel !== null && !byK[sel]) sel = null;
-  const pos = (x, y) => `left:${((x - vb.x) / vb.w) * 100}%;top:${((y - vb.y) / vb.h) * 100}%`;
-  const tipOf = (r) => `${r.name}: ${assignText(r.a, lists)}`;
+  const tipOf = (r) => `${r.name} · ${assignText(r.a, lists)}`;
   const signOf = (r) => GLY[r.id] || esc(r.name);
-  // labels: only the sign; a changed button shows its new function next to it
-  const label = (r, x, y, s, cls = '') => {
-    const txt = isChanged(r.bit, r.a) ? assignText(r.a, lists) : '';
-    const dash = '<span class="om-dash">–</span>';
-    return `<button type="button" class="om-lab s-${s} ${txt ? 'changed' : ''} ${cls}" data-box="${r.k}" ${x === null ? '' : `style="${pos(x, y)}"`}
-      title="${esc(tipOf(r))}" aria-label="${esc(tipOf(r))}"><span class="om-lab-g">${signOf(r)}</span><span class="om-lab-t">${r.id === 10 || r.id === 13 ? '<span data-live></span>' : ''}${txt ? `<span class="om-as">${s === 'r' ? dash : ''}${esc(txt)}${s === 'l' ? dash : ''}</span>` : ''}</span></button>`;
-  };
-  const dp = K.dpad, dpRows = rows.filter((r) => r.placed && dp && r.id in dp.rows);
-  const callRows = rows.filter((r) => r.placed && K.call[r.id]);
-  const labels = callRows.map((r) => label(r, K.call[r.id].l[0], K.call[r.id].l[1], K.call[r.id].s)).join('')
-    + dpRows.map((r) => label(r, dp.x - 14, dp.rows[r.id], 'l')).join('');
-  const lines = callRows.map((r) => `<polyline class="om-line" data-line="${r.k}" points="${route(K.call[r.id])}"/>`).join('')
-    + (dpRows.length ? `<polyline class="om-line" points="${dp.a.join(',')} ${dp.x},${dp.a[1]}"/><polyline class="om-line" points="${dp.x},${Math.min(...dpRows.map((r) => dp.rows[r.id]))} ${dp.x},${Math.max(...dpRows.map((r) => dp.rows[r.id]))}"/>
-      ${dpRows.map((r) => `<polyline class="om-line" data-line="${r.k}" points="${dp.x},${dp.rows[r.id]} ${dp.x - 14},${dp.rows[r.id]}"/>`).join('')}` : '');
-  const extras = rows.filter((r) => !r.placed);
+  const { labels, lines } = keyCallouts(rows, lists, Boolean(svgText));
 
-  mount(`env-${dev.serial}-keys`, `
+  const page = mount(`env-${dev.serial}-keys`, `
     ${head(dev)}
     <div class="hero om-hero">
-      <div class="om-stage om-keys" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${svgText || ''}${labels}</div>
-      ${extras.length ? `<div class="env-extra">${extras.map((r) => label(r, null, null, 'r')).join('')}</div>` : ''}
-      <span class="hint">${t('om.hint')}${spec.placeholder ? ` ${t('env.placeholder')}` : ''} <span class="om-live" data-live-state>${t('om.live.wait')}</span></span>
+      <div class="om-stage env-key-stage" data-stage data-art="scuf-envision">
+        ${svgText ? croppedDrawing(svgText, ENVISION_KEYS.join(' ')) : ''}
+        <div class="env-key-labels">${labels}</div>
+      </div>
+      <span class="hint">${t('om.hint')} <span class="om-live" data-live-state>${t('om.live.wait')}</span></span>
     </div>
     <div data-tb class="om-tb"></div>
-    <style>${CSS_COMMON}${CSS_KEYS}</style>`, 'wide kb-page om-page');
+    ${envisionKeySettings(dev, d)}
+    <style>${CSS_COMMON}${CSS_KEYS}${KEYSET_CSS}</style>`, 'wide kb-page om-page');
+  bindEnvisionSettings(dev, page);
 
-  const hero = $('.om-hero'), stage = $('[data-stage]'), svg = placeDrawing(stage, vb);
-  if (svg) { spec.prepare?.(svg); svg.insertAdjacentHTML('beforeend', `<g class="om-lines">${lines}</g>`); }
+  const hero = $('.om-hero'), stage = $('[data-stage]'), svg = stage.querySelector('svg');
   const assignable = new Set(rows.map((r) => r.k));
   const send = async (row, body, okText = t('keys.saved')) => {
     if (await act(post('/api/controller/updateKeyAssignment', { deviceId: dev.serial, keyIndex: +row.mask, ...body }), okText)) await refreshDevice(dev.serial);
@@ -142,13 +135,23 @@ async function renderKeys({ dev, d, again }) {
     if (k !== null && !assignable.has(k)) return;
     if (toggle && k === sel) k = null;
     sel = k;
-    $$('.sel', hero).forEach((el) => el.classList.remove('sel'));
-    if (k !== null) $$(`[data-btn="${k}"], [data-box="${k}"], [data-line="${k}"]`, hero).forEach((el) => el.classList.add('sel'));
+    $$('[data-btn], [data-box]', hero).forEach((el) => {
+      const selected = (el.dataset.btn ?? el.dataset.box) === k;
+      el.classList.toggle('sel', selected);
+      el.setAttribute('aria-pressed', String(selected));
+    });
+    $$('[data-line]', hero).forEach((el) => el.classList.toggle('sel', el.dataset.line === k));
     toolbar();
   };
-  // buttons of the drawing without a key of the Envision stay as they are, greyed
-  if (svg) svg.querySelectorAll('.btn').forEach((el) => { const k = el.dataset.btn; if (!assignable.has(k)) el.classList.add('fixed'); else el.addEventListener('click', () => select(k)); });
-  $$('[data-box]').forEach((el) => el.addEventListener('click', () => select(el.dataset.box)));
+  if (svg) {
+    svg.removeAttribute('aria-hidden');
+    svg.setAttribute('aria-label', dev.product);
+    svg.insertAdjacentHTML('beforeend', lines);
+    bindDrawingButtons(svg, rows.filter((r) => r.drawing).map((r) => ({
+      ...r.drawing, legend: r.id <= 8 ? r.drawing.legend : undefined, id: r.k, label: tipOf(r), selected: r.k === sel
+    })), select);
+  }
+  $$('[data-box]', hero).forEach((el) => el.addEventListener('click', () => select(el.dataset.box)));
   select(sel, false);
   startLive({ stage, svg, findPad: envisionPad, onPress: (b) => { if (String(b) !== sel && assignable.has(String(b))) select(String(b), false); } });
 }
@@ -156,73 +159,152 @@ async function renderKeys({ dev, d, again }) {
 /* ---------------------------------------------------------------- lighting ---------------------------------------------------------------- */
 // the effects of the driver; "controller" = the colours of the zones are the ones set below ("Own colours")
 const fxLabel = (m) => (m === 'controller' ? t('mouse.custom') : fxName(m));
-let zdraft = null;   // zone colours being edited: { serial, base (the saved colours it started from), zones: { zone: "#rrggbb" } }
-
-async function renderLight({ dev, d, again, onStop }) {
-  const spec = drawingOf(dev, d), p = prof(d);
+async function renderLight({ dev, d }) {
+  const hash = location.hash, p = prof(d);
   const canFx = has(dev, 'UpdateRgbProfile') && Array.isArray(d.RGBModes) && d.RGBModes.length;
-  const effect = p.RGBProfile || '';
-  const zones = sorted(p.ZoneColors), canZones = has(dev, 'SaveControllerZoneColors') && zones.length;
+  const canEditFx = canFx && has(dev, 'UpdateRgbProfileData');
+  const zones = has(dev, 'SaveControllerZoneColors') ? sorted(p.ZoneColors) : [];
   const bright = typeof p.BrightnessSlider === 'number' && has(dev, 'ChangeDeviceBrightnessValue');
-  const [svgText, profiles] = await Promise.all([loadSvg(spec.url), canFx ? api.rgbProfiles(dev.serial).then((r) => r.profiles || {}).catch(() => ({})) : {}]);
-  const saved = Object.fromEntries(zones.map(([k, z]) => [k, rgbToHex(z.Color)]));
-  if (!zdraft || zdraft.serial !== dev.serial || JSON.stringify(zdraft.base) !== JSON.stringify(saved)) zdraft = { serial: dev.serial, base: saved, zones: { ...saved } };   // another profile or a save: start again
-  const zs = zdraft.zones, dirty = zones.some(([k]) => (zs[k] ?? saved[k]) !== saved[k]);
+  const [svgText, profiles] = await Promise.all([
+    drawingSvg('scuf-envision'),
+    canFx ? api.rgbProfiles(dev.serial).then((r) => r.profiles || {}).catch(() => ({})) : {}
+  ]);
+  if (location.hash !== hash) return;
+
+  // The driver sends nine RGB triplets to the strip below G1–G5. Each custom colour fills the entire strip.
+  const count = +d.ChangeableLedChannels || +d.LEDChannels || 9;
+  const lightZones = Array.from({ length: count }, (_, i) => {
+    const pitch = 392 / count;
+    return [String(i), tName('zone', zones[0]?.[1].Name || 'Controller'), [{ d: `M${339 + i * pitch} 715h${pitch}v7h-${pitch}Z`, fill: true }]];
+  });
+  const art = lightDrawing(dev, 'scuf-envision', svgText ? croppedDrawing(svgText, ENVISION_FRONT, 'vorderansicht') : '', lightZones);
   const fxOpts = canFx ? sortFx(d.RGBModes.map((m) => [m, fxLabel(m)])) : [];
-  const own = effect === 'controller';
+  let savedEffect = p.RGBProfile || '', savedBrightness = bright ? String(p.BrightnessSlider) : undefined;
+  let workingProfiles = structuredClone(profiles);
+  const staged = new Map();
+  const saved = new Map(zones.map(([k, z]) => [k, rgbToHex(z.Color)]));
   const rows = [
-    canFx ? ui.set(t('light.effect'), ui.select(fxOpts.some(([v]) => v === effect) ? fxOpts : [[effect, fxLabel(effect)], ...fxOpts], effect, t('light.effect'), 'data-l-fx')) : '',
-    ...(canZones && (own || !canFx) ? zones.map(([k, z]) => ui.set(esc(tName('zone', z.Name || `#${+k + 1}`)), ui.color(zs[k] ?? saved[k], tName('zone', z.Name || k), '', `data-zcol="${k}"`))) : []),
+    canFx ? viewPicker(fxOpts.some(([v]) => v === savedEffect) ? fxOpts : [[savedEffect, fxLabel(savedEffect)], ...fxOpts], savedEffect, t('light.effect'), 'data-l-fx') : '',
     bright ? ui.set(t('light.brightness'), ui.slider(0, 100, p.BrightnessSlider, t('light.brightness'), ' %', 1, 'data-l-bright')) : ''
   ];
   mount(`env-${dev.serial}-light`, `
-    ${head(dev)}
-    <div class="hero"><div class="om-stage om-front" data-stage style="aspect-ratio:${spec.front.w} / ${spec.front.h}">${svgText || ''}</div></div>
-    <section class="om-light">
+    ${head(dev, viewSwitchHtml())}
+    ${art?.html || ''}
+    <section class="om-light rgb-controls">
       <h2 class="section-title">${t('nav.light')}</h2>
-      <div class="set-list">${rows.join('')}</div>
-      ${canFx && canZones && !own ? `<p class="set-note">${t('hs.zonesHint')}</p>` : ''}
-      ${canZones && (own || !canFx) ? footHtml(dirty) : ''}
+      <div class="set-list">
+        ${rows.join('')}
+        ${canEditFx ? viewDetails(t('light.advanced'), '<div class="set-list env-effect-settings" data-env-fx></div>') : ''}
+        ${zones.length ? `<div data-env-zones>${zones.map(([k, z]) => ui.set(esc(tName('zone', z.Name || `#${+k + 1}`)), ui.color(saved.get(k), tName('zone', z.Name || k), '', `data-zcol="${k}"`))).join('')}</div>` : ''}
+      </div>
+      ${canFx || zones.length || bright ? footHtml(false) : ''}
     </section>
     <style>${CSS_COMMON}${CSS_FOOT}${CSS_LIGHT}</style>`, 'wide om-page');
-  const stage = $('[data-stage]'), svg = placeDrawing(stage, spec.front, { back: false });
-  if (svg) spec.prepare?.(svg);
-  const leds = svg ? $$('.led', svg) : [];
-
-  $('[data-l-fx]')?.addEventListener('change', async (e) => { if (await act(api.setColor(dev.serial, 0, e.target.value))) { await refreshDevice(dev.serial); rerenderNav(); } again(); });
-  let bt = null;
-  $('[data-l-bright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
-  onStop(() => clearTimeout(bt));
-  $$('[data-zcol]').forEach((c) => {
-    c.addEventListener('input', () => { zs[c.dataset.zcol] = c.value; c.parentElement.style.background = c.value; paintOwn(); });
-    c.addEventListener('change', () => again());
+  const effect = $('[data-l-fx]'), brightness = $('[data-l-bright]'), fields = $$('[data-zcol]');
+  const scope = $('[data-light-drawing]'), controls = [effect, brightness, ...fields].filter(Boolean);
+  const save = $('[data-f-save]'), reset = $('[data-f-reset]'), custom = $('[data-env-zones]');
+  const fxRoot = $('[data-env-fx]');
+  const colorsDirty = () => fields.some((input) => saved.get(input.dataset.zcol) !== input.value);
+  const own = () => !effect || effect.value === 'controller';
+  let playback;
+  art?.bind(() => null, fields.length ? () => {
+    if (!own()) return;
+    const input = fields[0];
+    try { input.showPicker(); } catch { input.click(); }
+  } : null);
+  const paint = () => {
+    playback?.stop();
+    if (custom) custom.hidden = !own();
+    const level = bright ? +brightness.value / 100 : null;
+    const id = effect?.value;
+    if (scope && id && !own() && id !== 'off') {
+      playback = runEffect(scope, '.art-light', () => ({ id, profile: workingProfiles[id] }), (el, color) => art.paint(el.dataset.artZone, color),
+        { deviceBrightness: level, ledOf: (el) => ({ group: 'zones', index: +el.dataset.artZone, n: count }) });
+    } else {
+      const { red, green, blue } = hexToRgb(fields[0]?.value || '#ffffff');
+      const color = id === 'off' ? null : `rgb(${[red, green, blue].map((c) => Math.round(c * (level ?? 1))).join(',')})`;
+      lightZones.forEach(([key]) => art?.paint(key, color));
+    }
+  };
+  const sync = () => {
+    const dirty = staged.size > 0 || colorsDirty() || (effect && effect.value !== savedEffect) || (brightness && brightness.value !== savedBrightness);
+    if (save && reset) save.disabled = reset.disabled = !dirty;
+    for (const input of fields) input.parentElement.style.background = input.value;
+    paint();
+  };
+  const renderFx = () => {
+    if (!fxRoot) return;
+    const id = effect.value, profile = workingProfiles[id];
+    const hidden = own() || id === 'off' || !profile;
+    fxRoot.closest('details').hidden = hidden;
+    fxRoot.innerHTML = hidden ? '' : effectCard(id, profile, { direction: false, alternate: false, maxTemperature: 105, row: ui.set });
+    if (hidden) return;
+    wireControls(fxRoot);
+    bindEffectCard(fxRoot, dev.serial, id, profile, null, (body) => {
+      staged.set(id, body);
+      sync();
+    });
+  };
+  effect?.addEventListener('change', () => { renderFx(); sync(); });
+  brightness?.addEventListener('input', sync);
+  fields.forEach((input) => input.addEventListener('input', sync));
+  renderFx();
+  sync();
+  bindRgbViewSwitch();
+  reset?.addEventListener('click', () => {
+    if (effect) effect.value = savedEffect;
+    staged.clear();
+    workingProfiles = structuredClone(profiles);
+    effect?.dispatchEvent(new Event('change'));
+    if (brightness) {
+      brightness.value = savedBrightness;
+      brightness.dispatchEvent(new Event('input'));
+    }
+    fields.forEach((input) => { input.value = saved.get(input.dataset.zcol); });
+    sync();
   });
-  $('[data-f-reset]')?.addEventListener('click', () => { zdraft = null; again(); });
-  $('[data-f-save]')?.addEventListener('click', async () => {
-    const colorZones = Object.fromEntries(zones.map(([k]) => { const c = hexToRgb(zs[k] ?? saved[k]); return [k, { red: c.red, green: c.green, blue: c.blue }]; }));
-    if (await act(post('/api/controller/zoneColors', { deviceId: dev.serial, colorZones }))) { await refreshDevice(dev.serial); zdraft = null; }
-    again();
+  save?.addEventListener('click', async () => {
+    const disabled = [save, reset, ...controls];
+    disabled.forEach((el) => { el.disabled = true; });
+    if (fxRoot) fxRoot.inert = true;
+    try {
+      for (const [id, body] of staged) {
+        if (!await act(api.putColorProfile(body))) return;
+        profiles[id] = structuredClone(workingProfiles[id]);
+        staged.delete(id);
+      }
+      if (colorsDirty()) {
+        const colorZones = Object.fromEntries(fields.map((input) => {
+          const { red, green, blue } = hexToRgb(input.value);
+          return [input.dataset.zcol, { red, green, blue }];
+        }));
+        if (!await act(post('/api/controller/zoneColors', { deviceId: dev.serial, colorZones }))) return;
+        fields.forEach((input) => saved.set(input.dataset.zcol, input.value));
+      }
+      if (brightness && brightness.value !== savedBrightness) {
+        if (!await act(api.setBrightness(dev.serial, +brightness.value))) return;
+        savedBrightness = brightness.value;
+      }
+      if (effect && effect.value !== savedEffect) {
+        if (!await act(api.setColor(dev.serial, 0, effect.value))) return;
+        savedEffect = effect.value;
+      }
+      await refreshDevice(dev.serial);
+      rerenderNav();
+    } finally {
+      if (location.hash === hash) {
+        if (fxRoot) fxRoot.inert = false;
+        disabled.forEach((el) => { el.disabled = false; });
+        sync();
+      }
+    }
   });
-
-  // preview on the drawing's lights: the zone colours for "Own colours", the effect of the backend (fxengine) for the others
-  const zoneHex = (i) => zs[zones[i % (zones.length || 1)]?.[0]] ?? saved[zones[i % (zones.length || 1)]?.[0]] ?? '#000000';
-  const paint = (el, c) => { el.classList.toggle('lit', !!c); el.style.color = c || ''; };
-  function paintOwn() { leds.forEach((el, i) => paint(el, zoneHex(i))); }
-  if (own || !canFx) paintOwn();
-  else if (effect === 'off') leds.forEach((el) => paint(el, null));
-  else if (leds.length) {
-    runEffect(stage, '.led', () => ({ id: effect, profile: profiles[effect] }), paint, { ledOf: (el) => ({ group: 'zones', index: leds.indexOf(el), n: leds.length }) });
-  }
 }
 
 const CSS_LIGHT = `
-  .om-front { max-width: 560px; margin: 0 auto; overflow: hidden; }
-  .om-front > svg { overflow: hidden; }
-  .om-front .led { transition: color .08s linear; }
-  .om-front .led.lit { filter: drop-shadow(0 0 3px currentColor); }
-  .om-front .led:not(.lit) { color: rgba(240, 240, 238, .28); }
-  .om-front text.led { fill: currentColor; }
-  .om-front .strip { stroke-width: 3.2; }
   .om-light { grid-column: 1 / -1; max-width: 640px; width: 100%; margin: 12px auto 0; }
-  .om-light .set-note { padding: 12px 14px 0; }
+  .om-light [data-env-zones]:not([hidden]) { display: contents; }
+  .env-effect-settings .fx-head, .env-effect-settings .fx-saved { display: none; }
+  .env-effect-settings > :is(.fx-grad, .fx-tpoints, .small) { grid-column: 1 / -1; margin: 0; padding: 10px 14px; }
+  .env-effect-settings .fx-grad .field-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 `;

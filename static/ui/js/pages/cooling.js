@@ -9,6 +9,9 @@ import { identifyAttrs, identifySwitch, bindIdentify } from './identify.js';
 import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, live } from '../effects.js';
 import { tabsFor, overridePanel, timewarpPanel, probePanel, tabsHtml, bindTabs, advState } from './rgbextra.js';
 import { loadCurves, profileOptions, profLabel, summaryCard, updateSummaryLive, miniCurve, renderCurveEditor, refreshLive, curveSensors, liveMissing } from './curves.js';
+import { drawingName } from './device-art.js';
+import { coolingLightArt, towerLightArt } from './lighting-art.js';
+import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
 
 let stopPoll = null;
 export const sel = {};        // serial -> selected channelId (the overview preselects a tapped tile)
@@ -317,8 +320,7 @@ async function hardwareLights(dev, data) {
     ${L.singleColor ? '' : `<div class="field-row">${t('light.endColor')} ${ui.color(rgbToHex(L.endColor), t('light.endColor'), '', 'data-hw-end')}</div>`}`;
   return {
     rows: ui.set(t('light.hardware'), ui.select(names, active, t('light.hardware'), 'data-hwlight'), t('light.hardwareHint')),
-    editor: `<h2 class="section-title">${t('light.hardwareEdit')}</h2>
-      <div class="card" data-hw style="display:grid;gap:10px;margin-bottom:22px">
+    editor: `<div class="card" data-hw style="display:grid;gap:10px">
         <div class="field-row">${t('light.hardwareEffect')} ${ui.select(names, k, t('light.hardwareEffect'), 'data-hw-pick')}</div>
         ${colors}
         ${L.hasSpeed ? `<div class="field-row">${t('fx.speed')} ${ui.seg([['0', t('light.fast')], ['1', t('light.normal')], ['2', t('light.slow')]], String(L.speed ?? 1), t('fx.speed'), 'data-hw-speed')}</div>` : ''}
@@ -343,6 +345,7 @@ async function hardwareLights(dev, data) {
 }
 
 async function renderLight(dev) {
+  const route = location.hash;
   const data = store.data[dev.serial], src = rgbSource(dev, data);
   // like the classic cards: RGB ports with LEDs; where the LED count is unknown, every channel with an RGB profile except probes
   // (the VRM cooler and the PSU of a LINK hub and a LINK adapter without devices have no LEDs: never a lighting channel;
@@ -401,6 +404,9 @@ async function renderLight(dev) {
   const brightness = data.DeviceProfile?.BrightnessSlider;
   // an adapter has no channel level override / probe: those belong to its devices (classic: only the per-device rows)
   const tabs = adapter ? tabsFor(dev, s).filter(([k]) => k === 'ov' || k === 'led') : tabsFor(dev, s);
+  const effectLabel = t(adapter ? 'light.effectAll' : 'light.effect');
+  const scopeLabel = rgbChans.length > 1 || adapter ? `${chName(s)} · ${effectLabel}` : effectLabel;
+  const pickEffect = canFx ? viewPicker(sFx === '' ? [['', t('light.mixed')], ...fxOpts] : fxOpts.some(([v]) => v === sFx) ? fxOpts : [[sFx, fxLabel(sFx)], ...fxOpts], sFx, scopeLabel, 'data-fx') : '';
   const panels = Object.fromEntries(await Promise.all(tabs.filter(([k]) => k !== 'led').map(async ([k]) => [k,
     k === 'ov' ? await overridePanel(dev.serial, s.channelId, adapter ? subProfs(s)[sub] : sFx, sub) : k === 'tw' ? await timewarpPanel(dev.serial, s.channelId) : await probePanel(dev.serial, s.channelId)])));
   // static colour: this fan (per LED) or all; a device without per-LED colours and an adapter (its LEDs belong to its devices) only "all"
@@ -423,34 +429,42 @@ async function renderLight(dev) {
         return `<div ${identifyAttrs(dev, s, false, x.id)}>${ui.set(esc(x.name), ui.select(fxOpts.some(([v]) => v === cur) ? fxOpts : [[cur, fxLabel(cur)], ...fxOpts], cur, x.name, `data-sub-fx="${x.id}"`), t('light.leds', { n: x.total }))}</div>`; }).join('')}</div>` : '';
   // rename: a LINK hub's / hub channel's own label, or the label of an RGB port (cc, ccxt, cduo; deviceType 1)
   const canRename = !src.device && !deviceWide && has(dev, src.separate ? 'UpdateRGBDeviceLabel' : 'UpdateDeviceLabel');
+  const drawing = /xd5/i.test(s.name || '') && metaOf(src, s).LCDSerial ? 'xd5-elite-lcd'
+    : drawingName(dev, s.name) || (src.device || deviceWide || dev.template?.toLowerCase() === 'lt100.html' ? drawingName(dev) : undefined);
+  const towers = drawing === 'lt100';
+  const art = towers ? await towerLightArt(dev, rgbChans.map((c) => ({
+    id: c.channelId, label: chName(c), count: leds(c) || ledData[c.channelId]?.length || 16
+  }))) : drawing ? await coolingLightArt(dev, drawing, n) : null;
+  if (location.hash !== route) return;
   mount(`light-${dev.serial}`, `
-    ${head(dev)}${clusterBanner(dev)}
+    ${head(dev, canFx || tabs.length || hw.editor ? viewSwitchHtml() : '')}${clusterBanner(dev)}
+    ${art?.html || ''}
     <div class="hero"><div class="fan-strip" role="group" aria-label="${t('fans.pick')}">${groups.flatMap(([, it]) => it).map((c) => `<button type="button" class="fan-tile" data-ch="${c.channelId}" ${identifyAttrs(dev, c, src.separate)} aria-pressed="${c.channelId === s.channelId}"><span class="ring rgb">${ledRing(c, leds(c) || ledData[c.channelId]?.length, ringCols(c))}</span>${esc(chName(c))}</button>`).join('')}</div></div>
-    <section>
+    <section class="rgb-controls">
       ${(canFx && rgbChans.length > 1) || typeof brightness === 'number' || hw.rows ? `<h2 class="section-title">${t(rgbChans.length > 1 ? 'light.allDevices' : 'light.device')}</h2>
       <div class="set-list">
         ${canFx && rgbChans.length > 1 ? ui.set(t('light.effectAll'), ui.select([['', '–'], ...fxOpts], rgbChans.every((c) => effOf(c) === effOf(rgbChans[0])) ? effOf(rgbChans[0]) : '', t('light.effectAll'), 'data-fx-all')) : ''}
         ${typeof brightness === 'number' ? ui.set(t('light.brightness'), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, 'data-bright')) : ''}
         ${hw.rows}
       </div>` : ''}
-      ${hw.editor}
       ${rgbChans.length > 1 ? `<h2 class="section-title">${t('light.single')}</h2>
       <div class="rows">${groups.map(([name, it]) => `${name ? `<div class="row-group-title">${esc(name)}</div>` : ''}${it.map((c) => `
-        <div class="lrow ${c.channelId === s.channelId ? 'sel' : ''}" data-ch="${c.channelId}" ${identifyAttrs(dev, c, src.separate)}>
+        <button type="button" class="lrow light-row ${c.channelId === s.channelId ? 'sel' : ''}" data-ch="${c.channelId}" aria-pressed="${c.channelId === s.channelId}" ${identifyAttrs(dev, c, src.separate)}>
           <span class="swatch" data-sw="${c.channelId}" style="width:14px;height:14px;border-radius:50%;background:${ringCols(c)?.[0] || 'var(--dim)'}"></span>
           <span class="name">${esc(chName(c))}<small>${leds(c) ? t('light.leds', { n: leds(c) }) : esc(c.name || '')}</small></span>
-          <span class="end">${esc(effOf(c) === '' ? t('light.mixed') : fxLabel(effOf(c)))}</span></div>`).join('')}`).join('')}</div>` : ''}
+          <span class="end">${esc(effOf(c) === '' ? t('light.mixed') : fxLabel(effOf(c)))}</span></button>`).join('')}`).join('')}</div>` : ''}
+      ${pickEffect}
+      ${adapter ? `<p class="hint">${t('light.adapterAllHint')}</p>` : ''}
       ${subSection}
+      ${hw.editor ? viewDetails(t('light.hardwareEdit'), hw.editor) : ''}
     </section>
     ${ui.side(`
       <div class="paint-head"><span class="paint-chip" data-chip style="background:${ringCols(s)?.[0] || 'var(--dim)'}"></span><div><h3 data-chname>${esc(chName(s))}</h3><span class="small">${leds(s) ? t('light.leds', { n: leds(s) }) + ' · ' : ''}${esc(deviceWide ? dev.product : s.name || '')}</span></div>
         ${canRename ? `<button type="button" class="rn-btn" data-rename-ch aria-label="${esc(t('arrange.rename'))}" title="${esc(t('arrange.rename'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>` : ''}</div>
       ${identifySwitch(dev, 'light')}
-      ${canFx ? `<div class="field-row">${t(adapter ? 'light.effectAll' : 'light.effect')} ${ui.select(sFx === '' ? [['', t('light.mixed')], ...fxOpts] : fxOpts.some(([v]) => v === sFx) ? fxOpts : [[sFx, fxLabel(sFx)], ...fxOpts], sFx, t('light.effect'), 'data-fx')}</div>
-      ${adapter ? `<p class="small">${t('light.adapterAllHint')}</p>` : ''}` : ''}
       ${sideBody}
       ${deviceWide ? `<p class="small">${t('light.deviceWideNote')}</p>` : ''}
-      ${tabs.length ? `<details class="adv" ${advState.open ? 'open' : ''}><summary>${t('light.advanced')}</summary><div data-adv>
+      ${tabs.length ? `<details class="adv view-details" data-view-details ${advState.open ? 'open' : ''}><summary>${t('light.advanced')}</summary><div data-adv>
         ${adapter ? `<div class="field-row">${t('light.device')} ${ui.select(subs.map((x) => [x.id, x.name]), sub, t('light.device'), 'data-sub-pick')}</div>` : ''}
         ${tabsHtml(tabs)}
         ${tabs.map(([k]) => `<div data-panel="${k}" hidden>${k === 'led' ? `<div class="perled" data-perled>
@@ -463,8 +477,10 @@ async function renderLight(dev) {
 
   bindIdentify($('#main'), dev, 'light');
   const rerender = () => renderLight(dev);
+  const brightnessField = $('[data-bright]');
+  bindRgbViewSwitch();
   balanceRows($('#main .fan-strip'));
-  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); rerender(); };
+  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); if (location.hash === route) await rerender(); };
   $$('#main [data-ch]').forEach((el) => el.addEventListener('click', () => { sel[dev.serial] = +el.dataset.ch; rerender(); }));
   // an adapter's effect applies to every device on it (its bulk call); the devices can then differ again below
   $('[data-fx]')?.addEventListener('change', async (e) => {
@@ -487,15 +503,83 @@ async function renderLight(dev) {
   });
   hw.bind(after);
   let bt = null;
-  $('[data-bright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
+  brightnessField?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
 
-  // live preview: every LED of every ring with the backend effect of its channel (fxengine, by LED index)
+  // The swatches sample the first LED of the same effect shown on the rings.
+  const byChannel = new Map(rgbChans.map((c) => [String(c.channelId), c]));
+  const channelOf = (el) => el.closest('[data-ch]')?.dataset.ch ?? String(s.channelId);
+  const animated = (fx) => fx && !['led', 'static', 'off'].includes(fx);
   const fxOf = (el) => {
-    const c = channelsOf(store.data[dev.serial]).find((x) => x.channelId === +el.closest('[data-ch]').dataset.ch);
-    const fx = c ? effOf(c) : '';
-    return fx && !['led', 'static', 'off'].includes(fx) ? { id: fx, profile: profiles[fx] || (profiles[fx] = {}) } : null;
+    const fx = effOf(byChannel.get(channelOf(el)));
+    return animated(fx) ? { id: fx, profile: profiles[fx] || (profiles[fx] = {}) } : null;
   };
-  const ledOf = (el) => ({ group: el.closest('[data-ch]').dataset.ch, index: +el.dataset.li, n: +el.dataset.n });
+  const link = dev.template?.toLowerCase() === 'lsh.html';
+  const flags = (c) => ({ isAIO: link && Boolean(metaOf(src, c).AIO), hasLCD: link && Boolean(data.HasLCD) });
+  const flagsByChannel = new Map(rgbChans.map((c) => [String(c.channelId), flags(c)]));
+  const ledOf = (el) => {
+    const group = channelOf(el), c = byChannel.get(group);
+    return { group, index: Number(el.dataset.li || 0), n: Number(el.dataset.n) || leds(c) || ledData[c.channelId]?.length || 16, ...flagsByChannel.get(group) };
+  };
+  const selectedColors = ringCols(s);
+  const adv = $('[data-adv]'), perLed = $('[data-perled]', adv || undefined);
+  const baseColor = (index) => sFx === 'off' || sFx === '' ? null : selectedColors?.[index] || staticCol;
+  let draftColor;
+  const syncSelected = (indices = ledSel) => {
+    art?.select(indices);
+    if (perLed) $$('[data-pled]', perLed).forEach((el) => el.classList.toggle('sel', indices.has(+el.dataset.pled)));
+  };
+  const syncPreview = () => {
+    for (let i = 0; i < n; i++) {
+      const color = ledSel.has(i) && draftColor ? draftColor : baseColor(i);
+      art?.paint(String(i), color);
+      const sample = perLed?.querySelector(`[data-pled="${i}"]`);
+      if (sample) sample.setAttribute('fill', ledSel.has(i) && draftColor ? draftColor : ledCols[i] || '#ffffff');
+    }
+  };
+  const pickLed = (index, event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (ledSel.has(index)) ledSel.delete(index); else ledSel.add(index);
+    } else {
+      ledSel.clear(); ledSel.add(index);
+    }
+    syncSelected();
+    if (draftColor) syncPreview();
+  };
+  const artRoot = $('[data-light-drawing]');
+  const towerState = towers ? new Map(rgbChans.map((c) => [String(c.channelId), {
+    fx: effOf(c), colors: ringCols(c), count: leds(c) || ledData[c.channelId]?.length || 16
+  }])) : null;
+  const towerParts = (key) => key.split(':');
+  const towerColor = (key) => {
+    const [id, index] = towerParts(key), { colors, fx } = towerState.get(id);
+    return fx === 'off' ? null : colors?.[+index] || staticCol;
+  };
+  art?.bind(towers ? towerColor : baseColor, perLed ? (index, event) => {
+    adv.closest('details').open = true;
+    $('[data-tab="led"]', adv)?.click();
+    pickLed(+index, event);
+  } : null);
+  if (towers) art?.bindTowers($('svg', artRoot), s.channelId, (channel) => {
+    if (sel[dev.serial] === channel) return;
+    sel[dev.serial] = channel;
+    rerender();
+  });
+  const artLoop = art && (towers ? rgbChans.some((c) => animated(effOf(c))) : animated(sFx))
+    ? runEffect(artRoot, '.art-light', (el) => {
+      const fx = towers ? towerState.get(towerParts(el.dataset.artZone)[0]).fx : sFx;
+      return animated(fx) ? { id: fx, profile: profiles[fx] || {} } : null;
+    }, (el, color) => {
+      if (!draftColor || towers || !ledSel.has(+el.dataset.artZone)) art.paint(el.dataset.artZone, color);
+    }, {
+      ledOf: (el) => {
+        if (towers) {
+          const [group, index] = towerParts(el.dataset.artZone);
+          return { group, index: +index, n: towerState.get(group).count };
+        }
+        return { group: 'device-art', index: +el.dataset.artZone, n, ...flagsByChannel.get(String(s.channelId)) };
+      },
+      deviceBrightness: typeof brightness === 'number' ? brightness / 100 : null
+    }) : null;
   const loop = runEffect($('#main .fan-strip'), '.fled', fxOf, (el, c) => {
     el.setAttribute('fill', c);
     if (el.dataset.li === '0') { const ch = el.closest('[data-ch]').dataset.ch; const sw = $(`[data-sw="${ch}"]`); if (sw) sw.style.background = c; if (+ch === s.channelId) { const chip = $('[data-chip]'); if (chip) chip.style.background = c; } }
@@ -508,7 +592,10 @@ async function renderLight(dev) {
     channelsOf(d).forEach((c) => updateSpin($(`#main .fan-tile[data-ch="${c.channelId}"] g.rot`), c.rpm));
   }, 3000);
 
-  const fxc = $('[data-fxcard]'); if (fxc) bindEffectCard(fxc, dev.serial, sFx, profiles[sFx] || (profiles[sFx] = {}), () => loop?.reset());
+  const fxc = $('[data-fxcard]'); if (fxc) bindEffectCard(fxc, dev.serial, sFx, profiles[sFx] || (profiles[sFx] = {}), () => {
+    loop?.reset();
+    artLoop?.reset();
+  });
   // static colour: this fan -> its LEDs in one colour (per LED); all -> the static effect colour of the device
   if (sFx === 'static') bindPaintCard($('#main .side'), async (color, scope) => {
     if (scope === '2') {
@@ -527,19 +614,22 @@ async function renderLight(dev) {
   });
 
   // advanced tabs
-  const adv = $('[data-adv]');
   if (adv) {
     bindTabs(adv);
     Object.values(panels).forEach((p) => p.bind(adv, after));
-    const pl = $('[data-perled]', adv);
-    if (pl) {
-      $$('[data-pled]', pl).forEach((c) => c.addEventListener('click', (e) => {
-        const i = +c.dataset.pled;
-        if (e.ctrlKey || e.metaKey || e.shiftKey) ledSel.has(i) ? ledSel.delete(i) : ledSel.add(i); else { ledSel.clear(); ledSel.add(i); }
-        $$('[data-pled]', pl).forEach((x) => x.classList.toggle('sel', ledSel.has(+x.dataset.pled)));
-      }));
-      $('[data-led-all]', pl)?.addEventListener('click', () => { for (let i = 0; i < n; i++) ledSel.add(i); $$('[data-pled]', pl).forEach((x) => x.classList.add('sel')); });
-      bindPaintCard(pl, async (color, scope) => {
+    if (perLed) {
+      const details = adv.closest('details');
+      const showSelection = () => art?.select(details.open && !perLed.parentElement.hidden ? ledSel : new Set());
+      $$('[data-tab]', adv).forEach((tab) => tab.addEventListener('click', showSelection));
+      details.addEventListener('toggle', showSelection);
+      showSelection();
+      $$('[data-pled]', perLed).forEach((el) => el.addEventListener('click', (event) => pickLed(+el.dataset.pled, event)));
+      $('[data-led-all]', perLed)?.addEventListener('click', () => {
+        for (let i = 0; i < n; i++) ledSel.add(i);
+        syncSelected();
+        if (draftColor) syncPreview();
+      });
+      bindPaintCard(perLed, async (color, scope) => {
         const zones = {};
         for (let i = 0; i < n; i++) zones[i] = hexToRgb(ledCols[i] || '#ffffff');
         (scope === 'all' ? [...Array(n).keys()] : [...ledSel]).forEach((i) => (zones[i] = hexToRgb(color)));
@@ -548,7 +638,7 @@ async function renderLight(dev) {
         if (adapter) { if (subProfs(s)[sub] !== 'led') await act(post('/api/color/linkAdapter', { deviceId: dev.serial, channelId: s.channelId, adapterId: sub, profile: 'led' })); }
         else if (s.rgb !== 'led') await act(api.setColor(dev.serial, s.channelId, 'led'));
         await after();
-      });
+      }, (color) => { draftColor = color; syncPreview(); });
     }
   }
 }

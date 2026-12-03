@@ -3,7 +3,7 @@ package scufomega
 // Mode switches. The controller has two physical switches: the connectivity switch (wireless / wired / Bluetooth) and
 // the platform switch (PC / PlayStation). Both are read with commands without arguments (target: controller).
 //
-// In PlayStation mode the controller ignores a number of writes (lighting, key assignment, touchpad, polling rate,
+// In PlayStation mode the controller ignores a number of writes (lighting, touchpad, polling rate,
 // SOCD): the driver refuses them there instead of sending something that has no effect, and exposes the list of the
 // affected settings for the UI. In Bluetooth mode only a flag is exposed (keyboard and audio assignments are not
 // available there); nothing is refused.
@@ -35,9 +35,9 @@ var ModeSwitchPositions = map[int]string{ModeWireless: "Wireless", ModeWired: "W
 var OsSwitchPositions = map[int]string{OsPC: "PC", OsPlayStation: "PlayStation"}
 
 // PlayStationLockedSettings lists the settings the controller ignores in PlayStation mode. The names are the setting names of
-// the API (SetSetting kinds) plus "lighting" (effect and brightness), "remap" (key assignment) and
+// the API (SetSetting kinds) plus "lighting" (effect and brightness) and
 // "receiverPollingRate".
-var PlayStationLockedSettings = []string{"lighting", "remap", "touchpad", "pollingRate", "socd", "receiverPollingRate"}
+var PlayStationLockedSettings = []string{"lighting", "touchpad", "pollingRate", "socd", "receiverPollingRate"}
 
 // ErrPlayStationMode: the setting has no effect while the platform switch of the controller is on PlayStation
 var ErrPlayStationMode = errors.New("not available in PlayStation mode: the controller ignores this setting there")

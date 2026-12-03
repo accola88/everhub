@@ -259,7 +259,7 @@ export function placeholderLight(svgText, zones, ka) {
   zones.forEach(([key, name]) => { const ids = (zoneShapes(name) || []).filter((id) => byId(doc, id)); if (ids.length) shapes[key] = ids; });
   if (!Object.keys(shapes).length) return null;
   const keep = new Set(Object.values(shapes).flat());
-  doc.querySelectorAll('.zonen path').forEach((p) => { if (!keep.has(p.id)) p.remove(); });
+  doc.querySelectorAll('.zonen > [id]').forEach((shape) => { if (!keep.has(shape.id)) shape.remove(); });
   // the buttons the mouse has stay as quiet outlines (not the arrows for tilting the whole mouse)
   Object.entries(SLOTS).forEach(([slot, s]) => { if (!a.slots[slot] || /^tilt/.test(slot)) drop(doc, s.ids); });
   addShapes(doc, 'seitentasten', 'seitentaste', sideCluster(a.side.length));

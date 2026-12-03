@@ -446,7 +446,7 @@ def _rgb(req):
     elif mode in ('static', 'animated'):
         ok = isinstance(color, str) and len(color) == 7 and color[0] == '#' and all(c in '0123456789abcdefABCDEF' for c in color[1:])
         if not ok or (brightness is not None and not _is_int(brightness, 0, 100)): return _answer(0, 'invalid', False)
-        if mode == 'animated' and (effect not in ('breathing', 'blinking', 'cycle') or not _is_int(speed, 1, 100)):
+        if mode == 'animated' and (effect == 'static' or effect not in NATIVE_EFFECTS or not _is_int(speed, 1, 100)):
             return _answer(0, 'invalid', False)
     elif mode == 'effect':
         if color != '' or brightness is not None or not isinstance(effect, str) or effect not in NATIVE_EFFECTS:
@@ -480,6 +480,15 @@ def _rgb(req):
     return _answer(1, 'rgbread' if mode == 'status' else 'rgbsaved')
 
 
+def _video_formats():
+    formats = copy.deepcopy(FORMATS)
+    if _card['usbIndex'] == USB_MODES['4k144']:
+        mjpeg = next(f for f in formats if f['fourcc'] == 'MJPG')
+        size = next(s for s in mjpeg['sizes'] if (s['width'], s['height']) == (3840, 2160))
+        size['fps'] = [144, 120, 60]
+    return formats
+
+
 def video(device_id):
     """GET /api/ui/capture/video?deviceId=: capture formats and image controls of the video device (nothing is sent to the card)"""
     with _lock:
@@ -495,7 +504,7 @@ def video(device_id):
             item['inactive'] = c['key'] == 'white_balance_temperature' and bool(_card['controls']['white_balance_automatic'])
             item['readOnly'] = bool(_card['controlsReadOnly'] and c['key'] == 'gamma')
             controls.append(item)
-        return {'code': 200, 'status': 1, 'data': {'node': VIDEO_NODE, 'card': 'Live Gamer Ultra 2.1', 'formats': copy.deepcopy(FORMATS),
+        return {'code': 200, 'status': 1, 'data': {'node': VIDEO_NODE, 'card': 'Live Gamer Ultra 2.1', 'formats': _video_formats(),
                                                    'controls': controls, 'current': _card['format'].copy()}}
 
 
@@ -512,7 +521,7 @@ def _set_format(req):
     if _card['fail']:
         return _video_fail('failed')
     if not any(f['fourcc'] == req['fourcc'] and s['width'] == req['width'] and s['height'] == req['height']
-               and any(abs(fps - req['fps']) < .05 for fps in s['fps']) for f in FORMATS for s in f['sizes']):
+               and any(abs(fps - req['fps']) < .05 for fps in s['fps']) for f in _video_formats() for s in f['sizes']):
         return _video_fail('invalid')
     _card['format'] = {k: req[k] for k in keys}
     return {'code': 200, 'status': 1, 'message': MESSAGES['controlsaved'], 'data': _card['format'].copy()}

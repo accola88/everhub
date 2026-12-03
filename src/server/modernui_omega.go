@@ -209,7 +209,7 @@ func setUiOmegaRemap(w http.ResponseWriter, r *http.Request) {
 		resp.Send(w)
 		return
 	}
-	if err := d.Locked("remap"); err != nil {
+	if err := d.RemapRestriction(req.Button, req.Assignment); err != nil {
 		sendOmegaRefused(w, err)
 		return
 	}

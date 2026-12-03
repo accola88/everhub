@@ -116,5 +116,5 @@ export function bindTabs(root) {
   btns.forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
   show(btns.find((b) => b.getAttribute('aria-selected') === 'true')?.dataset.tab || btns[0]?.dataset.tab);
   const det = root.closest('details') || $('details.adv', root);
-  det?.addEventListener('toggle', () => { advState.open = det.open; });
+  det?.addEventListener('toggle', () => { if (!det.closest('.rgb-studio')) advState.open = det.open; });
 }

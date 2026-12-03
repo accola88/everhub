@@ -13,7 +13,8 @@ import { get, post } from '../api.js';
 import { store, refreshDevice } from '../app.js';
 import { head } from './device.js';
 import { fxIcon } from '../fxicons.js';
-import { effectColor } from '../effects.js';
+import { captureEffectColor, isSpatialEffect, rainbowEffects } from './capture-effects.js';
+import { viewSwitchHtml, bindRgbViewSwitch, viewDetails } from './view-style.js';
 
 // The two HDMI ports of the drawing (ids in static/ui/img/gc553g2.svg). Rear panel from left to right: USB-C, HDMI OUT,
 // HDMI IN, headset jack, gamepad jack – so the port next to USB-C is the output.
@@ -24,7 +25,6 @@ const DRAWING = { src: '/static/ui/img/gc553g2.svg', vb: { x: 30, y: 420, w: 199
 
 const GAIN_ORDER = ['hdmi', 'headphones', 'microphone', 'controller'];
 const DEFAULT_COLOR = '#4f66e8';
-const ADJUSTABLE_EFFECTS = ['static', 'breathing', 'blinking', 'cycle'];
 // symbols of the card's own presets (own line symbols of the effects, fxicons.js)
 const EFFECT_ICON = {
   static: 'static', breathing: 'colorpulse', blinking: 'circle', cycle: 'colorshift', rainbow: 'rainbow', 'rainbow-breath': 'pastelrainbow',
@@ -125,10 +125,11 @@ function bindLightPreview(initial) {
     }
     if (mode !== 'animated' && mode !== 'effect') return;
     const native = mode === 'effect';
-    const gradient = native && !ADJUSTABLE_EFFECTS.includes(effect);
+    const gradient = isSpatialEffect(effect);
     if (gradient) surface.style.fill = 'url(#rgb-vorschau-verlauf)';
-    const nativeId = effect === 'rainbow-wave' ? 'rainbow' : EFFECT_ICON[effect] || effect;
     const base = [1, 3, 5].map((i) => parseInt((color || DEFAULT_COLOR).slice(i, i + 2), 16));
+    const level = brightness ?? 100;
+    const period = (600 + (100 - (speed || 50)) * 54) * (effect === 'flashing' ? 2 / 3 : 1);
     const start = performance.now();
     let last = -Infinity;
     const tick = (now) => {
@@ -136,20 +137,12 @@ function bindLightPreview(initial) {
       if (now - last >= 32) {
         const elapsed = now - start;
         // The adjustable effects follow the LampArray animation's period and colour calculation.
-        const phase = elapsed / (600 + (100 - (speed || 50)) * 54) % 1;
-        if (gradient) {
-          // Firmware presets don't expose their frames. Show a representative animation in the drawing.
-          stops.forEach((stop, i) => stop.setAttribute('stop-color', effectColor(nativeId, i / (stops.length - 1), 0, elapsed / 1000)));
-        } else {
-          let channels = base, level = brightness ?? 100;
-          if (effect === 'breathing') level = Math.round(level * (1 + Math.cos(2 * Math.PI * phase)) / 2);
-          if (effect === 'blinking' && phase >= .5) level = 0;
-          if (effect === 'cycle') {
-            const step = Math.floor(phase * 3), mix = phase * 3 - step;
-            channels = base.map((_, i) => Math.round(base[(i + step) % 3] * (1 - mix) + base[(i + step + 1) % 3] * mix));
-          }
-          paintColor(channels, level);
-        }
+        const phase = elapsed / period % 1;
+        if (gradient) stops.forEach((stop, i) => {
+          const channels = captureEffectColor(effect, base, phase, i / (stops.length - 1));
+          stop.setAttribute('stop-color', `rgb(${channels.map((value) => Math.round(value * level / 100)).join(',')})`);
+        });
+        else paintColor(captureEffectColor(effect, base, phase, 0), level);
         last = now;
       }
       if (!native || effect !== 'static') frame = requestAnimationFrame(tick);
@@ -168,9 +161,17 @@ const here = (dev) => store.view?.name === 'device' && store.view.serial === dev
 async function cardCall(dev, again, url, body, { restart = false } = {}) {
   if (working) return false;
   if (!confirm(restart ? `${t('cap.confirmInterrupt')}\n\n${t('cap.confirmRestart')}` : t('cap.confirmInterrupt'))) { await again(); return false; }
+  const previous = store.data[dev.serial]?.Last;
   working = { restart };
   await again();
-  const ok = await act(post(url, { deviceId: dev.serial, interruptOk: true, ...(restart ? { restartOk: true } : {}), ...body }));
+  const ok = await act(post(url, { deviceId: dev.serial, interruptOk: true, ...(restart ? { restartOk: true } : {}), ...body }).then((result) => {
+    const last = result.data?.Last;
+    if (result.status !== 1 && body.key && last?.Name === body.key && last.Detail &&
+        (last.At !== previous?.At || last.Name !== previous?.Name || last.Detail !== previous?.Detail)) {
+      return { ...result, message: `${result.message} (${last.Detail})` };
+    }
+    return result;
+  }));
   working = null;
   await refreshDevice(dev.serial);
   if (here(dev)) await again();
@@ -388,7 +389,10 @@ function paintVideo(dev, v, my, again) {
 /* ------------------------------------------------------------ RGB ------------------------------------------------------------ */
 function lightNow(r) {
   if (r.Mode === 'static') return `${t('cap.light.static')} · ${r.Color} · ${r.Brightness} %`;
-  if (r.Mode?.startsWith('animated:')) return `${effectName(r.Mode.slice(9))} · ${r.Color} · ${r.Speed} %`;
+  if (r.Mode?.startsWith('animated:')) {
+    const effect = r.Mode.slice(9);
+    return [effectName(effect), rainbowEffects.has(effect) ? '' : r.Color, `${r.Speed} %`].filter(Boolean).join(' · ');
+  }
   if (r.Mode === 'autonomous') return t('cap.light.autonomous');
   if (r.Mode?.startsWith('native:')) return `${t('cap.light.preset')} · ${effectName(r.Mode.slice(7))}`;
   return t('cap.light.untouched');
@@ -407,28 +411,35 @@ function savedLighting(r) {
 }
 
 function lightBody(d) {
-  const r = d.Rgb || {}, effect = r.Mode?.startsWith('animated:') ? r.Mode.slice(9) : 'static';
+  const r = d.Rgb || {}, current = savedLighting(r);
+  const effect = current.effect || 'static';
   const color = isHex(r.Color) ? r.Color : DEFAULT_COLOR;
   const brightness = isHex(r.Color) ? r.Brightness ?? 100 : 100;
-  const effects = r.NativeAvailable ? r.NativeEffects || [] : [];
+  const effects = r.Available ? Object.keys(EFFECT_ICON) : r.NativeAvailable ? r.NativeEffects || [] : [];
   const rows = [];
   if (r.Available || r.NativeAvailable) rows.push(ui.set(esc(t('cap.light.now')), `<span class="ro" data-cap-current>${esc(lightNow(r))}</span>`));
   if (r.Available) {
     rows.push(
-      ui.set(esc(t('cap.light.effect')), ui.select(ADJUSTABLE_EFFECTS.map((id) => [id, effectName(id)]), effect, t('cap.light.effect'), 'data-cap-effect')),
+      `<div class="cap-compact-choice">${ui.set(esc(t('cap.light.effect')), ui.select(effects.map((id) => [id, effectName(id)]), effect, t('cap.light.effect'), 'data-cap-effect'))}</div>`,
       ui.set(esc(t('fx.color')), `${ui.color(color, t('fx.color'), '', 'data-cap-color')}<span class="ro" data-cap-hex>${esc(color)}</span>`),
       ui.set(esc(t('fx.speed')), ui.slider(1, 100, r.Speed || 50, t('fx.speed'), ' %', 1, 'data-cap-speed')),
-      ui.set(esc(t('light.brightness')), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, 'data-cap-bright')),
-      ui.set(esc(t('cap.light.autonomous')), `<button type="button" class="btn" data-cap-auto aria-pressed="${r.Mode === 'autonomous'}">${esc(t('cap.light.cardEffect'))}</button>`)
+      ui.set(esc(t('light.brightness')), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, 'data-cap-bright'))
     );
   }
-  const presets = effects.length ? `
-    <h2 class="section-title cap-h">${esc(t('cap.light.presets'))}</h2>
-    <div class="cap-tiles" role="radiogroup" aria-label="${esc(t('cap.light.presets'))}">${effects.map((e) => `<button type="button" class="cap-tile" role="radio" aria-checked="${r.Mode === `native:${e}`}" data-cap-fx="${esc(e)}" title="${esc(effectName(e))}">
+  const presets = effects.length ? `<div ${r.Available ? 'class="cap-studio-presets"' : ''}>
+    <h2 class="section-title cap-h">${esc(t(r.Available ? 'light.effects' : 'cap.light.presets'))}</h2>
+    <div class="cap-tiles" role="radiogroup" aria-label="${esc(t(r.Available ? 'light.effects' : 'cap.light.presets'))}">${effects.map((e) => `<button type="button" class="cap-tile" role="radio" aria-checked="${current.mode === 'static' ? e === 'static' : current.effect === e}" data-cap-fx="${esc(e)}" title="${esc(effectName(e))}">
       <span class="cap-ic">${fxIcon(EFFECT_ICON[e] || e)}</span><span class="cap-tl">${esc(effectName(e))}</span></button>`).join('')}</div>
-    <p class="set-note">${esc(t('cap.light.presetsHint'))}</p>` : '';
-  const hints = (r.Available ? (r.Error ? lightHint('cap.light.failed', r.Error) : '') : lightHint('cap.rgb.noStatic', r.Error)) + (r.NativeAvailable ? '' : lightHint('cap.rgb.noPresets', r.NativeError));
-  return `<fieldset class="cap-body cap-rgb" data-cap-rgb>${rows.length ? `<div class="set-list">${rows.join('')}</div>` : ''}${presets}
+    ${r.Available ? '' : `<p class="set-note">${esc(t('cap.light.presetsHint'))}</p>`}</div>` : '';
+  const hints = (r.Available ? (r.Error ? lightHint('cap.light.failed', r.Error) : '') : lightHint('cap.rgb.noStatic', r.Error)) + (r.NativeAvailable || r.Available ? '' : lightHint('cap.rgb.noPresets', r.NativeError));
+  // with the LampArray the effects above run in EverHub; the card's own presets stay a choice (they keep running without EverHub)
+  const native = r.Available && r.NativeAvailable ? r.NativeEffects || [] : [];
+  const nativeBlock = native.length ? viewDetails(t('cap.light.presets'), `<div class="cap-tiles" role="radiogroup" aria-label="${esc(t('cap.light.presets'))}">${native.map((e) => `<button type="button" class="cap-tile" role="radio" aria-checked="${current.mode === 'effect' && current.effect === e}" data-cap-native="${esc(e)}" title="${esc(effectName(e))}">
+      <span class="cap-ic">${fxIcon(EFFECT_ICON[e] || e)}</span><span class="cap-tl">${esc(effectName(e))}</span></button>`).join('')}</div>
+    <p class="set-note">${esc(t('cap.light.presetsHint'))}</p>`, current.mode === 'effect') : '';
+  const autonomous = r.Available ? viewDetails(t('cap.light.autonomous'),
+    `<div class="actions"><button type="button" class="btn" data-cap-auto aria-pressed="${r.Mode === 'autonomous'}">${esc(t('cap.light.cardEffect'))}</button></div>`) : '';
+  return `<fieldset class="cap-body cap-rgb rgb-controls" data-cap-rgb>${presets}${rows.length ? `<div class="set-list">${rows.join('')}</div>` : ''}${nativeBlock}${autonomous}
     ${r.Available || effects.length ? `<div class="actions"><button type="button" class="btn primary" data-cap-save disabled>${t('light.save')}</button></div>` : ''}
     ${hints ? `<div class="cap-hints">${hints}</div>` : ''}</fieldset>`;
 }
@@ -436,30 +447,43 @@ function lightBody(d) {
 function bindLight(dev, again, saved, preview) {
   const panel = $('[data-cap-rgb]');
   const effect = $('[data-cap-effect]'), color = $('[data-cap-color]'), bright = $('[data-cap-bright]'), speed = $('[data-cap-speed]');
-  const save = $('[data-cap-save]'), auto = $('[data-cap-auto]'), presets = $$('[data-cap-fx]');
+  const save = $('[data-cap-save]'), auto = $('[data-cap-auto]'), presets = $$('[data-cap-fx]'), natives = $$('[data-cap-native]');
   if (!save) return;
   let draft = saved;
-  const speedRow = speed?.closest('.set');
+  const showFields = () => {
+    if (!effect) return;
+    speed.closest('.set').hidden = effect.value === 'static';
+    color.closest('.set').hidden = rainbowEffects.has(effect.value);
+  };
   const update = (body) => {
     draft = body;
-    if (speedRow) speedRow.hidden = effect.value === 'static';
+    showFields();
     auto?.setAttribute('aria-pressed', draft.mode === 'autonomous');
-    presets.forEach((b) => b.setAttribute('aria-checked', draft.mode === 'effect' && draft.effect === b.dataset.capFx));
+    // with the LampArray the tiles above are EverHub's effects: a card preset (mode effect) checks none of them
+    const selected = draft.mode === 'static' ? 'static' : effect && draft.mode !== 'animated' ? null : draft.effect;
+    presets.forEach((b) => b.setAttribute('aria-checked', selected === b.dataset.capFx));
+    natives.forEach((b) => b.setAttribute('aria-checked', draft.mode === 'effect' && draft.effect === b.dataset.capNative));
     save.disabled = JSON.stringify(draft) === JSON.stringify(saved);
     preview(draft);
   };
+  const edit = () => {
+    $('[data-cap-hex]', panel).textContent = color.value;
+    color.parentElement.style.background = color.value;
+    const fields = { color: color.value, brightness: +bright.value };
+    update(effect.value === 'static' ? { mode: 'static', ...fields } : { mode: 'animated', ...fields, effect: effect.value, speed: +speed.value });
+  };
   if (effect) {
-    const edit = () => {
-      $('[data-cap-hex]', panel).textContent = color.value;
-      color.parentElement.style.background = color.value;
-      const fields = { color: color.value, brightness: +bright.value };
-      update(effect.value === 'static' ? { mode: 'static', ...fields } : { mode: 'animated', ...fields, effect: effect.value, speed: +speed.value });
-    };
     effect.addEventListener('change', edit);
     [color, bright, speed].forEach((field) => field.addEventListener('input', edit));
   }
   auto?.addEventListener('click', () => update({ mode: 'autonomous' }));
-  presets.forEach((b) => b.addEventListener('click', () => update({ mode: 'effect', effect: b.dataset.capFx })));
+  natives.forEach((b) => b.addEventListener('click', () => update({ mode: 'effect', effect: b.dataset.capNative })));
+  presets.forEach((b) => b.addEventListener('click', () => {
+    if (effect) {
+      effect.value = b.dataset.capFx;
+      edit();
+    } else update({ mode: 'effect', effect: b.dataset.capFx });
+  }));
   save.addEventListener('click', async () => {
     panel.disabled = true;
     try {
@@ -481,7 +505,7 @@ function bindLight(dev, again, saved, preview) {
       panel.disabled = false;
     }
   });
-  if (speedRow) speedRow.hidden = effect.value === 'static';
+  showFields();
 }
 
 /* ------------------------------------------------------------ Bild, Audio, Info (everything that needs a read of the card) ------------------------------------------------------------ */
@@ -615,7 +639,8 @@ function bindCard(dev, d, again) {
 /* ------------------------------------------------------------ page ------------------------------------------------------------ */
 export async function render({ dev, sec }) {
   const my = ++renderSeq, section = secOf(sec);
-  const svgText = section === 'video' ? '' : await drawing(DRAWING.src);
+  const showDrawing = section !== 'video';
+  const svgText = showDrawing ? await drawing(DRAWING.src) : '';
   const fresh = section === 'video' ? await videoNow(dev.serial) : null;
   // the person went elsewhere while the page waited
   if (my !== renderSeq || store.view?.name !== 'device' || store.view.serial !== dev.serial || secOf(store.view.sec) !== section) return;
@@ -624,11 +649,14 @@ export async function render({ dev, sec }) {
   const v = fresh || (section === 'video' ? vcache.get(dev.serial) || null : null);
   const expanded = Boolean($(`[data-cap-picture="${window.CSS.escape(dev.serial)}"] .cap-advanced[open]`));
   const body = section === 'rgb' ? lightBody(d) : cardBody(dev, d, section, v, expanded);
-  mount(`cap-${dev.serial}-${section}`, `${head(dev, '', { profile: false })}${section === 'video' ? '' : hero(svgText)}${body}<style>${CSS}</style>`, 'wide cap-page');
+  mount(`cap-${dev.serial}-${section}`, `${head(dev, section === 'rgb' && d.Rgb?.Available ? viewSwitchHtml() : '', { profile: false })}${showDrawing ? hero(svgText) : ''}${body}<style>${CSS}</style>`, 'wide cap-page');
   const saved = savedLighting(d.Rgb || {});
-  if (section !== 'video') bindHero();
-  const preview = section !== 'video' ? bindLightPreview(saved) : null;
-  if (section === 'rgb') bindLight(dev, again, saved, preview);
+  if (showDrawing) bindHero();
+  const preview = showDrawing ? bindLightPreview(saved) : () => {};
+  if (section === 'rgb') {
+    bindLight(dev, again, saved, preview);
+    bindRgbViewSwitch();
+  }
   else {
     bindCard(dev, d, again);
     if (section === 'video') {
@@ -653,6 +681,9 @@ const CSS = `
   .cap-picture { width: min(100%, 720px); margin-top: 16px; }
   .cap-rgb { min-inline-size: 0; padding: 0; border: 0; }
   .cap-rgb .set[hidden] { display: none; }
+  .cap-page:not(.rgb-studio) .cap-studio-presets { display: none; }
+  .cap-page.rgb-studio .cap-compact-choice { display: none; }
+  .cap-studio-presets + .set-list { margin-top: 12px; }
   .cap-settings, .cap-advanced { margin-top: 22px; }
   .cap-format-form { padding: 12px 14px; border-radius: 7px; background: var(--surface); }
   .cap-format-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

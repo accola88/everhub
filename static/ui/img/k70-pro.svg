@@ -1,0 +1,460 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="890" viewBox="0 0 2048 890" role="img" aria-labelledby="titel">
+  <title id="titel">ISO-Tastatur mit Nummernblock und Lautstärkewalze</title>
+  <defs>
+    <radialGradient id="grundton" cx="48%" cy="47%" r="76%">
+      <stop stop-color="#292f34"/>
+      <stop offset=".64" stop-color="#262c31"/>
+      <stop offset="1" stop-color="#23292e"/>
+    </radialGradient>
+    <filter id="koernung" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".53" numOctaves="3" seed="19" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+  </defs>
+  <g fill="none" stroke="#f5f5f3" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round">
+    <g id="gehaeuse">
+      <path d="M45 93 50 84Q54 75.5 65 75.5H1983Q1995 75.5 1999 85L2003 93V200L1999.5 222V798Q1999.5 814 1984 814H64Q48.5 814 48.5 799V222L45 200Z"/>
+      <path d="M45 93H2003M45 200.4H2003M48.5 222H1999.5M834 75.5 839 93M1214 75.5 1209 93"/>
+    </g>
+    <g id="bedienleiste">
+      <rect id="bedientaste-1" x="89" y="125" width="80.6" height="53.2" rx="6.5"/>
+      <rect id="bedientaste-2" x="176.3" y="125" width="80.6" height="53.2" rx="6.5"/>
+      <rect id="bedientaste-3" x="263.6" y="125" width="80" height="53.2" rx="6.5"/>
+      <path id="mittelfeld" d="M851 106.3H1196Q1206 106.3 1203 115L1186 173Q1184 181 1176 181H872Q864 181 862 174L844 114Q842 106.3 851 106.3Z"/>
+      <g id="lautstaerkewalze">
+        <rect x="1716.6" y="121" width="245.5" height="60" rx="8"/>
+        <path d="M1799.5 121V181M1805 121V181M1928 121Q1932 122 1932 132V169Q1932 179 1928 181"/>
+
+        <path stroke-width="1.9" d="M1811.5 125H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 129.26H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 133.52H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 137.78H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 142.04H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 146.3H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 150.56H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 154.82H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 159.08H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 163.34H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 167.6H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 171.86H1925.3"/>
+        <path stroke-width="1.9" d="M1811.5 176.12H1925.3"/>
+      </g>
+    </g>
+    <g id="funktionstasten">
+      <g id="funktion-1">
+        <rect x="75" y="253.6" width="80.5" height="80.6" rx="9.5"/>
+        <rect x="85.9" y="253.85" width="58.7" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-2">
+        <rect x="221" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="231.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-3">
+        <rect x="308" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="318.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-4">
+        <rect x="395" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="405.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-5">
+        <rect x="482" y="253.6" width="80.5" height="80.6" rx="9.5"/>
+        <rect x="492.9" y="253.85" width="58.7" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-6">
+        <rect x="600" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="610.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-7">
+        <rect x="687" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="697.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-8">
+        <rect x="774" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="784.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-9">
+        <rect x="861" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="871.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-10">
+        <rect x="980" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="990.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-11">
+        <rect x="1067" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1077.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-12">
+        <rect x="1154" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1164.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-13">
+        <rect x="1241" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1251.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-14">
+        <rect x="1349" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1359.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-15">
+        <rect x="1436" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1446.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="funktion-16">
+        <rect x="1523" y="253.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1533.9" y="253.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <rect id="medientaste-1" x="1630" y="256.1" width="81.4" height="51.7" rx="6.7"/>
+      <rect id="medientaste-2" x="1717" y="256.1" width="81.4" height="51.7" rx="6.7"/>
+      <rect id="medientaste-3" x="1804.5" y="256.1" width="81.4" height="51.7" rx="6.7"/>
+      <rect id="medientaste-4" x="1891.8" y="256.1" width="81.4" height="51.7" rx="6.7"/>
+    </g>
+    <g id="haupttasten">
+      <g id="reihe-1-1">
+        <rect x="75" y="361" width="80.5" height="80.6" rx="9.5"/>
+        <rect x="85.9" y="361.25" width="58.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-2">
+        <rect x="162" y="361" width="82" height="80.6" rx="9.5"/>
+        <rect x="172.9" y="361.25" width="60.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-3">
+        <rect x="251" y="361" width="83.5" height="80.6" rx="9.5"/>
+        <rect x="261.9" y="361.25" width="61.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-4">
+        <rect x="342" y="361" width="83.5" height="80.6" rx="9.5"/>
+        <rect x="352.9" y="361.25" width="61.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-5">
+        <rect x="432" y="361" width="84" height="80.6" rx="9.5"/>
+        <rect x="442.9" y="361.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-6">
+        <rect x="523" y="361" width="84" height="80.6" rx="9.5"/>
+        <rect x="533.9" y="361.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-7">
+        <rect x="614" y="361" width="84" height="80.6" rx="9.5"/>
+        <rect x="624.9" y="361.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-8">
+        <rect x="705" y="361" width="84" height="80.6" rx="9.5"/>
+        <rect x="715.9" y="361.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-9">
+        <rect x="796" y="361" width="84" height="80.6" rx="9.5"/>
+        <rect x="806.9" y="361.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-10">
+        <rect x="887" y="361" width="84" height="80.6" rx="9.5"/>
+        <rect x="897.9" y="361.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-11">
+        <rect x="977" y="361" width="83.5" height="80.6" rx="9.5"/>
+        <rect x="987.9" y="361.25" width="61.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-12">
+        <rect x="1067" y="361" width="81" height="80.6" rx="9.5"/>
+        <rect x="1077.9" y="361.25" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-1-13">
+        <rect x="1154" y="361" width="168.3" height="80.6" rx="9.5"/>
+        <rect x="1164.9" y="361.25" width="146.5" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-1">
+        <rect x="75" y="449.3" width="124.3" height="80.6" rx="9.5"/>
+        <rect x="85.9" y="449.55" width="102.5" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-2">
+        <rect x="206" y="449.3" width="83.5" height="80.6" rx="9.5"/>
+        <rect x="216.9" y="449.55" width="61.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-3">
+        <rect x="296.5" y="449.3" width="83.7" height="80.6" rx="9.5"/>
+        <rect x="307.4" y="449.55" width="61.9" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-4">
+        <rect x="387.3" y="449.3" width="83.7" height="80.6" rx="9.5"/>
+        <rect x="398.2" y="449.55" width="61.9" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-5">
+        <rect x="478" y="449.3" width="84" height="80.6" rx="9.5"/>
+        <rect x="488.9" y="449.55" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-6">
+        <rect x="569" y="449.3" width="84" height="80.6" rx="9.5"/>
+        <rect x="579.9" y="449.55" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-7">
+        <rect x="660" y="449.3" width="84" height="80.6" rx="9.5"/>
+        <rect x="670.9" y="449.55" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-8">
+        <rect x="750.8" y="449.3" width="83.8" height="80.6" rx="9.5"/>
+        <rect x="761.7" y="449.55" width="62" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-9">
+        <rect x="841.3" y="449.3" width="84" height="80.6" rx="9.5"/>
+        <rect x="852.2" y="449.55" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-10">
+        <rect x="932" y="449.3" width="83.7" height="80.6" rx="9.5"/>
+        <rect x="942.9" y="449.55" width="61.9" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-11">
+        <rect x="1022.2" y="449.3" width="81.8" height="80.6" rx="9.5"/>
+        <rect x="1033.1" y="449.55" width="60" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-2-12">
+        <rect x="1111" y="449.3" width="82" height="80.6" rx="9.5"/>
+        <rect x="1121.9" y="449.55" width="60.2" height="67.05" rx="8"/>
+      </g>
+      <g id="iso-enter">
+        <path d="M1209 449.3H1312Q1322.3 449.3 1322.3 459V608Q1322.3 617.5 1312.5 617.5H1230Q1220.4 617.5 1220.4 608V541Q1220.4 530 1210 530H1209Q1199.5 530 1199.5 520V459Q1199.5 449.3 1209 449.3Z"/>
+        <path d="M1219.5 449.55H1302.5Q1311.2 449.55 1311.2 458V595.3Q1311.2 603.9 1302.5 603.9H1239.5Q1231.3 603.9 1231.3 595.3V525Q1231.3 516.5 1222.5 516.5H1219Q1210.5 516.5 1210.5 508.2V458Q1210.5 449.55 1219.5 449.55Z"/>
+      </g>
+      <g id="reihe-3-1">
+        <rect x="75" y="537" width="146.5" height="80.6" rx="9.5"/>
+        <rect x="85.9" y="537.25" width="124.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-2">
+        <rect x="227.5" y="537" width="84" height="80.6" rx="9.5"/>
+        <rect x="238.4" y="537.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-3">
+        <rect x="318" y="537" width="84" height="80.6" rx="9.5"/>
+        <rect x="328.9" y="537.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-4">
+        <rect x="408.5" y="537" width="84" height="80.6" rx="9.5"/>
+        <rect x="419.4" y="537.25" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-5">
+        <rect x="499.4" y="537" width="84.5" height="80.6" rx="9.5"/>
+        <rect x="510.3" y="537.25" width="62.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-6">
+        <rect x="590.7" y="537" width="84.5" height="80.6" rx="9.5"/>
+        <rect x="601.6" y="537.25" width="62.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-7">
+        <rect x="681.8" y="537" width="84.3" height="80.6" rx="9.5"/>
+        <rect x="692.7" y="537.25" width="62.5" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-8">
+        <rect x="772.5" y="537" width="84.3" height="80.6" rx="9.5"/>
+        <rect x="783.4" y="537.25" width="62.5" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-9">
+        <rect x="863" y="537" width="84.3" height="80.6" rx="9.5"/>
+        <rect x="873.9" y="537.25" width="62.5" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-10">
+        <rect x="953.7" y="537" width="83.5" height="80.6" rx="9.5"/>
+        <rect x="964.6" y="537.25" width="61.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-11">
+        <rect x="1044" y="537" width="82" height="80.6" rx="9.5"/>
+        <rect x="1054.9" y="537.25" width="60.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-3-12">
+        <rect x="1132.2" y="537" width="81.8" height="80.6" rx="9.5"/>
+        <rect x="1143.1" y="537.25" width="60" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-1">
+        <rect x="75" y="624.6" width="103" height="80.6" rx="9.5"/>
+        <rect x="85.9" y="624.85" width="81.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-2">
+        <rect x="184.5" y="624.6" width="81.5" height="80.6" rx="9.5"/>
+        <rect x="195.4" y="624.85" width="59.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-3">
+        <rect x="273" y="624.6" width="83.4" height="80.6" rx="9.5"/>
+        <rect x="283.9" y="624.85" width="61.6" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-4">
+        <rect x="363.5" y="624.6" width="83.6" height="80.6" rx="9.5"/>
+        <rect x="374.4" y="624.85" width="61.8" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-5">
+        <rect x="454" y="624.6" width="83.5" height="80.6" rx="9.5"/>
+        <rect x="464.9" y="624.85" width="61.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-6">
+        <rect x="544.7" y="624.6" width="84" height="80.6" rx="9.5"/>
+        <rect x="555.6" y="624.85" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-7">
+        <rect x="635.6" y="624.6" width="84.5" height="80.6" rx="9.5"/>
+        <rect x="646.5" y="624.85" width="62.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-8">
+        <rect x="726.9" y="624.6" width="84.5" height="80.6" rx="9.5"/>
+        <rect x="737.8" y="624.85" width="62.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-9">
+        <rect x="818.2" y="624.6" width="84.5" height="80.6" rx="9.5"/>
+        <rect x="829.1" y="624.85" width="62.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-10">
+        <rect x="909" y="624.6" width="84" height="80.6" rx="9.5"/>
+        <rect x="919.9" y="624.85" width="62.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-11">
+        <rect x="1000" y="624.6" width="81.5" height="80.6" rx="9.5"/>
+        <rect x="1010.9" y="624.85" width="59.7" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-4-12">
+        <rect x="1087.5" y="624.6" width="234.8" height="80.6" rx="9.5"/>
+        <rect x="1098.4" y="624.85" width="213" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-5-1">
+        <rect x="75" y="712.3" width="103" height="80.6" rx="9.5"/>
+        <rect x="85.9" y="712.55" width="81.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-5-2">
+        <rect x="184.5" y="712.3" width="104" height="80.6" rx="9.5"/>
+        <rect x="195.4" y="712.55" width="82.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-5-3">
+        <rect x="295.6" y="712.3" width="104" height="80.6" rx="9.5"/>
+        <rect x="306.5" y="712.55" width="82.2" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-5-4">
+        <rect x="406" y="712.3" width="478.7" height="80.6" rx="9.5"/>
+        <rect x="416.9" y="712.55" width="456.9" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-5-5">
+        <rect x="891" y="712.3" width="102.7" height="80.6" rx="9.5"/>
+        <rect x="901.9" y="712.55" width="80.9" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-5-6">
+        <rect x="1000.2" y="712.3" width="102.7" height="80.6" rx="9.5"/>
+        <rect x="1011.1" y="712.55" width="80.9" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-5-7">
+        <rect x="1109.7" y="712.3" width="103.3" height="80.6" rx="9.5"/>
+        <rect x="1120.6" y="712.55" width="81.5" height="67.05" rx="8"/>
+      </g>
+      <g id="reihe-5-8">
+        <rect x="1219.5" y="712.3" width="102.8" height="80.6" rx="9.5"/>
+        <rect x="1230.4" y="712.55" width="81" height="67.05" rx="8"/>
+      </g>
+    </g>
+    <g id="navigation">
+      <g id="navigation-1-1">
+        <rect x="1349" y="361" width="81" height="80.6" rx="9.5"/>
+        <rect x="1359.9" y="361.25" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="navigation-1-2">
+        <rect x="1436" y="361" width="81" height="80.6" rx="9.5"/>
+        <rect x="1446.9" y="361.25" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="navigation-1-3">
+        <rect x="1523.3" y="361" width="80.6" height="80.6" rx="9.5"/>
+        <rect x="1534.2" y="361.25" width="58.8" height="67.05" rx="8"/>
+      </g>
+      <g id="navigation-2-1">
+        <rect x="1349" y="449.3" width="81" height="80.6" rx="9.5"/>
+        <rect x="1359.9" y="449.55" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="navigation-2-2">
+        <rect x="1436" y="449.3" width="81" height="80.6" rx="9.5"/>
+        <rect x="1446.9" y="449.55" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="navigation-2-3">
+        <rect x="1523.3" y="449.3" width="80.6" height="80.6" rx="9.5"/>
+        <rect x="1534.2" y="449.55" width="58.8" height="67.05" rx="8"/>
+      </g>
+      <g id="navigation-3-1">
+        <rect x="1349" y="712.3" width="81" height="80.6" rx="9.5"/>
+        <rect x="1359.9" y="712.55" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="navigation-3-2">
+        <rect x="1436" y="712.3" width="81" height="80.6" rx="9.5"/>
+        <rect x="1446.9" y="712.55" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="navigation-3-3">
+        <rect x="1523.3" y="712.3" width="80.6" height="80.6" rx="9.5"/>
+        <rect x="1534.2" y="712.55" width="58.8" height="67.05" rx="8"/>
+      </g>
+      <g id="pfeil-oben">
+        <rect x="1436" y="624.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1446.9" y="624.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+    </g>
+    <g id="nummernblock">
+      <g id="nummernblock-1-1">
+        <rect x="1630.5" y="361" width="81.5" height="80.6" rx="9.5"/>
+        <rect x="1641.4" y="361.25" width="59.7" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-1-2">
+        <rect x="1718" y="361" width="81" height="80.6" rx="9.5"/>
+        <rect x="1728.9" y="361.25" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-1-3">
+        <rect x="1805" y="361" width="81" height="80.6" rx="9.5"/>
+        <rect x="1815.9" y="361.25" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-2-1">
+        <rect x="1630.5" y="449.3" width="81.5" height="80.6" rx="9.5"/>
+        <rect x="1641.4" y="449.55" width="59.7" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-2-2">
+        <rect x="1718" y="449.3" width="81" height="80.6" rx="9.5"/>
+        <rect x="1728.9" y="449.55" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-2-3">
+        <rect x="1805" y="449.3" width="81" height="80.6" rx="9.5"/>
+        <rect x="1815.9" y="449.55" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-3-1">
+        <rect x="1630.5" y="537" width="81.5" height="80.6" rx="9.5"/>
+        <rect x="1641.4" y="537.25" width="59.7" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-3-2">
+        <rect x="1718" y="537" width="81" height="80.6" rx="9.5"/>
+        <rect x="1728.9" y="537.25" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-3-3">
+        <rect x="1805" y="537" width="81" height="80.6" rx="9.5"/>
+        <rect x="1815.9" y="537.25" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-4-1">
+        <rect x="1630.5" y="624.6" width="81.5" height="80.6" rx="9.5"/>
+        <rect x="1641.4" y="624.85" width="59.7" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-4-2">
+        <rect x="1718" y="624.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1728.9" y="624.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-4-3">
+        <rect x="1805" y="624.6" width="81" height="80.6" rx="9.5"/>
+        <rect x="1815.9" y="624.85" width="59.2" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-minus">
+        <rect x="1892" y="361" width="81.4" height="80.6" rx="9.5"/>
+        <rect x="1902.9" y="361.25" width="59.6" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-plus">
+        <rect x="1892" y="449.3" width="81.4" height="168.2" rx="9.5"/>
+        <rect x="1902.9" y="449.55" width="59.6" height="154.65" rx="8"/>
+      </g>
+      <g id="nummernblock-eingabe">
+        <rect x="1892" y="624.6" width="81.4" height="168.3" rx="9.5"/>
+        <rect x="1902.9" y="624.85" width="59.6" height="154.75" rx="8"/>
+      </g>
+      <g id="nummernblock-null">
+        <rect x="1630.5" y="712.3" width="168.5" height="80.6" rx="9.5"/>
+        <rect x="1641.4" y="712.55" width="146.7" height="67.05" rx="8"/>
+      </g>
+      <g id="nummernblock-dezimal">
+        <rect x="1805" y="712.3" width="81" height="80.6" rx="9.5"/>
+        <rect x="1815.9" y="712.55" width="59.2" height="67.05" rx="8"/>
+      </g>
+    </g>
+  </g>
+</svg>
