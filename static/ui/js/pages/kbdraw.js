@@ -8,8 +8,7 @@
 // quarter-key grid. Keyboards added upstream later are handled the same way.
 import { esc } from '../core.js';
 import { rgbToHex } from '../api.js';
-import { k100Html } from './k100skin.js';
-import { k70Html } from './k70skin.js';
+import { artKeyboardHtml } from './kbart.js';
 
 const geoCache = new Map();
 let classicCss = null;
@@ -54,13 +53,15 @@ const ROLE = [
   ['mod', /^(ctrl|strg|win|super|alt|alt ?gr|menu|menü|fn|ai)$/]
 ];
 const roleOf = (k) => { const n = lname(k); return (ROLE.find(([, re]) => re.test(n)) || [null])[0]; };
-const isMacro = (k) => /^(g\d+|gm|m\d+)$/.test(lname(k));
+const isMacro = (k) => /^(g\d+|gm|m\d+|s\d+)$/.test(lname(k));
 const isWheel = (n) => /^(wh|rad|w)\s*[+-]$/.test(n);
 
 /* measured boxes + layout rows -> drawing model; null when the layout cannot be read */
 // keys are identified by row + id: some layout files reuse an id in two rows
 function build(items, keyOf) {
   items.forEach((i) => { i.k = keyOf(i.uid); i.row = +i.uid.split(':')[0]; });
+  // spacers of the classic layout (css "empty", no LED behind them) are no keys
+  items = items.filter((i) => !(/\bempty\b/.test(i.k.css || '') && !i.k.packetIndex?.length));
   const keys = items.filter((i) => !isLed(i.k)), leds = items.filter((i) => isLed(i.k));
   if (keys.length < 20) return null;
   const u = mode(keys.map((i) => i.w));
@@ -139,7 +140,8 @@ function build(items, keyOf) {
   };
   return {
     rows: rows.length,
-    blocks: blocks.map((b) => ({ cols: b.cols, num: b === numpad, keys: b.items.map((i) => ({ id: i.uid, c: i.c, w: i.w4, r: i.r, h: i.h })) })),
+    // x: where the classic layout puts the block (key units); drawings of the drawing set use it as a hint
+    blocks: blocks.map((b) => ({ x: b.start / pitch, cols: b.cols, num: b === numpad, keys: b.items.map((i) => ({ id: i.uid, c: i.c, w: i.w4, r: i.r, h: i.h })) })),
     side: { top: side.top.map((i) => i.uid), left: side.left.map((i) => i.uid), right: side.right.map((i) => i.uid), bottom: side.bottom.map((i) => i.uid) },
     top: tz
   };
@@ -303,18 +305,18 @@ function drawHtml(m, { keyOf, selKeys, label, colors, changed }) {
 }
 
 /* draw into a shadow root; returns false when the layout could not be measured (caller falls back) */
-export async function drawKeyboard(root, { cacheKey, classicHtml, keyOf, selKeys, label, colors = true, changed = null, skin = null, uids = [] }) {
-  const nativeDrawing = skin === 'k100' ? k100Html : skin === 'k70-pro' ? k70Html : null;
-  if (nativeDrawing) {
-    const html = await nativeDrawing({ uids, keyOf, selKeys, label, colors, changed }).catch((e) => { console.warn('keyboard drawing', e); return null; });
-    if (html) { root.innerHTML = html; root.host.style.height = ''; return true; }
-  }
+// art: drawing of the drawing set (kbart.js keyboardArt); without one, or when the layout does not fit it, the generic drawing
+export async function drawKeyboard(root, { cacheKey, classicHtml, keyOf, selKeys, label, colors = true, changed = null, art = null }) {
   let geo = geoCache.get(cacheKey);
   if (geo === undefined) {
     try { geo = build(await measure(classicHtml), keyOf); } catch (e) { console.warn('keyboard layout', e); geo = null; }
     geoCache.set(cacheKey, geo);
   }
   if (!geo) return false;
+  if (art) {
+    const html = await artKeyboardHtml(art, geo, { keyOf, selKeys, label, colors, changed }).catch((e) => { console.warn('keyboard drawing', e); return null; });
+    if (html) { root.innerHTML = html; root.host.style.height = ''; return true; }
+  }
   root.innerHTML = `<style>${DRAW_CSS}</style><div class="scaler">${drawHtml(geo, { keyOf, selKeys, label, colors, changed })}</div>`;
   const host = root.host, scaler = root.querySelector('.scaler');
   const fit = () => {

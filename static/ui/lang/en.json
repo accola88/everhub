@@ -452,6 +452,8 @@
   "kb.zoneOf": "Zone of the {name} key",
   "kb.receiverNote": "On the receiver one colour applies to the whole keyboard.",
   "kb.hwFxNote": "This effect runs in the keyboard itself and can only be selected here.",
+  "kb.brightFx": "As effect",
+  "kb.brightStepsHint": "Steps of the driver; “As effect” uses the brightness the lighting itself sets",
   "kb.autoBright": "Automatic brightness",
   "kb.autoBrightHint": "Adapts the brightness to the ambient light",
   "kb.liveSync": "Live RGB sync",
@@ -1416,6 +1418,7 @@
   "ms.unsaved": "Not saved",
   "ms.discard": "Discard changes",
   "ms.zonesHint": "The lit zones of this mouse. Click a zone to change its colour.",
+  "ms.sharedDrawing": "Drawing of the {model} (same shape)",
   "mbtn.back-button": "Back",
   "mbtn.forward-button": "Forward",
   "mbtn.dpi": "DPI button",
@@ -1662,5 +1665,6 @@
   "env.dzNote": "Inner: movement around the centre is ignored. Outer: from here on counts as fully moved or pressed. Values from 2 to 15.",
   "env.vibLeft": "Vibration, left motor",
   "env.vibRight": "Vibration, right motor",
-  "env.vibHint": "Every change gives a short pulse, so the strength can be felt."
+  "env.vibHint": "Every change gives a short pulse, so the strength can be felt.",
+  "kb.sharedDrawing": "Drawing of the {model} (same layout)"
 }

@@ -59,8 +59,9 @@ height, effect menu opens downwards.
   that language matched by key position: hid family keyData[0], legacy family keyData[1]; Italian for the hid family bridged
   through the DE/UK/FR files). Refuses a file when a character key has no legend in the language. `OUT=<dir>` writes elsewhere.
   `go test ./src/keyboards/` checks every layout file (parses, unique key+layout, same LEDs per key position across languages).
-- `pw/k100skin.js` – K100 line drawing (static/ui/img/k100.svg): every K100 layout maps onto the drawing (ISO, US via the derived
-  ANSI variant), page interaction and effect preview.
+- `art/kbart.py`, `art/msart.py` – build the line drawings of static/ui/img/art (webp lines + json caps/buttons/light zones) from the
+  SVG drawing set: `python3 kbart.py <drawings dir> <repo> [name ...]` (keyboards, hints.json; an ISO drawing can derive its US
+  version), `python3 msart.py <drawings dir> <repo> [name ...]` (mice.json, devices.json). Needs rsvg-convert, ImageMagick, numpy, Pillow.
 - `fxcheck/` – Go-vs-JS harness proving static/ui/js/fxengine.js equals src/rgb: `sh setup.sh && go build -o fxgo . && node check.mjs`
   (`shimrand/` gives Go and JS the same random numbers; every effect has to be 100 % exact, the two flickering "go panic" cases are Intn(0) for
   speed < 1, which cannot run on hardware either). `fxgo`, `cases.json`, `out.json` are build output.

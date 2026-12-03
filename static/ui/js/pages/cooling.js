@@ -430,7 +430,7 @@ async function renderLight(dev) {
   // rename: a LINK hub's / hub channel's own label, or the label of an RGB port (cc, ccxt, cduo; deviceType 1)
   const canRename = !src.device && !deviceWide && has(dev, src.separate ? 'UpdateRGBDeviceLabel' : 'UpdateDeviceLabel');
   const drawing = /xd5/i.test(s.name || '') && metaOf(src, s).LCDSerial ? 'xd5-elite-lcd'
-    : drawingName(dev, s.name) || (src.device || deviceWide || dev.template?.toLowerCase() === 'lt100.html' ? drawingName(dev) : undefined);
+    : drawingName(dev, s.name) || (dev.template?.toLowerCase() === 'lt100.html' ? 'lt100' : src.device || deviceWide ? drawingName(dev) : undefined);
   const towers = drawing === 'lt100';
   const art = towers ? await towerLightArt(dev, rgbChans.map((c) => ({
     id: c.channelId, label: chName(c), count: leds(c) || ledData[c.channelId]?.length || 16
