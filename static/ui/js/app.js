@@ -294,7 +294,24 @@ export const rerenderNav = renderNav;
 // when they sleep or are unplugged: the list is checked every 5 s (16 KB, paused in a hidden tab) and the navigation is
 // rebuilt only when the set of shown devices changed
 const shownKey = (list) => list.filter(listed).map((d) => d.serial).sort().join('|');
+// battery levels: every minute from the list the drivers report to; a level shown in the sidebar is changed in place
+let batteryAt = Date.now();
+async function watchBatteries() {
+  if (Date.now() - batteryAt < 60000) return;
+  batteryAt = Date.now();
+  const stats = await api.batteryStats().catch(() => null);
+  let rebuild = false;
+  Object.entries(stats || {}).forEach(([serial, b]) => {
+    const data = store.data[serial], level = Number(b?.Level);
+    if (!data || !(level > 0) || data.BatteryLevel === level) return;
+    data.BatteryLevel = level;
+    const mini = $(`#nav [data-dev="${CSS.escape(serial)}"] .batt-mini`);
+    if (mini) { mini.textContent = `${level} %`; mini.className = `batt-mini lvl-${battLevel(level)}`; } else rebuild = true;
+  });
+  if (rebuild) renderNav();
+}
 async function watchDevices() {
+  watchBatteries();
   const list = await api.uiDevices().catch(() => null);
   if (!list || shownKey(list) === shownKey(store.devices)) return;
   const before = new Set(store.devices.filter(listed).map((d) => d.serial));

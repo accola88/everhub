@@ -173,6 +173,7 @@ main { min-width: 0; padding: 24px 40px 56px; }
 .lrow .end { display: flex; align-items: center; gap: 14px; color: var(--text-2); font-size: 13px; }
 .light-row { border: 0; background: none; color: var(--text); font: inherit; text-align: left; }
 .light-row:focus-visible { outline: 1.5px solid var(--accent-hi); outline-offset: -1px; }
+div.light-row { cursor: default; }   /* the selected row: its effect is chosen in it, the row itself does nothing */
 .rgb-studio [data-zones] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 6px; }
 .rgb-studio [data-zones] .lrow { grid-template-columns: 22px minmax(0, 1fr); gap: 12px; background: var(--surface); }
 .rgb-studio [data-zones] .end:empty { display: none; }
@@ -237,6 +238,8 @@ input[type=range]:disabled::-webkit-slider-thumb { background: var(--dim); box-s
 .toggle:hover span { box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
 .toggle:hover input:checked + span { box-shadow: inset 0 0 0 1px rgba(106,126,240,.7); }
 .toggle input:focus-visible + span { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+.toggle input:disabled { cursor: not-allowed; }
+.toggle input:disabled + span { opacity: .45; }
 
 .select {
   appearance: none; min-width: 120px; max-width: 100%;
@@ -850,15 +853,22 @@ a.item { text-decoration: none; }
 .duo-row .fx-tval input { width: 64px; }
 
 /* Accessories: zone fields and model preview share the same selection and colors */
-.acc-workspace { margin: 0 0 24px; padding: 0 12px 18px; border-bottom: 1px solid var(--hairline); }
-.acc-page > .hero svg { max-height: 240px; }
-.acc-controls { min-width: 0; width: 100%; }
+/* the zone field stands left of the drawing, the pair centred over the page (accessories and the LT100 towers) */
+.acc-stage { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px 112px; padding: 14px 0 30px; }
+.acc-stage > .hero { padding: 0; min-width: 0; }
+.acc-stage .device-preview { width: auto; }
+.acc-stage .device-preview-svg > svg { width: auto; max-width: 100%; height: 280px; }
+.acc-stage .device-preview-svg[data-art="mm800"] > svg { height: 330px; }
+.acc-controls { min-width: 0; flex: none; }
 .acc-controls .section-title { padding: 0; }
-.acc-zones { --acc-cell: 36px; display: grid; grid-template-columns: repeat(var(--acc-columns), minmax(0, 1fr));
-  grid-auto-rows: 34px; gap: 5px; width: min(100%, calc(var(--acc-columns) * (var(--acc-cell) + 5px) - 5px)); }
+.acc-zones { --acc-cell: 36px; --acc-gap: 5px; display: grid; grid-template-columns: repeat(var(--acc-columns), minmax(0, 1fr));
+  grid-auto-rows: 34px; gap: var(--acc-gap); width: calc(var(--acc-columns) * (var(--acc-cell) + var(--acc-gap)) - var(--acc-gap)); max-width: 100%; }
 .rgb-studio .acc-zones { grid-auto-rows: 40px; }
-.acc-zones[data-layout="mm700"] { --acc-cell: 63px; }
+.acc-zones[data-layout="mm700"] { --acc-cell: 48px; }
 .acc-zones[data-layout="st100"] { --acc-cell: 42px; }
+.acc-zones.lt-zones { --acc-cell: 104px; }
+.acc-zones[data-layout="mm800"], .rgb-studio .acc-zones[data-layout="mm800"] { --acc-cell: 27px; --acc-gap: 4px; grid-auto-rows: 25px; }
+.acc-zones[data-layout="mm800"] .acc-area { padding: 0; }
 .acc-zones[data-layout="mm800"]::before { content: ""; grid-area: 1 / 2 / 5 / -2; margin: 2px;
   border: 1px solid var(--hairline); border-radius: 6px; background: var(--surface); }
 .acc-area { min-width: 0; padding: 0 3px; border: 1px solid color-mix(in srgb, var(--ac) 35%, var(--hairline));
@@ -1021,6 +1031,14 @@ a.item { text-decoration: none; }
 .kd-paint .cslots-row.own { border: 0; padding: 0; }
 .kd-paint .cdot { width: calc(var(--tb-h) * .62); height: calc(var(--tb-h) * .62); }
 .kd-paint.off { opacity: .35; }
+/* the colour's brightness (keyboards): beside the dots in the toolbar, its own row in the studio card */
+.paint-bright { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.paint-bright-l { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.paint-bright .slider-wrap { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 220px; }
+.paint-bright .slider-wrap input { flex: 1; min-width: 0; }
+.paint-bright .slider-wrap output { min-width: 40px; text-align: right; white-space: nowrap; color: var(--text-2); font-size: 12px; }
+.kd-paint .paint-bright { margin: 0 0 0 .9em; padding-left: .9em; border-left: 1px solid var(--hairline); }
+.kd-paint .paint-bright .slider-wrap { width: 9em; flex: none; }
 /* effect settings */
 .kd-fx { display: flex; align-items: center; gap: 1.4em; }
 .kd-fx .fx-head, .kd-fx > .small { display: none; }
@@ -1043,6 +1061,21 @@ a.item { text-decoration: none; }
 .kd-fx .fx-saved > span { display: none; }
 @media (prefers-reduced-motion: reduce) { .fx-saved { transition: none; } }
 /* colour profile button (the header's profile menu, at dock height) */
+/* the line under the keyboard: the hint in the middle, colour profile (header style) and save button on the right */
+.kb-under { justify-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.kb-under > .hint { grid-column: 2; text-align: center; }
+/* keyboard lighting: unsaved changes -> a bar at the bottom of the window (stays in view while scrolling, gone when saved) */
+.kb-savebar { position: sticky; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 12px; width: min(100%, 760px); margin: 22px auto 0; padding: 10px 12px 10px 16px;
+  border: 1px solid var(--hairline); border-radius: 10px; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: 13px; }
+.kb-savebar[hidden] { display: none; }
+.kb-sb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 0 4px var(--accent-soft); }
+.kb-sb-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.kb-sb-text b { font-weight: 500; color: var(--text); }
+.kb-sb-text span { font-size: 12px; color: var(--muted); }
+.kb-savebar .btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-radius: 7px; }
+.kb-savebar .btn svg { width: 16px; height: 16px; }
+.kb-savebar .btn[hidden] { display: none; }
+@media (max-width: 600px) { .kb-sb-text span { display: none; } }
 .kd-pmenu { position: relative; }
 .kd-pmenu > button { height: var(--tb-h); padding: 0 .8em; border-radius: 7px; gap: .6em; min-width: 7.5em; justify-content: space-between; font-size: .93em; background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.06); }
 .kd-pmenu .menu { right: auto; left: 0; }
@@ -1091,9 +1124,6 @@ a.item { text-decoration: none; }
 .kd-group button:focus-visible, .kb-toolbar .btn.kd-icon:focus-visible { outline: 1.5px solid var(--accent-hi); outline-offset: 2px; border-radius: 4px; }
 .kb-toolbar > .kd-sec.is-off { opacity: .35; }
 /* colour profile save: accent with a small dot while colour changes are not saved yet */
-.kb-toolbar .btn.kd-save { position: relative; }
-.kb-toolbar .btn.kd-save.dirty { color: var(--accent-hi); }
-.kb-toolbar .btn.kd-save.dirty::after { content: ""; position: absolute; top: 22%; right: .15em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 0 2px var(--bg-bottom); }
 /* note next to the speed slider where the backend speed hardly shows (spinner, flickering) */
 .fx-note { font-size: 12px; color: var(--muted); line-height: 1.35; }
 .card .field-row .fx-note { flex-basis: 100%; }
@@ -1501,26 +1531,9 @@ a.item { text-decoration: none; }
 .set-size .select { color: var(--text); }
 .set-pager + .set-note { padding-top: 10px; }
 
-/* Keyboard lighting, "Studio" view: colour profiles beside the keyboard, effects as tiles + their settings ---- */
+/* Keyboard lighting, "Studio" view: effects as tiles + their settings ---- */
 .ks-page { max-width: 1240px; }
-.ks-top { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
 .ks-kb { padding-top: 6px; }
-.ks-profiles { display: grid; gap: 8px; align-content: start; margin-top: 16px; padding: 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--hairline); }
-.ks-ph { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
-.ks-plus { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: var(--field); color: var(--text-2); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
-.ks-plus:hover { border-color: var(--hairline); color: var(--text); }
-.ks-plist { display: grid; gap: 2px; }
-.ks-prof { display: flex; align-items: center; gap: 2px; border-radius: 6px; transition: background-color .15s; }
-.ks-prof:hover { background: rgba(255,255,255,.04); }
-.ks-prof.active { background: var(--accent-soft); }
-.ks-pname { flex: 1; min-width: 0; padding: 7px 10px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ks-prof.active .ks-pname { color: var(--text); }
-.ks-prof .btn.kd-icon, .ks-set .btn.kd-save { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--muted); }
-.ks-prof .btn.kd-icon:hover, .ks-set .btn.kd-save:hover { color: var(--text); }
-.ks-page .btn.kd-save.dirty { color: var(--accent-hi); }
-.ks-page .btn.kd-save.dirty::after { content: ""; position: absolute; top: 4px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 0 2px var(--bg-bottom); }
-.ks-prof .ks-pdel:hover { color: var(--hot); }
-.ks-pnote { margin: 4px 2px 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .ks-bottom { --tb-h: 30px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 40px; width: min(100%, 980px); margin: 18px auto 0; padding-top: 24px; border-top: 1px solid var(--hairline); font-size: 13px; }
 .ks-h { margin: 0 0 12px; font-size: 12px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .ks-grid { display: grid; grid-template-columns: repeat(3, 96px); gap: 6px; }
@@ -1542,12 +1555,10 @@ a.item { text-decoration: none; }
 .ks-extra .kd-sec { display: flex; align-items: center; gap: 12px; }
 .ks-extra .slider-wrap { display: flex; align-items: center; gap: 10px; width: 220px; }
 @media (max-width: 1240px) { .ks-grid { grid-template-columns: repeat(3, 88px); } .ks-set { padding-left: 28px; } .ks-bottom { gap: 0 28px; } }
-.ks-top > .hero { grid-column: auto; }
 .ks-bottom { width: min(100%, 1080px); }
 .ks-grid { grid-template-columns: repeat(5, 92px); }
 .ks-set .card { gap: 14px; }
 @media (max-width: 1240px) { .ks-grid { grid-template-columns: repeat(4, 88px); } }
-.ks-profiles { align-self: stretch; margin-bottom: 30px; }
 .ks-grid { grid-template-columns: repeat(5, 98px); }
 .ks-tile { height: 76px; align-content: center; }
 .ks-tl { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; text-align: center; overflow-wrap: anywhere; hyphens: auto; }
@@ -1557,13 +1568,6 @@ a.item { text-decoration: none; }
 .ks-tl { overflow-wrap: normal; word-break: normal; hyphens: manual; font-size: 11.5px; }
 @media (max-width: 1240px) { .ks-grid { grid-template-columns: repeat(4, 104px); } }
 /* studio: quiet boxes like the polling-rate select, smaller tiles */
-.ks-profiles { padding: 0; background: none; border: 0; border-radius: 0; gap: 10px; }
-.ks-ph { padding: 0 2px; }
-.ks-prof { border-radius: 5px; }
-.ks-prof:hover { background: var(--field); }
-.ks-prof.active { background: var(--field); }
-.ks-prof.active .ks-pname { color: var(--accent-hi); }
-.ks-plus { width: 22px; height: 22px; font-size: 14px; }
 .ks-grid { grid-template-columns: repeat(6, 84px); gap: 5px; }
 .ks-tile { height: 58px; gap: 4px; border: 0; border-radius: 5px; background: var(--field); color: var(--text-2); font-size: 11px; }
 .ks-tile:hover { background: rgba(255,255,255,.09); color: var(--text); }
@@ -1577,10 +1581,6 @@ a.item { text-decoration: none; }
   .ks-bottom:not(.ka-bottom) { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .ks-grid { grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); }
   .ks-set { padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--hairline); }
-}
-@media (max-width: 740px) {
-  .ks-top { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .ks-profiles { margin-bottom: 0; }
 }
 /* studio: custom colours as their own panel (selection, then colour) */
 .ks-custom { display: grid; gap: 22px; max-width: 460px; }
@@ -1602,27 +1602,13 @@ a.item { text-decoration: none; }
 .ks-paint .cdot { width: 30px; height: 30px; border-radius: 6px; }
 .ks-paint .cdot.add { border-radius: 6px; background: var(--field); border: 0; color: var(--text-2); }
 .ks-paint .cdot.on { box-shadow: 0 0 0 2px var(--bg-bottom), 0 0 0 3.5px var(--accent-hi); }
-/* studio: user profile in the left column */
-.ks-top.solo { grid-template-columns: minmax(0, 1fr); }
-.ks-user .pmenu { width: 100%; }
-.ks-user .pmenu > button { width: 100%; justify-content: space-between; }
-.ks-user .pmenu .menu { left: 0; right: auto; min-width: 100%; }
-.ks-user + .ks-ph { margin-top: 10px; }
 /* studio tiles: own line symbols (static/ui/js/fxicons.js) */
 .ks-ic { display: grid; place-items: center; width: 22px; height: 22px; background: none; -webkit-mask: none; mask: none; opacity: 1; color: var(--text-2); }
 .ks-ic .fxi { width: 20px; height: 20px; }
 .ks-tile:hover .ks-ic { color: var(--text); }
 .ks-tile[aria-checked="true"] .ks-ic { color: var(--accent-hi); }
 
-/* Key assignment, "Studio" view: changed keys beside the keyboard, categories + choices below -------- */
-.ka-changed { display: grid; gap: 2px; }
-.ka-ch { display: flex; align-items: center; border-radius: 5px; }
-.ka-ch:hover, .ka-ch.sel { background: var(--field); }
-.ka-ch:hover .mc-x, .ka-ch.sel .mc-x { opacity: 1; }
-.ka-chk { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
-.ka-chk kbd { flex: none; min-width: 26px; padding: 2px 6px; border-radius: 4px; background: var(--field); font: inherit; font-size: 12px; text-align: center; color: var(--text); }
-.ka-ch.sel .ka-chk kbd { background: var(--accent-soft); color: var(--accent-hi); }
-.ka-chk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Key assignment, "Studio" view: changed keys under the keyboard, categories + choices below -------- */
 .ka-bottom { grid-template-columns: 210px minmax(0, 1fr); gap: 0 32px; }
 .ka-head { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 18px; font-size: 13px; }
 .ka-key { min-width: 34px; padding: 4px 10px; border-radius: 5px; background: var(--accent-soft); color: var(--accent-hi); font: inherit; font-size: 13px; font-weight: 500; text-align: center; }
@@ -1734,12 +1720,9 @@ a.item { text-decoration: none; }
 .about a { color: var(--text-2); text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; transition: color .2s var(--ease); }
 .about a:hover { color: var(--text); text-decoration-color: var(--muted); }
 
-/* Device category artwork is a placeholder until a model drawing exists. */
-.device-art { grid-column: 1 / -1; margin: 0 auto 8px; display: grid; justify-items: center; gap: 6px; color: var(--muted); }
-.device-art .ico { width: 76px; height: 76px; stroke-width: .8; }
-.device-art img { width: min(220px, 65vw); height: auto; }
-.device-art img.device-art-lines { width: min(560px, 90vw); opacity: .62; }
-.device-art figcaption { font-size: 12px; }
+/* device tab: a small symbol of the kind of device (the drawings live on the other tabs) */
+.dev-symbol { grid-column: 1 / -1; justify-self: center; display: grid; place-items: center; margin: 4px auto 6px; color: var(--text-2); }
+.dev-symbol .ico { width: 34px; height: 34px; stroke-width: 1.3; }
 .device-preview { display: block; width: min(660px, 100%); height: auto; margin: 0 auto; }
 .device-preview-svg > svg { display: block; width: 100%; height: auto; }
 .device-preview-svg .art-light { fill: none; stroke: currentColor; stroke-width: var(--art-width); stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px currentColor); pointer-events: none; }
@@ -1781,14 +1764,17 @@ a.item { text-decoration: none; }
 .al-stage[data-art="lt100"] { width: auto; height: 430px; max-width: 100%; }
 .al-stage[data-art-buttons] { width: auto; height: 420px; max-width: 100%; }
 .al-stage[data-art-buttons] text { font-family: inherit; }
-.acc-page > .hero .al-stage { width: auto; height: 380px; max-width: 100%; }
-.acc-page > .hero .al-stage > svg { max-height: none; }
+.acc-stage .al-stage { width: auto; height: 380px; max-width: 100%; }
+.acc-stage .al-stage > svg { max-height: none; }
 .al-lines { fill: color-mix(in srgb, var(--text) 62%, transparent); }
 .al-glow { fill: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke-width: 10; pointer-events: none; }
 .al-glow.al-open { fill: none; stroke-width: 12; }
 .al-off .al-glow { display: none; }
 .al-text { fill: color-mix(in srgb, var(--zc, #6b6e76) 70%, #1c1d20); font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: bounding-box; }
 .al-off .al-text { fill: #6b6e76; }
+/* the click area around a letter: 24 px on screen whatever the size of the drawing */
+.al-pad { fill: none; stroke: transparent; stroke-width: 24px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: stroke; }
+.al-zone:not(.click) .al-pad { pointer-events: none; }
 .al-hit { fill: transparent; stroke: transparent; stroke-width: 6; }
 .al-hit.al-open { fill: none; stroke-width: 18; pointer-events: stroke; }
 .al-zone.click { cursor: pointer; }

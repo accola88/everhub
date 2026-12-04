@@ -5,7 +5,7 @@ import { post } from '../api.js';
 import { refreshDevice } from '../app.js';
 import { CSS_COMMON } from './omega-common.js';
 import { KEYSET_CSS } from './omega-sys.js';
-import { head } from './device.js';
+import { head, deviceSymbol } from './device.js';
 import { has, prof, sorted } from './envision-common.js';
 
 const row = (label, ctl, sub = '') => ui.set(esc(label), ctl, esc(sub));
@@ -66,6 +66,7 @@ export function renderSystem({ dev, d }) {
   ];
   const page = mount(`env-${dev.serial}-device`, `
     ${head(dev)}
+    ${deviceSymbol(dev)}
     <div class="om-system">
       ${settings(dev, d)}
       ${group(t('om.g.info'), info, t('om.fwHint'))}

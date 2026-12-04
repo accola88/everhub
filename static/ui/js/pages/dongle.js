@@ -3,9 +3,9 @@
 // receivers have their own pages (omega.js / sabre.js).
 import { $, esc, ui, mount, act } from '../core.js';
 import { t } from '../i18n.js';
-import { post } from '../api.js';
+import { post, productName } from '../api.js';
 import { store, refreshDevice } from '../app.js';
-import { head } from './device.js';
+import { head, deviceSymbol } from './device.js';
 
 const has = (dev, m) => (dev.methods || []).includes(m);
 const sorted = (map) => Object.entries(map || {}).sort((a, b) => a[0] - b[0]);
@@ -29,12 +29,13 @@ export function render({ dev }) {
   // paired devices: id (product id), product, serial; a device with its own page gets a link
   const paired = hasPaired(d) ? Object.entries(d.PairedDevices).sort((a, b) => a[0] - b[0]) : null;
   const pairedRow = ([id, p]) => {
-    const serial = p?.serial ?? p?.Serial ?? '', name = p?.product ?? p?.Product ?? '';
+    const serial = p?.serial ?? p?.Serial ?? '', name = productName(p?.product ?? p?.Product ?? '');
     const own = serial && store.devices.find((x) => x.serial === serial && !x.hidden);
     return ui.set(esc(name || `ID ${id}`), `<span class="ro">${esc(serial)}</span>${own ? `<a class="btn small" href="#/d/${encodeURIComponent(serial)}">${esc(t('ov.open'))}</a>` : ''}`, `ID ${esc(id)}`);
   };
   mount(`dongle-${dev.serial}`, `
     ${head(dev)}
+    ${deviceSymbol(dev)}
     <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
       <h2 class="section-title">${t('nav.device')}</h2>
       <div class="set-list">${rows.join('')}</div>

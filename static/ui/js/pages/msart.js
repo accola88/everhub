@@ -77,6 +77,7 @@ const lines = (uid, data) => {
 /* ------------------------------------------------------------- buttons ------------------------------------------------------------- */
 // { svg, vb, parts, callouts, rest, from } in the shape of mouse-studio's DRAWINGS entries: parts = ids of the outline per button,
 // callouts = line points and label side per button. ka = KeyAssignment, label(key) = { name, text } (for the size of the labels).
+const STRIPS = new Set(['wheelL', 'wheelR', 'fwdR', 'backR']);
 export function artKeys(data, art, ka, label) {
   const uid = `msa${++seq}`, taken = new Set(), parts = {}, items = [], rest = [];
   const [tx, ty, tw, th] = data.views.top, [sx, sy, sw, sh] = data.views.side;
@@ -89,17 +90,18 @@ export function artKeys(data, art, ka, label) {
     parts[key] = [`${uid}-${slot}`];
     items.push({ key, slot, part });
   });
-  // where the labels go: buttons left / right of the middle to their side, the wheel above, buttons in the middle (DPI, profile)
-  // to the side with fewer labels; in the side view up to two buttons above and below it (the line leaves the view and turns away
-  // from the other), more go to the columns left and right of it
+  // where the labels go: every button to the side it lies on (the left button always left, the right one right), the wheel above;
+  // only buttons right in the middle (DPI, profile behind the wheel) to the side with fewer labels; in the side view the buttons of the
+  // upper half get their labels above it, those of the lower half below it, the left ones of each half to the left, the others right
   const mid = tx + tw / 2, count = { l: 0, r: 0 };
   const top = items.filter((it) => it.part.view !== 'side'), side = items.filter((it) => it.part.view === 'side');
   const centre = [];
   top.forEach((it) => {
-    const [cx] = it.part.c;
+    const [cx] = it.part.at || it.part.c;
     if (it.part.side) { it.side = it.part.side; it.up = it.part.up; if (it.side in count) count[it.side]++; }
     else if (it.slot === 'wheel') it.side = items.some((o) => o.slot === 'tiltF') ? 'r' : 't';
-    else if (Math.abs(cx - mid) < tw * 0.12) centre.push(it);
+    else if (it.slot === 'left' || it.slot === 'right') count[it.side = it.slot === 'left' ? 'l' : 'r']++;
+    else if (Math.abs(cx - mid) < tw * 0.04) centre.push(it);
     else count[it.side = cx < mid ? 'l' : 'r']++;
     it.at = it.part.at || it.part.c;
   });
@@ -109,21 +111,22 @@ export function artKeys(data, art, ka, label) {
   [[upper, 't'], [lower, 'b']].forEach(([group, v]) => group.forEach((it, i) => {
     it.view = 'side';
     it.at = [it.part.c[0] - sx, it.part.c[1] - sy];
-    it.side = group.length > 2 ? (it.part.c[0] < sx + sw / 2 ? 'l' : 'r')
-      : v + (group.length === 2 ? (i ? 'r' : 'l') : (it.part.c[0] < sx + sw / 2 ? 'l' : 'r'));
+    it.side = v + ((group.length === 1 ? it.part.c[0] < sx + sw / 2 : i < group.length / 2) ? 'l' : 'r');
   }));
   const tilts = items.some((it) => it.part.arrow) ? 80 : 0;   // the arrows stand around the top view
-  const g = {
-    top: [tx - tilts, ty - tilts, tx + tw + tilts, ty + th + tilts], colL: tx - 80, colR: tx + tw + 80, elbowL: tx + 2, elbowR: tx + tw - 2,
-    side: { w: sw, top: -20, bot: sh + 20 }, at: [tx + tw + 160, ty + Math.round(th * 0.37)]
-  };
+  const g = { top: [tx - tilts, ty - tilts, tx + tw + tilts, ty + th + tilts], h: th, side: { w: sw, top: -20, bot: sh + 20 } };
   const lay = arrange(items, label, g);
   const L = lines(uid, { ...data, name: art.name });
   const face = (it) => `<path id="${uid}-${it.slot}" class="msa-face${it.part.arrow ? ' msa-arrow' : ''}" d="${it.part.d}"/>`;
+  // tilting the wheel and the buttons on the far side, seen from above, are often only a narrow strip in the drawing: they get a wider
+  // invisible target around them, on top of their (large) neighbours
+  const scale = lay.vb.maxW / lay.vb.w;
+  const hit = (list) => list.filter((it) => STRIPS.has(it.slot) && Math.min(it.part.box[2], it.part.box[3]) * scale < 8)
+    .map((it) => `<path class="msa-hit" data-mkey="${it.key}" d="${it.part.d}"/>`).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${lay.vb.x} ${lay.vb.y} ${lay.vb.w} ${lay.vb.h}" aria-hidden="true">
     <defs>${L.defs}</defs>
-    <g clip-path="url(#${uid}-top)">${L.rect}</g>${top.map(face).join('')}
-    <g transform="translate(${lay.x0 - sx} ${lay.y0 - sy})"><g clip-path="url(#${uid}-side)">${L.rect}</g>${side.map(face).join('')}</g>
+    <g clip-path="url(#${uid}-top)">${L.rect}</g>${top.map(face).join('')}${hit(top)}
+    <g transform="translate(${lay.x0 - sx} ${lay.y0 - sy})"><g clip-path="url(#${uid}-side)">${L.rect}</g>${side.map(face).join('')}${hit(side)}</g>
   </svg>`;
   return { svg, vb: lay.vb, parts, callouts: lay.callouts, rest, from: art.from };
 }
@@ -144,6 +147,11 @@ function tiltArrows([x, y, w, h]) {
 /* ---------------------------------------------------------- lighting zones ---------------------------------------------------------- */
 // The mouse with its zones, both views as drawn. list = [[key, zone name]] (key: the zone's index, or "DPIColor" / "SniperColor"),
 // names = { key: label }. Returns { svg, vb, keys } (keys = the zones that have a place), or null when no zone has one.
+// a round click area around a letter logo, 24 px on screen whatever the size of the drawing (the class sets the width):
+// the letter alone is a few pixels on some drawings. A dot drawn with a round cap: Chromium does not hit the stroke of a
+// circle that small
+export const letterPad = (cls, [x, y]) => `<path class="${cls}" d="M${x} ${y}h0.01"/>`;
+
 export function artLights(data, art, list, names) {
   const uid = `msl${++seq}`, keys = [];
   const [tx, ty, tw, th] = data.views.top, [sx, sy, sw, sh] = data.views.side;
@@ -154,7 +162,7 @@ export function artLights(data, art, list, names) {
     keys.push(String(key));
     const label = esc(names[key] || name || key);
     const inner = shapes.map((s) => (s.text
-      ? `<text class="msa-logo" x="${s.text[0]}" y="${s.text[1]}" font-size="${s.text[2]}">${esc(s.text[3] || 'L')}</text>`
+      ? `${letterPad('msa-pad', s.text)}<text class="msa-logo" x="${s.text[0]}" y="${s.text[1]}" font-size="${s.text[2]}">${esc(s.text[3] || 'L')}</text>`
       : `<path class="msa-glow" d="${s.d}" mask="url(#${uid}-m)"/><path class="msa-hit" d="${s.d}"/>`)).join('');
     zones += `<g class="msa-zone" data-zone="${esc(String(key))}" role="button" tabindex="0" aria-label="${label}"><title>${label}</title>${inner}</g>`;
   });
@@ -176,11 +184,13 @@ export const ART_CSS = `
   .ms-stage .msa-arrow { stroke: color-mix(in srgb, var(--text, #e6e7e9) 62%, transparent); stroke-width: 3; }
   .ms-stage .msa-face.changed { stroke: var(--accent); stroke-opacity: .6; }
   .ms-stage .msa-face.sel { stroke: var(--accent); stroke-opacity: 1; fill: var(--accent-soft); }
+  .ms-stage .msa-hit { fill: none; stroke: transparent; stroke-width: 12px; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
   /* a lit zone: its lines (outline and what is drawn inside) in the LED colour, muted against the dark page */
   .ms-stage .msa-glow { fill: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke-width: 10; }
   .ms-stage .msa-hit { fill: transparent; stroke: transparent; stroke-width: 5; }
   .ms-stage .msa-zone { cursor: pointer; }
   .ms-stage .msa-zone:hover .msa-hit, .ms-stage .msa-zone:focus-visible .msa-hit { stroke: rgba(255,255,255,.28); }
   .ms-stage .msa-zone:focus-visible { outline: none; }
+  .ms-stage .msa-pad { fill: none; stroke: transparent; stroke-width: 24px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: stroke; }
   .ms-stage .msa-logo { fill: color-mix(in srgb, var(--zc, #6b6e76) 70%, #1c1d20); font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
 `;

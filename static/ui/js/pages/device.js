@@ -1,11 +1,12 @@
 // Device header (name, battery, firmware, user-profile menu) and the generic "Device" settings page.
-import { $, $$, esc, ui, mount, toast, act, battIcon, heat, fmtT, tUnit } from '../core.js';
+import { $, $$, esc, ui, mount, toast, act, battIcon, heat, fmtT, tUnit, ICON } from '../core.js';
 import { t, tName, layoutName } from '../i18n.js';
 import { api, post } from '../api.js';
 import { store, refreshDevice } from '../app.js';
-import { deviceArt, bindDeviceArt } from './device-art.js';
 
 export const titleOf = (dev) => dev.product; // same as the classic sidebar
+// the device tab (firmware, serial ...) shows only a small symbol of the kind of device, the drawings belong to the other tabs
+export const deviceSymbol = (dev) => `<div class="dev-symbol" aria-hidden="true">${ICON[dev.category] || ICON.generic}</div>`;
 export const profileWrites = new Set();
 
 // the user profile menu of a device; in the header by default, a page may place it elsewhere (keyboard studio view)
@@ -52,8 +53,14 @@ function bindHead(dev) {
   if (pm.dataset.bound) return;
   pm.dataset.bound = '1';
   const menu = pm.nextElementSibling;
-  pm.addEventListener('click', (e) => { e.stopPropagation(); if (profileWrites.has(dev.serial)) return; menu.hidden = !menu.hidden; pm.setAttribute('aria-expanded', !menu.hidden); });
-  document.addEventListener('click', () => { menu.hidden = true; }, { once: true });
+  // the outside click is watched only while the menu is open: a listener added with every drawn head stayed on the document until
+  // the next click and kept the whole page it belonged to alive
+  const close = () => { menu.hidden = true; pm.setAttribute('aria-expanded', 'false'); };
+  pm.addEventListener('click', (e) => {
+    e.stopPropagation(); if (profileWrites.has(dev.serial)) return;
+    menu.hidden = !menu.hidden; pm.setAttribute('aria-expanded', String(!menu.hidden));
+    if (!menu.hidden) document.addEventListener('click', close, { once: true });
+  });
   menu.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b || profileWrites.has(dev.serial)) return;
     profileWrites.add(dev.serial);
@@ -106,12 +113,11 @@ export function render({ dev }) {
   Object.entries(d.RailVoltages || {}).sort((a, b) => a[0] - b[0]).forEach(([, r]) => rows.push(ui.set(`${t('dev.rail')} ${esc(r.Name)}`, `<span class="ro">${(+r.Value || 0).toFixed(2)} V</span>`)));
   mount(`device-${dev.serial}`, `
     ${head(dev)}
-    ${deviceArt(dev)}
+    ${deviceSymbol(dev)}
     <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
       <h2 class="section-title">${t('nav.device')}</h2>
       ${rows.length ? `<div class="set-list">${rows.join('')}</div>` : `<p class="empty-note">${t('generic.none')}</p>`}
     </section>`);
-  bindDeviceArt();
   let bt = null;
   $('[data-bright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
   $('[data-layout]')?.addEventListener('change', async (e) => { if (await act(post('/api/keyboard/layout', { deviceId: dev.serial, keyboardLayout: e.target.value }))) await refreshDevice(dev.serial); });

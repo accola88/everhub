@@ -3,7 +3,7 @@
 // (static/js/nexus.js, static/js/overview.js); everything comes from the device JSON or existing GET endpoints.
 import { $, $$, esc, ui, mount, act, toast, wireControls } from '../core.js';
 import { t, tName } from '../i18n.js';
-import { get, post, del } from '../api.js';
+import { get, post, del, productName } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { head } from './device.js';
 import { croppedDrawing, drawingPreview, drawingSvg } from './device-art.js';
@@ -53,6 +53,7 @@ const TILE_TYPES = ['button', 'sensor', 'track', 'battery', 'clock'];
 
 let nx = null;   // editor state: { serial, id, draft, sel }
 async function renderNexus(dev, d) {
+  const route = location.hash;
   const p = prof(d), cat = catalog(d);
   const [stats, battery, macros, apps, svg] = await Promise.all([
     get('/api/stats/devices').then((r) => r.data || {}).catch(() => ({})),
@@ -61,6 +62,7 @@ async function renderNexus(dev, d) {
     get('/api/application/manualProfiles').then((r) => r.data || {}).catch(() => ({})),
     drawingSvg('icue-nexus')
   ]);
+  if (location.hash !== route) return;   // the readings came after a click elsewhere
   const housing = croppedDrawing(svg, '85 400 1390 350');
   // profile select: LCD profiles (not "default"), catalog layouts (not media-control, it is an LCD profile), sensors
   const lcdProfiles = sorted(d.LCDProfiles?.profiles).filter(([id]) => id !== 'default').map(([id, x]) => [id, id === 'media-control' && cat[id] ? cat[id].name : x.name]);
@@ -117,7 +119,7 @@ async function renderNexus(dev, d) {
         ${custom ? `<button type="button" class="btn danger" data-n-del>${t('nexus.delete')}</button>` : ''}
       </div>`)}`);
   const rerender = () => renderNexus(dev, store.data[dev.serial]);
-  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); nx.draft = null; rerender(); };
+  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); nx.draft = null; if (location.hash === route) rerender(); };
   $('[data-nmode]').addEventListener('change', async (e) => {
     if (!await act(post('/api/lcd/profile', { deviceId: dev.serial, profile: e.target.value }))) return;
     if (cat[e.target.value]) { nx.id = e.target.value; }
@@ -344,8 +346,8 @@ async function widgetForm(dev, widgetId) {
     tempSources: [[JSON.stringify(['cpu', '', 0]), 'CPU'], [JSON.stringify(['gpu', '', 0]), 'GPU'], ...chans((x) => x.TemperatureString).map(([s, ch, x]) => [JSON.stringify(['device', s, ch]), `${x.Device} / ${s} / ${ch}${x.Label ? ` (${x.Label})` : ''}`])],
     deviceTemps: chans((x) => x.TemperatureString).map(([s, ch, x]) => [JSON.stringify([s, ch]), `${x.Device} / ${s} / ${ch}${x.Label ? ` (${x.Label})` : ''} — ${x.TemperatureString}`]),
     deviceRpms: chans((x) => x.Speed).map(([s, ch, x]) => [JSON.stringify([s, ch]), `${x.Device} / ${s} / ${ch}${x.Label ? ` (${x.Label})` : ''} — ${x.Speed}`]),
-    coolingDevices: [['', t('xe.selectSensor')], ...sorted(stats).map(([s, x]) => [s, `${x.Product || Object.values(x.Devices || {})[0]?.Device || s} / ${s}`])],
-    profileDevices: [['', t('xe.selectDevice')], ...Object.entries(devices).filter(([, x]) => Object.keys(x.GetDevice?.userProfiles || {}).length).map(([s, x]) => [s, x.Product || s])]
+    coolingDevices: [['', t('xe.selectSensor')], ...sorted(stats).map(([s, x]) => [s, `${productName(x.Product) || Object.values(x.Devices || {})[0]?.Device || s} / ${s}`])],
+    profileDevices: [['', t('xe.selectDevice')], ...Object.entries(devices).filter(([, x]) => Object.keys(x.GetDevice?.userProfiles || {}).length).map(([s, x]) => [s, productName(x.Product) || s])]
   };
   // value shown: stored value, else the classic default (null, empty colour/select, or 0 below a positive minimum)
   const valueOf = (f) => {

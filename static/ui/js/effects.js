@@ -306,8 +306,15 @@ export function bindEffectCard(root, serial, id, p, onChange = null, stage = nul
         h.addEventListener('click', () => {
           if (moved) return;
           picker.value = rgbToHex(p.gradients[k]);
-          const done = () => { p.gradients[k] = { ...p.gradients[k], ...hexToRgb(picker.value), brightness: p.gradients[k].brightness || 1 }; picker.removeEventListener('change', done); redraw(); save(); };
-          picker.addEventListener('change', done); picker.showPicker ? picker.showPicker() : picker.click();
+          // one handler at a time: a dialog closed without a choice must not leave its stop waiting for the next choice
+          // (it would take that colour too, or fail on a stop removed meanwhile)
+          picker.onchange = () => {
+            picker.onchange = null;
+            if (!p.gradients[k]) return;
+            p.gradients[k] = { ...p.gradients[k], ...hexToRgb(picker.value), brightness: p.gradients[k].brightness || 1 };
+            redraw(); save();
+          };
+          openPicker(picker);
         });
         h.addEventListener('dblclick', () => {
           if (Object.keys(p.gradients).length <= 2) return;
@@ -366,11 +373,25 @@ function slotsHtml(current) {
     <input type="color" class="cpicker" data-cpicker tabindex="-1" aria-hidden="true">`;
 }
 
-export function paintCard({ title, sub = '', color = '#ffffff', scopes = null, scope = null, applyLabel, applyAll = false }) {
+// opens the colour dialog of an <input type="color">; showPicker throws without a user activation (and is missing in older
+// browsers): then the plain click, which the browser ignores in that case, instead of an uncaught error
+const openPicker = (input) => { try { input.showPicker(); } catch { input.click(); } };
+
+// brightness of the colour (brightness: true): the colour that goes out is the chosen one dimmed to this share, so it works with every
+// driver (a dimmer colour is a dimmer LED). The level stays for the session, the next colour keeps it.
+let paintLevel = 100;
+const dimHex = (hex, level) => {
+  if (level >= 100) return hex;
+  const n = parseInt(String(hex).slice(1), 16), f = level / 100;
+  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c * f).toString(16).padStart(2, '0')).join('');
+};
+
+export function paintCard({ title, sub = '', color = '#ffffff', scopes = null, scope = null, applyLabel, applyAll = false, brightness = false }) {
   return `
-    <div class="paint-head"><span class="paint-chip" style="background:${color}" data-paint-chip></span>
+    <div class="paint-head"><span class="paint-chip" style="background:${brightness ? dimHex(color, paintLevel) : color}" data-paint-chip></span>
       <div><h3>${esc(title)}</h3>${sub ? `<span class="small">${esc(sub)}</span>` : ''}</div></div>
     <div data-slots data-current="${color}">${slotsHtml(color)}</div>
+    ${brightness ? `<div class="paint-bright" title="${esc(t('paint.brightnessHint'))}"><span class="paint-bright-l">${t('paint.brightness')}</span>${ui.slider(5, 100, paintLevel, t('paint.brightness'), ' %', 5, 'data-paint-bright')}</div>` : ''}
     ${scopes ? `<div class="paint-scope"><span class="group-label">${t('paint.applyTo')}</span>${ui.seg(scopes, scope, t('paint.applyTo'))}</div>` : ''}
     <button type="button" class="btn primary paint-apply" data-paint-apply>${esc(applyLabel || t('paint.apply'))}</button>
     ${applyAll ? `<button type="button" class="btn paint-apply" data-paint-apply-all>${t('paint.applyAll')}</button>` : ''}`;
@@ -381,11 +402,15 @@ export function bindPaintCard(root, onApply, onColor) {
   if (!box) return;
   let current = box.dataset.current;
   let scope = $('.paint-scope .seg button[aria-pressed="true"]', root)?.dataset.v;
-  const redraw = () => { box.innerHTML = slotsHtml(current); if (chip) chip.style.background = current; wire(); onColor?.(current, scope); };
+  const bright = $('[data-paint-bright]', root);
+  const out = () => (bright ? dimHex(current, paintLevel) : current);   // the colour that goes out
+  const redraw = () => { box.innerHTML = slotsHtml(current); if (chip) chip.style.background = out(); wire(); onColor?.(out(), scope); };
+  bright?.addEventListener('input', () => { paintLevel = +bright.value; if (chip) chip.style.background = out(); onColor?.(out(), scope); });
+  // one handler at a time: a dialog closed without a choice must not leave its slot waiting for the next choice
   const pick = (start, onPick) => {
     const p = $('[data-cpicker]', box); p.value = start;
-    const done = () => { onPick(p.value); p.removeEventListener('change', done); };
-    p.addEventListener('change', done); p.showPicker ? p.showPicker() : p.click();
+    p.onchange = () => { p.onchange = null; onPick(p.value); };
+    openPicker(p);
   };
   function wire() {
     $$('[data-cdot]', box).forEach((b) => {
@@ -394,8 +419,8 @@ export function bindPaintCard(root, onApply, onColor) {
       b.addEventListener('click', () => {
         current = list[+i];
         $$('[data-cdot]', box).forEach((o) => o.classList.toggle('on', o === b));
-        if (chip) chip.style.background = current;
-        onColor?.(current, scope);
+        if (chip) chip.style.background = out();
+        onColor?.(out(), scope);
       });
       b.addEventListener('dblclick', () => pick(list[+i], (c) => { list[+i] = c; current = c; saveSlots(); redraw(); }));
     });
@@ -406,7 +431,7 @@ export function bindPaintCard(root, onApply, onColor) {
     }));
   }
   wire();
-  $('.paint-scope .seg', root)?.addEventListener('segchange', (e) => { scope = e.detail; onColor?.(current, scope); });
-  $('[data-paint-apply]', root)?.addEventListener('click', () => onApply(current, scope));
-  $('[data-paint-apply-all]', root)?.addEventListener('click', () => onApply(current, 'all'));
+  $('.paint-scope .seg', root)?.addEventListener('segchange', (e) => { scope = e.detail; onColor?.(out(), scope); });
+  $('[data-paint-apply]', root)?.addEventListener('click', () => onApply(out(), scope));
+  $('[data-paint-apply-all]', root)?.addEventListener('click', () => onApply(out(), 'all'));
 }

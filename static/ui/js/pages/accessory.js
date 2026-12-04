@@ -91,9 +91,8 @@ async function renderLight(dev, d, focusArea = false) {
   const editor = has(dev, 'UpdateRgbProfileData') ? peripheralEffectCard(fx, profiles[fx], true) : '';
   mount(`acc-${dev.serial}`, `
     ${head(dev, canFx ? viewSwitchHtml() : '')}${clusterBanner(dev)}
-    ${art?.html || ''}
+    ${art || all.length ? `<div class="acc-stage">${all.length ? zoneFields(model, all, sel?.z, colorOf) : ''}${art?.html || ''}</div>` : ''}
     <section class="rgb-controls">
-      ${all.length ? `<div class="acc-workspace">${zoneFields(model, all, sel?.z, colorOf)}</div>` : ''}
       ${canFx || bright ? `<h2 class="section-title">${t('nav.light')}</h2>
       <div class="set-list">
         ${canFx ? viewPicker(choices, fx || '', t('light.effect'), 'data-afx', { hint: t('acc.fxHint') }) : ''}

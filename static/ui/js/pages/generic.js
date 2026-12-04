@@ -2,14 +2,13 @@
 import { esc, ui, mount } from '../core.js';
 import { t } from '../i18n.js';
 import { store } from '../app.js';
-import { head } from './device.js';
-import { deviceArt, bindDeviceArt } from './device-art.js';
+import { head, deviceSymbol } from './device.js';
 
 export function render({ dev }) {
   const d = store.data[dev.serial] || {};
   mount(`generic-${dev.serial}`, `
     ${head(dev)}
-    ${deviceArt(dev)}
+    ${deviceSymbol(dev)}
     <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
       <h2 class="section-title">${t('nav.device')}</h2>
       <div class="set-list">
@@ -18,5 +17,4 @@ export function render({ dev }) {
       </div>
       <p class="hint" style="padding:16px 14px 0">${t('generic.none')}</p>
     </section>`);
-  bindDeviceArt();
 }

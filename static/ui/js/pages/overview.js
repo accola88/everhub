@@ -5,7 +5,7 @@
 //   single sensors (LCD cooling blocks) and any other channel with temperature / speed / power values.
 import { $, $$, esc, heat, measuredHeat, chanHeatKind, mount, poll, act, ICON, fmtT, tUnit, balanceGrid } from '../core.js';
 import { t } from '../i18n.js';
-import { api, get, post, del } from '../api.js';
+import { api, get, post, del, productName } from '../api.js';
 import { store, go, refreshDevice } from '../app.js';
 import { sel } from './cooling.js';
 import { fanSvg, channelsOf, chName, tidyName, fanBoard, bindFanBoard, boardChannels, isArranging, updateSpin } from './shared.js';
@@ -158,7 +158,7 @@ async function openAddMenu(btn) {
   closeMenu();
   // same choice as the classic dashboard: visible devices that provide dashboard data
   const all = await get('/api/devices/').then((r) => r.devices || {}).catch(() => ({}));
-  const cand = Object.values(all).filter((d) => !d.Hidden && d.GetDevice).map((d) => ({ serial: d.Serial, product: d.Product }));
+  const cand = Object.values(all).filter((d) => !d.Hidden && d.GetDevice).map((d) => ({ serial: d.Serial, product: productName(d.Product) }));
   const cat = (s) => store.devices.find((d) => d.serial === s)?.category;
   const menu = document.createElement('div');
   menu.className = 'menu'; menu.setAttribute('role', 'menu');
