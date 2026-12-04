@@ -12,9 +12,11 @@ package scufomega
 
 import (
 	"OpenLinkHub/src/common"
+	"OpenLinkHub/src/logger"
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,9 +63,11 @@ const (
 
 // reply status codes
 const (
-	statusOK          = byte(0)
-	statusSessionLost = byte(2)
-	statusUnsupported = byte(3) // the device does not support the command
+	statusOK           = byte(0)
+	statusSessionLost  = byte(2)
+	statusUnsupported  = byte(3)  // the device does not support the command
+	statusNotConnected = byte(5)  // the target is not connected (a controller that is off, asleep or out of range)
+	statusSessionLimit = byte(32) // the device has no free session: sessions opened earlier are still open
 )
 
 const (
@@ -80,11 +84,16 @@ const (
 	shutdownWait = 2 * time.Second
 	// longest serial accepted for device ids and file names (the controller reports 16 characters)
 	maxSerialLen = 64
+	// highest session number (the frame header has four bits for it) and how often every session of a target may be
+	// ended when the device reports that no session is free
+	maxSessionId = 15
+	sweepEvery   = time.Minute
 )
 
 var (
 	sessionToken      = []byte{0x4f, 0x4c, 0x48, 0x42} // 4 byte client token sent when a session is opened ("OLHB")
 	errNoReply        = errors.New("no reply")
+	errNotConnected   = errors.New("not connected")
 	errInvalidSession = errors.New("invalid session")
 )
 
@@ -98,6 +107,16 @@ type statusError struct {
 func (e *statusError) Error() string {
 	return fmt.Sprintf("command %d failed with status %d", e.cmd, e.status)
 }
+
+// sessionError is the error of a command that ran in a session: no answer, or a status other than success. It names the
+// session, so the caller can give up exactly that one (dropFailed), not one another command opened meanwhile.
+type sessionError struct {
+	session byte
+	err     error
+}
+
+func (e *sessionError) Error() string { return e.err.Error() }
+func (e *sessionError) Unwrap() error { return e.err }
 
 // frame is one parsed protocol frame
 type frame struct {
@@ -221,8 +240,11 @@ type transport struct {
 	waitMu   sync.Mutex
 	waiting  chan *frame
 	waitKey  uint32
+	openMu   sync.Mutex // one session request at a time, so two commands never open two sessions for one target
 	sessMu   sync.Mutex
 	sessions map[byte]byte
+	stale    map[byte][]byte    // sessions given up here that the device may still hold, per target (see dropSession)
+	swept    map[byte]time.Time // when every session of a target was last ended after "no free session"
 	sources  map[byte]byte      // source id that works per target
 	lastOK   map[byte]time.Time // last answer per target (keep-alive only after 60 s of silence)
 	notify   func(f *frame)
@@ -239,6 +261,8 @@ func newTransport(dev hidIO, notify func(f *frame)) *transport {
 	return &transport{
 		dev:      dev,
 		sessions: make(map[byte]byte),
+		stale:    make(map[byte][]byte),
+		swept:    make(map[byte]time.Time),
 		sources:  make(map[byte]byte),
 		lastOK:   make(map[byte]time.Time),
 		notify:   notify,
@@ -427,13 +451,59 @@ func (t *transport) exchangeFrom(target, source, session byte, cmd uint16, paylo
 
 // session returns the session of a target, requesting one if needed
 func (t *transport) session(target byte) (byte, error) {
-	t.sessMu.Lock()
-	s, ok := t.sessions[target]
-	t.sessMu.Unlock()
-	if ok {
+	if s, ok := t.current(target); ok {
 		return s, nil
 	}
-	// the USB host id first, the BLE host id as fallback; the one that answers is kept for the target
+	t.openMu.Lock()
+	defer t.openMu.Unlock()
+	if s, ok := t.current(target); ok {
+		return s, nil // another command opened it meanwhile
+	}
+	r, err := t.openSession(target)
+	if err == nil && r.status == statusSessionLimit {
+		// the device still holds sessions that were given up here (the link broke, the service was stopped while the
+		// controller was away): end the known ones, else all of the target's, and when that freed one, ask once more
+		ended := t.releaseStale(target, -1)
+		if ended == 0 {
+			ended = t.sweep(target)
+		}
+		if ended > 0 {
+			logger.Log(logger.Fields{"target": target, "sessions": ended}).Info("SCUF OMEGA: ended sessions that were still open")
+			r, err = t.openSession(target)
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	if r.status != statusOK || len(r.data) < 1 {
+		switch r.status {
+		case statusSessionLimit:
+			return 0, fmt.Errorf("session refused: no free session (status %d)", r.status)
+		case statusNotConnected:
+			return 0, fmt.Errorf("session refused (status %d): %w", r.status, errNotConnected)
+		}
+		return 0, fmt.Errorf("session refused (status %d)", r.status)
+	}
+	s := r.data[0]
+	t.sessMu.Lock()
+	t.sessions[target] = s
+	t.sessMu.Unlock()
+	// the target answers again: end the sessions given up before, so they do not use up the device's sessions
+	t.releaseStale(target, int(s))
+	return s, nil
+}
+
+// current returns the open session of a target
+func (t *transport) current(target byte) (byte, bool) {
+	t.sessMu.Lock()
+	defer t.sessMu.Unlock()
+	s, ok := t.sessions[target]
+	return s, ok
+}
+
+// openSession requests a session: the USB host id first, the BLE host id as fallback; the one that answers is kept
+// for the target
+func (t *transport) openSession(target byte) (*reply, error) {
 	var r *reply
 	var err error
 	for _, source := range []byte{addrHost, addrHostBle} {
@@ -442,26 +512,120 @@ func (t *transport) session(target byte) (byte, error) {
 			t.sessMu.Lock()
 			t.sources[target] = source
 			t.sessMu.Unlock()
-			break
+			return r, nil
 		}
 	}
-	if err != nil {
-		return 0, err
-	}
-	if r.status != statusOK || len(r.data) < 1 {
-		return 0, fmt.Errorf("session refused (status %d)", r.status)
-	}
-	t.sessMu.Lock()
-	t.sessions[target] = r.data[0]
-	t.sessMu.Unlock()
-	return r.data[0], nil
+	return nil, err
 }
 
-// dropSession forgets the session of a target (after a "session lost" status or a session-ended notification)
+// dropSession gives up the session of a target here, when the receiver reports that the link changed. The device may
+// still hold the session, so its number is kept and the session is ended as soon as the target answers again
+// (releaseStale); otherwise every broken link would use up one of the device's sessions until none is left.
 func (t *transport) dropSession(target byte) {
 	t.sessMu.Lock()
+	defer t.sessMu.Unlock()
+	if s, ok := t.sessions[target]; ok {
+		t.giveUp(target, s)
+	}
+}
+
+// dropFailed gives up the session a failed command ran in (see dropSession), but only while it is still the session of
+// the target: another command may have opened a new one meanwhile. A command that failed before it had a session
+// (the request for one failed) gives nothing up.
+func (t *transport) dropFailed(target byte, err error) {
+	var se *sessionError
+	if !errors.As(err, &se) {
+		return
+	}
+	t.sessMu.Lock()
+	defer t.sessMu.Unlock()
+	if s, ok := t.sessions[target]; ok && s == se.session {
+		t.giveUp(target, s)
+	}
+}
+
+// giveUp moves the open session s of a target to the stale list; sessMu is held
+func (t *transport) giveUp(target, s byte) {
 	delete(t.sessions, target)
+	if !slices.Contains(t.stale[target], s) && len(t.stale[target]) < maxSessionId {
+		t.stale[target] = append(t.stale[target], s)
+	}
+}
+
+// sessionEnded forgets session s of a target that the device ended itself or no longer knows (nothing to end). The
+// frame header carries only the low four bits of a session. The target's current session is forgotten only when it is
+// that one: the end of a session given up before must not take the new one with it.
+func (t *transport) sessionEnded(target, s byte) {
+	t.sessMu.Lock()
+	defer t.sessMu.Unlock()
+	if cur, ok := t.sessions[target]; ok && cur&0x0f == s&0x0f {
+		delete(t.sessions, target)
+	}
+	t.stale[target] = slices.DeleteFunc(t.stale[target], func(id byte) bool { return id&0x0f == s&0x0f })
+}
+
+// releaseStale ends the sessions of a target that were given up here. keep (-1 for none) is the session just granted:
+// the device may hand out the number of an old session again, and then it is the new one. Releasing stops at the
+// first request without an answer; the rest is tried again the next time. It returns how many sessions the device
+// ended.
+func (t *transport) releaseStale(target byte, keep int) int {
+	t.sessMu.Lock()
+	ids := t.stale[target]
+	delete(t.stale, target)
 	t.sessMu.Unlock()
+	var left []byte
+	ended := 0
+	for i, id := range ids {
+		if int(id) == keep {
+			continue
+		}
+		// "ended" or "not known" (the device dropped it already) settle it; no answer or another status ("not
+		// connected": the controller went away meanwhile) leaves it for the next time
+		r, err := t.exchange(target, id&0x0f, cmdCloseSession, []byte{id})
+		if err != nil || (r.status != statusOK && r.status != statusSessionLost) {
+			left = ids[i:]
+			break
+		}
+		if r.status == statusOK {
+			ended++
+		}
+	}
+	if len(left) == 0 {
+		return ended
+	}
+	t.sessMu.Lock()
+	defer t.sessMu.Unlock()
+	for _, id := range left {
+		if int(id) != keep && !slices.Contains(t.stale[target], id) && len(t.stale[target]) < maxSessionId {
+			t.stale[target] = append(t.stale[target], id)
+		}
+	}
+	return ended
+}
+
+// sweep ends every session of a target; after a restart of the service the numbers of the sessions left open are not
+// known. It runs at most once per sweepEvery and target and stops at the first request
+// without an answer. It returns how many sessions the device ended.
+func (t *transport) sweep(target byte) int {
+	t.sessMu.Lock()
+	if time.Since(t.swept[target]) < sweepEvery {
+		t.sessMu.Unlock()
+		return 0
+	}
+	t.swept[target] = time.Now()
+	t.sessMu.Unlock()
+	ended := 0
+	// no session of the target is open here: sweep runs inside session() under openMu, after current() found none
+	for id := byte(1); id <= maxSessionId; id++ {
+		r, err := t.exchange(target, id, cmdCloseSession, []byte{id})
+		if err != nil {
+			break
+		}
+		if r.status == statusOK {
+			ended++
+		}
+	}
+	return ended
 }
 
 // command sends a command in the session of a target; one retry with a fresh session
@@ -473,16 +637,16 @@ func (t *transport) command(target byte, cmd uint16, args ...byte) ([]byte, erro
 		}
 		r, err := t.exchange(target, s&0x0f, cmd, args)
 		if err != nil {
-			return nil, err
+			return nil, &sessionError{session: s, err: err}
 		}
 		switch r.status {
 		case statusOK:
 			return r.data, nil
 		case statusSessionLost:
-			t.dropSession(target)
+			t.sessionEnded(target, s) // the device no longer knows it
 			continue
 		default:
-			return nil, &statusError{cmd: cmd, status: r.status}
+			return nil, &sessionError{session: s, err: &statusError{cmd: cmd, status: r.status}}
 		}
 	}
 	return nil, errInvalidSession
@@ -520,15 +684,18 @@ func (t *transport) keepAlive(target byte) error {
 	return err
 }
 
-// release ends the session of a target (best effort)
+// release ends the session of a target and the sessions given up before (best effort)
 func (t *transport) release(target byte) {
 	t.sessMu.Lock()
 	s, ok := t.sessions[target]
 	delete(t.sessions, target)
 	t.sessMu.Unlock()
 	if ok {
-		_, _ = t.exchange(target, s&0x0f, cmdCloseSession, []byte{s})
+		if _, err := t.exchange(target, s&0x0f, cmdCloseSession, []byte{s}); err != nil {
+			return // the target does not answer; the old sessions would not be ended either
+		}
 	}
+	t.releaseStale(target, -1)
 }
 
 // deviceInfo is the parsed reply to the device info command

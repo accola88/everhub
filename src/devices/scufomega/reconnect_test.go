@@ -46,15 +46,17 @@ func TestReceiverRetriesAfterFirstWakeWithoutSecondLinkEvent(t *testing.T) {
 	for _, failure := range []struct {
 		name string
 		cmd  uint16
+		// the probe of the wake asks once; "no free session" makes it end the old sessions and ask once more
+		wakeOpens, opens int
 	}{
-		{"session refused", cmdOpenSession},
-		{"device info refused", cmdGetDeviceInfo},
+		{"session refused", cmdOpenSession, 2, 3},
+		{"device info refused", cmdGetDeviceInfo, 1, 2},
 	} {
-		t.Run(failure.name, func(t *testing.T) { checkReceiverWakeRetry(t, failure.cmd) })
+		t.Run(failure.name, func(t *testing.T) { checkReceiverWakeRetry(t, failure.cmd, failure.wakeOpens, failure.opens) })
 	}
 }
 
-func checkReceiverWakeRetry(t *testing.T, firstFailure uint16) {
+func checkReceiverWakeRetry(t *testing.T, firstFailure uint16, wakeOpens, wantOpens int) {
 	t.Helper()
 	r, _, f := newFakeReceiver(t)
 	r.linkChanged = make(chan struct{}, 1)
@@ -77,7 +79,7 @@ func checkReceiverWakeRetry(t *testing.T, firstFailure uint16) {
 	// probe must have been caused by the notification. Wait for its reply to
 	// be processed before making the controller reachable on the same wake.
 	waitFor(t, "wake produced a controller probe", func() bool {
-		return len(f.commands(firstFailure)) == 1
+		return len(f.commands(firstFailure)) == wakeOpens
 	})
 	info, err := parseFrame(hx(t, "70 42 02 0b 01 0a 1c 1b 28 3a 55 44 33 22 11 09 02 12 b2 01 aa aa aa aa 03 01 53 04 ff ff ff 01 01 14 10 30 31 32 33 34 35 36 37 38 39 41 42 43 44 45 46 d0 bb"))
 	if err != nil {
@@ -95,7 +97,7 @@ func checkReceiverWakeRetry(t *testing.T, firstFailure uint16) {
 			opens++
 		}
 	}
-	if opens != 2 {
-		t.Fatalf("opened %d controller sessions, want one initial session and one fresh retry", opens)
+	if opens != wantOpens {
+		t.Fatalf("asked %d times for a controller session, want %d (the wake, then one fresh retry)", opens, wantOpens)
 	}
 }

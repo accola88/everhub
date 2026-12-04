@@ -34,6 +34,14 @@ type fakeHID struct {
 	answers map[uint32]fakeAnswer // target<<16 | command id
 	silent  map[uint16]bool       // commands that get no reply at all
 
+	// session model, only for targets with a limit (limitSessions): sessions are granted lowest number first up to the
+	// limit ("no free session" after that), end on request, and a command in a session the target does not hold gets
+	// "invalid session". away targets answer every command with "not connected" at once.
+	limits      map[byte]int
+	open        map[byte]map[byte]bool
+	away        map[byte]bool
+	closeNotice bool // a session ended on request is also announced with the session-ended notification
+
 	reading atomic.Int32 // readers inside ReadWithTimeout
 	writing atomic.Int32 // writers inside Write
 	closed  atomic.Bool  // Close of the real handle was simulated
@@ -41,7 +49,68 @@ type fakeHID struct {
 }
 
 func newFakeHID() *fakeHID {
-	return &fakeHID{replies: make(chan []byte, 64), refuse: map[uint16]bool{}, answers: map[uint32]fakeAnswer{}, silent: map[uint16]bool{}}
+	return &fakeHID{replies: make(chan []byte, 64), refuse: map[uint16]bool{}, answers: map[uint32]fakeAnswer{}, silent: map[uint16]bool{},
+		limits: map[byte]int{}, open: map[byte]map[byte]bool{}, away: map[byte]bool{}}
+}
+
+// limitSessions makes a target hold at most n sessions at a time
+func (f *fakeHID) limitSessions(target byte, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.limits[target] = n
+	f.open[target] = map[byte]bool{}
+}
+
+// holdSession marks a session as open on the target, as one left over from an earlier run
+func (f *fakeHID) holdSession(target, id byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.open[target][id] = true
+}
+
+// openSessions returns how many sessions the target holds
+func (f *fakeHID) openSessions(target byte) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.open[target])
+}
+
+// setAway makes a target unreachable (it keeps its sessions, like a controller that sleeps) or reachable again
+func (f *fakeHID) setAway(target byte, away bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.away[target] = away
+}
+
+// sessionReply answers the session model of a target; ok is false for targets without a limit
+func (f *fakeHID) sessionReply(target, session byte, cmd uint16, args []byte) (status byte, data []byte, ok bool) {
+	limit, limited := f.limits[target]
+	switch {
+	case !limited:
+		return 0, nil, false
+	case f.away[target]:
+		return 5, nil, true // not connected
+	case cmd == cmdOpenSession:
+		if len(f.open[target]) >= limit {
+			return statusSessionLimit, nil, true
+		}
+		for id := byte(1); id <= maxSessionId; id++ {
+			if !f.open[target][id] {
+				f.open[target][id] = true
+				return statusOK, append([]byte{id}, args...), true
+			}
+		}
+		return statusSessionLimit, nil, true
+	case cmd == cmdCloseSession:
+		if len(args) > 0 && f.open[target][args[0]] {
+			delete(f.open[target], args[0])
+			return statusOK, nil, true
+		}
+		return statusSessionLost, nil, true
+	case !f.open[target][session]:
+		return statusSessionLost, nil, true
+	}
+	return 0, nil, false // a command in an open session: the usual answers
 }
 
 // answer sets the reply of one target to one command: its status and data
@@ -92,21 +161,32 @@ func (f *fakeHID) Write(p []byte) (int, error) {
 		status = answer.status
 	}
 	silent := f.silent[cmd]
+	modelStatus, modelData, modelled := f.sessionReply(fr.target, fr.session, cmd, args)
 	f.mu.Unlock()
 	if silent {
 		return len(p), nil
 	}
 	reply := []byte{byte(cmd), byte(cmd >> 8), status}
-	if cmd == cmdOpenSession && status == 0 {
+	switch {
+	case modelled:
+		reply = append([]byte{byte(cmd), byte(cmd >> 8), modelStatus}, modelData...)
+	case cmd == cmdOpenSession && status == 0:
 		reply = append(reply, 1)
 		reply = append(reply, args...)
-	}
-	if answered && cmd != cmdOpenSession {
+	case answered && cmd != cmdOpenSession:
 		reply = append(reply, answer.data...)
 	}
 	report := make([]byte, reportSize)
 	copy(report, encodeFrame(addrHost, fr.target, fr.session, typeReply, reply))
 	f.replies <- report
+	f.mu.Lock()
+	notice := f.closeNotice && modelled && cmd == cmdCloseSession && modelStatus == statusOK
+	f.mu.Unlock()
+	if notice {
+		ended := make([]byte, reportSize)
+		copy(ended, encodeFrame(addrHost, fr.target, args[0], typeNotification, []byte{byte(evtSessionEnded), byte(evtSessionEnded >> 8)}))
+		f.replies <- ended
+	}
 	return len(p), nil
 }
 
