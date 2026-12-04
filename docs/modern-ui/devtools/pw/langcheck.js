@@ -9,13 +9,16 @@ const BASE = ORIGIN + '/ui/';
 const LANGS = (process.argv[2] || 'de_DE,fr,pt_BR,hr,ru,se_SV,es,it,nl,pl,tr,cs,uk,zh_CN,ja,ko').split(',');
 const WIDTHS = (process.argv[3] || '1100,1440').split(',').map(Number);
 const DEVICES = [...(process.env.HUB_SERIAL ? [REAL_HUB] : []), ...(process.env.K100_SERIAL ? [REAL_K100, 'i2c8'] : []), 'test-lsh', 'sabre-test', 'omega-test', 'omega-rx', 'capture-test', 'test-psu', 'test-xc7', 'test-lt100', 'test-cduo', 'test-k100airw',
-  'kb-k70max', 'm-m75w', 'm-scimitarrgbelite', 'p5-hs80maxw', 'p5-scufenvisionprow', 'p5-mm700', 'p5-st100', 'p5-nexus', 'p5-xeneonedge'];
+  'kb-k70max', 'm-m75w', 'm-scimitarrgbelite', 'm-nightsabrew', 'm-darkstarw', 'p5-hs80maxw', 'p5-scufenvisionprow', 'p5-mm700', 'p5-st100', 'p5-nexus', 'p5-xeneonedge'];
 
 async function check(p) {
   return p.evaluate(() => {
     const out = []; const vw = document.documentElement.clientWidth;
     if (document.documentElement.scrollWidth > vw + 1) out.push('horizontal scroll');
+    // shapes inside a drawing count by their svg: the svg cuts off what lies outside its view (the line-art masks are larger)
+    const cut = (el) => { let top = el.ownerSVGElement; while (top?.ownerSVGElement) top = top.ownerSVGElement; return top && getComputedStyle(top).overflow !== 'visible'; };
     document.querySelectorAll('#main *, #nav *, #nav-tools *').forEach((el) => {
+      if (cut(el)) return;
       const r = el.getBoundingClientRect();
       if (r.width && r.right > vw + 1 && getComputedStyle(el).position !== 'fixed' && !el.closest('.kb-host')) out.push('overflow: ' + (el.className || el.tagName) + ' "' + el.textContent.trim().slice(0, 25) + '"');
     });

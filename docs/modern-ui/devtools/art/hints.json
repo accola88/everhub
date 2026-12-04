@@ -2,7 +2,8 @@
  "galleon-100-sd": {
   "src": "Tastaturen/GALLEON 100 SD.svg",
   "layout": "iso", "alt": "derive",
-  "leds": {"top": [[295, 334, 1515, 334]]}
+  "leds": {"top": [[295, 334, 1515, 334]]},
+  "inactive": [[1540, 300, 260, 490]]
  },
  "k100": {
   "src": "Tastaturen/K100 rgb.svg",
@@ -80,7 +81,7 @@
  },
  "k70-mk2": {
   "src": "Tastaturen/k70mk2.svg",
-  "alt": {"src": "Tastatur ISO/K70-MK.2.svg", "caps": []},
+  "alt": {"src": "Tastatur ISO/K70-MK.2.svg", "caps": [], "wheel": [1720, 253, 94, 46]},
   "caps": [[510, 284, 52, 35, "button"]]
  },
  "k70-pro": {

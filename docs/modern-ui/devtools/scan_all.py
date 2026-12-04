@@ -10,6 +10,7 @@ usage: python3 scan_all.py BASE [WORKERS] [VIEWS] [OUT.json]
   VIEWS    comma list of compact,studio (default both)
 env: ONLY_SEC=lcd,keys   only these sections;  ONLY_DEV=serial1,serial2   only these devices
 Note: switching the view writes the layout key viewStyle of BASE. Never point it at the installed service (27003).
+Only the placeholder devices of GET /__fakes are opened: the real devices the dev server shows are never opened.
 LCD sections on the devserver need the LCD harness on 27011 (lcdharness/run.sh -upstream off)."""
 import asyncio, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 import aiohttp
@@ -119,6 +120,16 @@ async def main():
     devs = {d['serial']: d for d in json.load(urllib.request.urlopen(BASE + '/api/ui/devices'))['data']}
     only_sec = set(filter(None, os.environ.get('ONLY_SEC', '').split(',')))
     only_dev = set(filter(None, os.environ.get('ONLY_DEV', '').split(',')))
+    # only placeholder devices: a page of a real device the dev server shows would read that device through the installed
+    # service (the SCUF OMEGA page even starts its live stream). The 'cluster' pseudo device is a page of its own.
+    try:
+        fakes = set(json.load(urllib.request.urlopen(BASE + '/__fakes'))['serials'])
+    except Exception:
+        raise SystemExit('BASE has no /__fakes: run the scan against a dev server with DEVFAKES=1')
+    allowed = fakes | {'cluster'}
+    skipped = sorted(s for s in devs if s not in allowed)
+    if skipped:
+        print(f'not opened (real devices of the installed service): {len(skipped)}', flush=True)
     results = []
     async with aiohttp.ClientSession() as s:
         tabs = [Tab(9340 + i) for i in range(WORKERS)]
@@ -136,7 +147,7 @@ async def main():
                             break
                         await t.drain(0.5)
                 pairs = await tabs[0].ev(PAIRS) or []
-                pairs = [p for p in pairs if (not only_sec or p[1] in only_sec) and (not only_dev or p[0] in only_dev)]
+                pairs = [p for p in pairs if p[0] in allowed and (not only_sec or p[1] in only_sec) and (not only_dev or p[0] in only_dev)]
                 # pages that are not a device section: (None, hash)
                 pages = [] if only_sec or only_dev else [(None, h) for h in ['#/', *[f'#/settings/{x}' for x in SETTINGS], '#/macros', '#/apps', '#/cluster']]
                 print(f'{view}: {len(pairs)} device sections, {len(pages)} other pages', flush=True)

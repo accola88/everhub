@@ -4,7 +4,8 @@
     static/ui/img/art/<name>.webp   white lines on transparent, 2048 px wide (tinted in the UI with a CSS/SVG mask)
     static/ui/img/art/<name>.json   size, crop, and every closed shape that can be a key cap:
         caps: [[x, y, w, h, ox, oy, ow, oh(, kind)], ...]   cap face + outer frame of the key; kind "round"
-              (button, knob) or "texture" (hatched roller / space bar) marks flat shapes without a frame
+              (button, knob) or "texture" (hatched roller / space bar) marks flat shapes without a frame; "flat" a
+              flat button whose face and the strip under it were joined (media keys)
         iso:  [{"parts": [i, j], "d": "<outline>"}]          an L-shaped Enter split into two caps
         plus the extras of hints.json: wheel, dial ...; "flat": areas whose buttons have no frame of their own
         (a bar of media keys); "caps": flat shapes the detection misses (a lightly hatched space bar);
@@ -157,7 +158,7 @@ def analyse(png_path, hints):
     ids, inverse, counts = np.unique(lab, return_inverse=True, return_counts=True)
     inverse = inverse.reshape(H, Wd)
     caps, iso = [], []
-    found = []
+    found, bands = [], []
     for i, rid in enumerate(ids):
         if rid == 0 or counts[i] < 400:
             continue
@@ -167,6 +168,8 @@ def analyse(png_path, hints):
             continue                                  # the surrounding background
         w, h = int(x1 - x0 + 1), int(y1 - y0 + 1)
         fill = counts[i] / (w * h)
+        if w >= 25 and 5 <= h < 25 and fill > 0.8:
+            bands.append([int(x0), int(y0), w, h])    # a low strip: maybe the lower part of a flat button
         if w < 25 or h < 25 or w * h > Wd * H * 0.06:
             continue
         found.append((i, [int(x0), int(y0), w, h], fill))
@@ -220,6 +223,30 @@ def analyse(png_path, hints):
     for i, c in enumerate(out):
         if len(c) == 8 and i not in halves and any(j != i and j not in halves and overlaps(c[4:8], d[:4]) for j, d in enumerate(out)):
             out[i] = c[:4] + [c[0] - 2, c[1] - 2, c[2] + 4, c[3] + 4]
+    # a flat button: a shape lower than the keys of the rows (raised keys of a row all have about the same face). A
+    # strip right under its face with the same sides (the media keys of a K100) is part of the button, which then gets
+    # the box of the whole button and "flat".
+    # (a strip high enough to be a shape of its own is taken out of the shapes)
+    gone = set()
+    for i, c in enumerate(out):
+        x, y, w, h = c[:4]
+        if len(c) != 8 or i in halves or i in gone or h >= cap_h - 3:
+            continue
+        below = lambda b: abs(b[0] - x) <= 6 and abs(b[0] + b[2] - x - w) <= 6 and 0 < b[1] - (y + h) <= 10 and b[3] < h
+        strip = [(b, None) for b in bands if below(b)] + [(d[:4], j) for j, d in enumerate(out) if len(d) == 8 and j != i and j not in halves and below(d)]
+        if strip:
+            b, j = min(strip, key=lambda s: s[0][1])
+            h = b[1] + b[3] - y
+            out[i] = [x, y, w, h, x - 2, y - 2, w + 4, h + 4, 'flat']
+            if j is not None:
+                gone.add(j)
+    if gone:
+        keep = [i for i in range(len(out)) if i not in gone]
+        new = {old: n for n, old in enumerate(keep)}
+        out = [out[i] for i in keep]
+        for g in iso:
+            g['parts'] = [new[p] for p in g['parts']]
+        halves = {i for g in iso for i in g['parts']}
     # hatched areas (volume roller, textured space bar): dense lines, flat, no frame
     # (hints.json "caps": [x, y, w, h] a hatched area, [x, y, w, h, "button"] a flat button the tracing missed)
     for t in textures(line, cap_h) + hints.get('caps', []):
@@ -233,7 +260,8 @@ def analyse(png_path, hints):
     if hints.get('crop', 'keys') == 'keys' and out:
         # the picture ends with the case: the first line across most of the drawing below the keys (a wrist rest is
         # left out)
-        lowest = max(c[5] + c[7] for c in out if len(c) == 8)
+        cut = None
+        lowest = max(c[5] + c[7] for c in out if len(c) == 8 or c[8:] == ['flat'])
         long = lambda y: line[y].sum() > view[2] * 0.6
         y = lowest
         while y < H - 1 and long(y):            # the bottom edges of the key frames themselves
@@ -241,12 +269,47 @@ def analyse(png_path, hints):
         while y < H - 1 and not long(y):
             y += 1
         if y < H - 1:
-            while y + 1 < H and long(y + 1):
-                y += 1
+            # the case's bottom edge can be a few parallel lines (rim, rounded edge): the last of those close together
+            while True:
+                while y + 1 < H and long(y + 1):
+                    y += 1
+                nxt = next((y2 for y2 in range(y + 1, min(H, y + 32)) if long(y2)), None)
+                if nxt is None:
+                    break
+                y = nxt
+            cut = y
             bottom = min(bottom, y + 6)
+        else:
+            # no edge below the keys (the drawing ends with them): the lowest line closes the case
+            cut = int(ys.max())
     view[3] = bottom - view[1]
     return {'size': [Wd, H], 'view': view, 'caps': out, 'iso': iso, **{k: v for k, v in hints.items() if k not in ('src', 'view', 'caps', 'flat', 'crop', 'layout')},
-            **({'view': hints['view']} if 'view' in hints else {})}
+            **({'view': hints['view']} if 'view' in hints else {}), **({'_cut': cut} if hints.get('crop', 'keys') == 'keys' and out and cut and 'view' not in hints else {})}
+
+
+def close_bottom(png_path, cut):
+    """The picture ends at the case (the wrist rest is left out): nothing below the case's bottom edge, and side lines that went on
+    below it (case corners, the joint of the wrist rest) are closed by that edge, drawn across the whole width of the case."""
+    im = np.array(Image.open(png_path).convert('RGB'))
+    H = im.shape[0]
+    line = im.mean(axis=2) > 90
+    thick = 1
+    while thick < 4 and cut - thick >= 0 and line[cut - thick].sum() > line[cut].sum() * 0.6:
+        thick += 1
+    above = line[max(0, cut - 40):cut - thick + 1]
+    cols = np.nonzero(above.any(axis=0))[0]
+    # only where something is open: lines went on below the edge (cut off), or the drawing ends without a continuous edge
+    below = line[cut + 4:min(H, cut + 30)].any()   # (the edge itself may run on a few rows into its rounded corners)
+    edge = line[cut - thick + 1:cut + 1].any(axis=0)
+    span = edge[cols.min():cols.max() + 1].mean() if len(cols) else 1
+    im[cut + 1:H] = 0
+    if len(cols) and (below or span < 0.9):
+        x0, x1 = int(cols.min()), int(cols.max())
+        row = im[cut - thick + 1:cut + 1]
+        lit = row[line[cut - thick + 1:cut + 1]]
+        colour = np.median(lit, axis=0).astype(np.uint8) if len(lit) else np.array([235, 235, 235], np.uint8)
+        im[cut - thick + 1:cut + 1, x0:x1 + 1] = np.maximum(im[cut - thick + 1:cut + 1, x0:x1 + 1], colour)
+    Image.fromarray(im).save(png_path)
 
 
 def to_ansi(png_path, data, out_path):
@@ -255,7 +318,7 @@ def to_ansi(png_path, data, out_path):
     long Shift. The new keys are caps of the same drawing (Tab, the widest key of the home row, the short Shift)
     stretched in their straight middle, the ends with the bevels stay as drawn; every other key stays untouched."""
     im = np.asarray(Image.open(png_path).convert('RGB')).copy()
-    caps = [c[:8] for c in data['caps'] if len(c) == 8]
+    caps = [c[:8] for c in data['caps'] if len(c) == 8 or c[8:] == ['flat']]
     if not data['iso']:
         raise SystemExit('no L-shaped Enter in the drawing')
     top, bot = sorted((data["caps"][i][:8] for i in data['iso'][0]['parts']), key=lambda c: c[1])
@@ -345,6 +408,9 @@ def main():
     out_dir = os.path.join(repo, 'static', 'ui', 'img', 'art')
     os.makedirs(out_dir, exist_ok=True)
     def write(name, png, data):
+        cut = data.pop('_cut', None)
+        if cut:
+            close_bottom(png, cut)
         webp(png, os.path.join(out_dir, f'{name}.webp'))
         with open(os.path.join(out_dir, f'{name}.json'), 'w', encoding='utf-8') as f:
             json.dump(data, f, separators=(',', ':'))
