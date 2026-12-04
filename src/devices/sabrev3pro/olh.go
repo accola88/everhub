@@ -13,6 +13,7 @@ import (
 	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/inputmanager"
 	"OpenLinkHub/src/logger"
+	"OpenLinkHub/src/stats"
 	"errors"
 	"strconv"
 	"sync"
@@ -27,6 +28,7 @@ const (
 	productReceiver   = "CORSAIR SABRE v3 PRO WIRELESS USB Receiver"
 	monitorInterval   = 10 * time.Second
 	wirelessKeySuffix = "-W" // device key of the mouse behind a receiver: receiver serial + suffix
+	batteryDeviceType = 1    // the battery list's type of a mouse, like the other mouse drivers
 )
 
 // handle is the opened HID device: closing it is all this file needs (tests replace it)
@@ -74,6 +76,8 @@ type Device struct {
 	receiver             *Receiver // set behind a receiver: refreshing goes through it
 	dev                  handle    // wired mouse only: behind a receiver the receiver owns the handle
 	mutex                sync.Mutex
+	reportMu             sync.Mutex    // serialises the reports to the battery list (reportBattery)
+	batteryReported      batteryReport // what the battery list was last given; guarded by reportMu
 	instance             *common.Device
 	interval             time.Duration // how often the monitor reads the mouse
 	stopChan             chan struct{}
@@ -170,6 +174,7 @@ func newMouse(serial string, wired bool) *Device {
 
 // apply copies what ReadInfo returned into the mouse
 func (d *Device) apply(m *MouseInfo, pollingHz int, receiverFirmware string) {
+	defer d.reportBattery() // after the lock below is released
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	d.Firmware = m.Firmware
@@ -200,6 +205,31 @@ func (d *Device) setConnected(v bool) {
 	d.mutex.Lock()
 	d.Connected = v
 	d.mutex.Unlock()
+	d.reportBattery()
+}
+
+// batteryReport is what the battery list (stats) holds for the mouse: the XENEON EDGE and Nexus battery widgets, the
+// tray and the sidebar of the modern UI read it. The mouse has no charge state to give: the driver does not read it.
+type batteryReport struct {
+	level           int
+	connected, sent bool
+}
+
+// reportBattery gives the battery level and the connection of a mouse behind a receiver to the battery list when one of
+// them changed. On the cable the battery is not read (-1) and nothing is sent; the list knows a device only after its
+// first level. reportMu keeps two reports from passing each other (the list would keep the older one).
+func (d *Device) reportBattery() {
+	d.reportMu.Lock()
+	defer d.reportMu.Unlock()
+	d.mutex.Lock()
+	now := batteryReport{level: d.BatteryLevel, connected: d.Connected, sent: true}
+	d.mutex.Unlock()
+	if now.level < 0 || now == d.batteryReported {
+		return
+	}
+	d.batteryReported = now
+	stats.UpdateBatteryStats(d.Serial, d.Product, uint16(now.level), batteryDeviceType)
+	stats.UpdateDeviceConnectionStatus(d.Serial, now.connected)
 }
 
 // stopped reports whether a stop channel was closed

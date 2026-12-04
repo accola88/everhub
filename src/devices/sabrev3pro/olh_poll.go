@@ -173,6 +173,7 @@ func (e *errorLog) recovered() bool {
 
 // applyLive copies what ReadLive returned into the mouse: the active DPI stage and the battery
 func (d *Device) applyLive(l Live) {
+	defer d.reportBattery() // after the lock below is released
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	d.ActiveDPI = int(l.ActiveDPI)

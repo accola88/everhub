@@ -149,7 +149,8 @@ type Device struct {
 	stopOnce             sync.Once
 	exit                 atomic.Bool
 	lastBattery          time.Time
-	lastBatteryReported  int
+	reportMu             sync.Mutex                  // serialises the reports to the battery list (reportBattery)
+	batteryReported      batteryReport               // what the battery list was last given; guarded by reportMu
 	liveMu               sync.Mutex                  // serialises switching the live reports on and off (live.go)
 	liveBusy             atomic.Bool                 // a goroutine is switching the live reports on (live.go)
 	live                 liveState                   // live button reports for the UI (live.go)
@@ -375,13 +376,19 @@ func (r *Receiver) connectController() bool {
 			return r.controllerFound(info, revision)
 		}
 	}
-	// A timed-out device-info request leaves the old session cached in the
-	// transport. Open a fresh session on the next probe after a wake-up.
-	r.t.dropSession(addrGamepad)
-	// log each new reason once, the monitor retries every few seconds
+	// A probe without answer gives its session up, so the next probe after a wake-up opens a fresh one; the transport
+	// ends the old one once the controller answers again.
+	r.t.dropFailed(addrGamepad, err)
+	// log each new reason once, the monitor retries every few seconds; no answer (or "not connected") is what a
+	// controller that is off or asleep gives, anything else is worth a warning
 	if msg := err.Error(); msg != r.lastConnectError {
 		r.lastConnectError = msg
-		logger.Log(logger.Fields{"error": msg, "serial": r.Serial}).Warn("SCUF OMEGA controller not reachable through the receiver")
+		entry := logger.Log(logger.Fields{"error": msg, "serial": r.Serial})
+		if errors.Is(err, errNoReply) || errors.Is(err, errNotConnected) {
+			entry.Info("SCUF OMEGA controller not reachable through the receiver (off or asleep)")
+		} else {
+			entry.Warn("SCUF OMEGA controller not reachable through the receiver")
+		}
 	}
 	r.setControllerConnected(false)
 	return false
@@ -394,9 +401,10 @@ func (r *Receiver) controllerFound(info *deviceInfo, revision uint64) bool {
 	}
 	id := controllerId(info.Serial, r.Serial)
 	r.mutex.Lock()
+	// the link changed during the probe: the next probe decides (the change itself gave up the session of the old link;
+	// a session opened after it stays valid)
 	if revision != r.linkRevision {
 		r.mutex.Unlock()
-		r.t.dropSession(addrGamepad)
 		return false
 	}
 	ctrl := r.Controller
@@ -412,14 +420,18 @@ func (r *Receiver) controllerFound(info *deviceInfo, revision uint64) bool {
 	r.mutex.Lock()
 	if revision != r.linkRevision || r.exit.Load() {
 		r.mutex.Unlock()
-		r.t.dropSession(addrGamepad)
 		return false
 	}
 	ctrl.mutex.Lock()
 	ctrl.Connected, ctrl.StateLoading = true, true
 	ctrl.mutex.Unlock()
+	was := r.ControllerConnected
 	r.ControllerConnected = true
 	r.mutex.Unlock()
+	if !was {
+		logger.Log(logger.Fields{"serial": r.Serial, "controller": ctrl.Serial}).Info("SCUF OMEGA controller connected through the receiver")
+	}
+	ctrl.reportBattery() // the connection goes to the battery list now, not only with the next battery reading
 	// (re)register on every connect: the entry may have been replaced or removed by the cable instance
 	if r.register != nil {
 		r.register(ctrl.instance)
@@ -476,20 +488,30 @@ func reRegisterWireless(identity string) {
 		r.mutex.Unlock()
 		if !r.exit.Load() && connected && ctrl != nil && ctrl.identity() == identity && r.register != nil {
 			r.register(ctrl.instance)
+			// the cable instance reported the controller as gone under the same entry of the battery list
+			ctrl.reportBatteryAgain()
 		}
 	}
 }
 
 func (r *Receiver) setControllerConnected(v bool) {
 	r.mutex.Lock()
-	defer r.mutex.Unlock()
-	if !v && r.ControllerConnected {
+	lost := !v && r.ControllerConnected
+	if lost {
 		r.linkRevision++
 	}
 	r.ControllerConnected = v
 	if r.Controller != nil && !v {
 		r.Controller.setConnected(false)
 	}
+	r.mutex.Unlock()
+	if lost {
+		r.logDisconnected()
+	}
+}
+
+func (r *Receiver) logDisconnected() {
+	logger.Log(logger.Fields{"serial": r.Serial}).Info("SCUF OMEGA controller disconnected from the receiver")
 }
 
 // monitor keeps both sessions alive, notices a controller that went away or came back and polls the battery
@@ -523,7 +545,7 @@ func (r *Receiver) monitor() {
 		} else {
 			_ = r.t.keepAliveIfIdle(addrReceiver) // a lost receiver session is renewed by the next command
 			if err := r.t.keepAliveIfIdle(addrGamepad); err != nil {
-				r.t.dropSession(addrGamepad)
+				r.t.dropFailed(addrGamepad, err)
 				r.setControllerConnected(false)
 				delay = reconnectDelay
 			} else {
@@ -543,7 +565,7 @@ func (r *Receiver) onNotification(f *frame) {
 	id := uint16(f.payload[0]) | uint16(f.payload[1])<<8
 	data := f.payload[2:]
 	if id == evtSessionEnded {
-		r.t.dropSession(f.source)
+		r.t.sessionEnded(f.source, f.session)
 		return
 	}
 	if f.source == addrReceiver && id == evtLinkChanged {
@@ -551,11 +573,15 @@ func (r *Receiver) onNotification(f *frame) {
 		r.t.dropSession(addrGamepad)
 		r.mutex.Lock()
 		r.linkRevision++
+		lost := r.ControllerConnected
 		r.ControllerConnected = false
 		if r.Controller != nil {
 			r.Controller.setConnected(false)
 		}
 		r.mutex.Unlock()
+		if lost {
+			r.logDisconnected()
+		}
 		select {
 		case r.linkChanged <- struct{}{}:
 		default:
@@ -689,7 +715,7 @@ func InitWired(vendorId, productId uint16, key, path string) *common.Device {
 		}
 		nid := uint16(f.payload[0]) | uint16(f.payload[1])<<8
 		if nid == evtSessionEnded {
-			d.t.dropSession(f.source)
+			d.t.sessionEnded(f.source, f.session)
 			return
 		}
 		d.handleNotification(nid, f.payload[2:])
@@ -777,6 +803,7 @@ func (d *Device) setConnected(v bool) {
 		d.cal.reset()        // and without measured calibration steps
 	}
 	d.mutex.Unlock()
+	d.reportBattery()
 }
 
 // handleNotification processes a notification of the controller
@@ -844,12 +871,100 @@ func (d *Device) setBattery(b *battery) {
 	d.BatteryLevel = b.Level
 	d.Charging = b.Charging
 	d.lastBattery = time.Now()
-	report := d.lastBatteryReported != b.Level+1
-	d.lastBatteryReported = b.Level + 1
 	d.mutex.Unlock()
-	if report {
-		stats.UpdateBatteryStats(d.Serial, d.Product, uint16(b.Level), batteryDeviceType)
+	d.reportBattery()
+}
+
+// batteryReport is what the battery list (stats) holds for the controller: the XENEON EDGE and Nexus battery widgets,
+// the tray and the sidebar of the modern UI read it
+type batteryReport struct {
+	level, charging int
+	connected, sent bool
+}
+
+// batteryOwners: whether each running instance of a controller reaches it, by its entry in the battery list. The cable
+// and the receiver instance of one controller write the same entry (same serial); one that lost the controller must
+// not mark it gone while the other still reaches it.
+var (
+	batteryOwnersMu sync.Mutex
+	batteryOwners   = map[string]map[*Device]bool{}
+)
+
+// claimBatteryEntry records whether d reaches its controller and tells whether d's report may go to the list: always
+// while d reaches it, else only when no other instance of the controller does
+func claimBatteryEntry(d *Device, connected bool) bool {
+	batteryOwnersMu.Lock()
+	defer batteryOwnersMu.Unlock()
+	owners := batteryOwners[d.Serial]
+	if owners == nil {
+		owners = map[*Device]bool{}
+		batteryOwners[d.Serial] = owners
 	}
+	owners[d] = connected
+	if connected {
+		return true
+	}
+	for other, reaches := range owners {
+		if other != d && reaches {
+			return false
+		}
+	}
+	return true
+}
+
+// forgetBatteryEntry removes a stopped instance; one that still reached its controller would otherwise keep the entry
+func forgetBatteryEntry(d *Device) {
+	batteryOwnersMu.Lock()
+	defer batteryOwnersMu.Unlock()
+	if owners := batteryOwners[d.Serial]; owners != nil {
+		delete(owners, d)
+		if len(owners) == 0 {
+			delete(batteryOwners, d.Serial)
+		}
+	}
+}
+
+// reportBattery gives level, charge state and connection to the battery list when one of them changed. The list knows a
+// device only after its first level, so nothing is sent before the battery was read (-1). reportMu keeps two reports
+// from passing each other (the list would keep the older one).
+func (d *Device) reportBattery() {
+	d.reportMu.Lock()
+	defer d.reportMu.Unlock()
+	d.mutex.Lock()
+	now := batteryReport{level: d.BatteryLevel, charging: d.Charging, connected: d.Connected, sent: true}
+	d.mutex.Unlock()
+	if !claimBatteryEntry(d, now.connected) {
+		d.batteryReported = now // the other instance's report stands; reportBatteryAgain sends this one when it is wanted
+		return
+	}
+	if now.level < 0 || now == d.batteryReported {
+		return
+	}
+	d.batteryReported = now
+	stats.UpdateBatteryStats(d.Serial, d.Product, uint16(now.level), batteryDeviceType)
+	stats.UpdateBatteryChargeStatus(d.Serial, chargeStatus(now.charging))
+	stats.UpdateDeviceConnectionStatus(d.Serial, now.connected)
+}
+
+// reportBatteryAgain reports the state even when it did not change here: another instance of the same controller (the
+// cable one) wrote the same entry of the battery list meanwhile
+func (d *Device) reportBatteryAgain() {
+	d.reportMu.Lock()
+	d.batteryReported = batteryReport{}
+	d.reportMu.Unlock()
+	d.reportBattery()
+}
+
+// chargeStatus turns the controller's charge state (0 not charging, 1 charging, 2 fully charged; protocol.go) into the
+// codes of the battery list, which are those of the Corsair devices: 1 charging, 2 discharging, 3 fully charged
+func chargeStatus(charging int) uint8 {
+	switch charging {
+	case 1:
+		return 1
+	case 2:
+		return 3
+	}
+	return 2
 }
 
 // monitor keeps the session of a wired controller alive and polls the battery
@@ -1243,10 +1358,12 @@ func (d *Device) Stop() {
 	d.stopOnce.Do(func() { close(d.stopChan) })
 	d.liveStop()
 	if !d.Wired {
+		forgetBatteryEntry(d)
 		return // the receiver owns the transport
 	}
 	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Stopping device...")
 	d.setConnected(false)
+	forgetBatteryEntry(d)
 	d.t.release(addrGamepad)
 	// the reader and every command must be out of the handle before it is freed (a StopDirty may have done it already)
 	if d.handle.release(d.dev, d.t, d.Serial) {
@@ -1259,6 +1376,7 @@ func (d *Device) StopDirty() uint8 {
 	d.exit.Store(true)
 	d.stopOnce.Do(func() { close(d.stopChan) })
 	d.setConnected(false)
+	forgetBatteryEntry(d)
 	if d.Wired {
 		d.t.close()
 		if d.dev != nil {
