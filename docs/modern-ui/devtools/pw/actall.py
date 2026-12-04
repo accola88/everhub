@@ -179,6 +179,9 @@ HELPER = r"""(() => {
   };
   // the objects the test names (curves, groups, labels) must not collide between devices that are tested at the same time
   const suffix = () => ((location.hash.match(/#\/d\/([^/]+)/) || location.hash.match(/#\/(\w+)/) || [])[1] || 'x').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+  // a running number first (a short maxLength keeps it): two renamed channels of one device must not end up with the same name,
+  // the controls that carry the name in their label would be taken for one
+  const nextEvt = () => { const n = +(sessionStorage.getItem('__evtN') || 0) + 1; sessionStorage.setItem('__evtN', n); return n; };   // survives the reloads of a page
   const clickEl = (b) => { b.scrollIntoView({ block: 'center' }); b.click(); };
   // operate control `key`; target undefined: another value is chosen. returns {ok, from, to, note}
   T.act = (key, target) => {
@@ -209,7 +212,7 @@ HELPER = r"""(() => {
       }
       case 'text': {
         let v = target;
-        if (v === undefined) { const cur = el.value; v = /^-?\d+$/.test(cur) ? String(+cur + 50) : 'Evt' + suffix(); if (el.maxLength > 0) v = v.slice(0, el.maxLength); if (v === cur) v = cur + '1'; }
+        if (v === undefined) { const cur = el.value; v = /^-?\d+$/.test(cur) ? String(+cur + 50) : 'Evt' + nextEvt() + suffix(); if (el.maxLength > 0) v = v.slice(0, el.maxLength); if (v === cur) v = cur + '1'; }
         el.scrollIntoView({ block: 'center' }); el.focus(); setNative(el, v); fire(el, 'input', 'change');
         for (const t of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
         return done(v);
@@ -461,8 +464,12 @@ class Tab:
 # ---------------------------------------------------------------------------------------------------------------------------------
 # per page
 # ---------------------------------------------------------------------------------------------------------------------------------
+# controls whose label carries a name the test typed itself (a renamed fan: "Evt3testcc · Effekt"): the label is only theirs after the rename,
+# so the value seen first is not the one the page started with and they are neither put back nor compared (the control under its first
+# label, and the "all" controls, restore the state)
+TYPED = re.compile(r'Evt\d+')
 # value controls that are page state only (nothing to send): the settings table's page size, the filter fields of lists, drafts of the curve editor
-LOCAL_OK = re.compile(r'^(select\|(size|lcdTarget|hwPick|ntTarget|nlayout)\||text\|(kaQ|[^|]*search)|search|b\|cdot\|cdot)', re.I)
+LOCAL_OK = re.compile(r'^(select\|(size|lcdTarget|hwPick|ntTarget|nlayout|capFormat\w*)\||range\|paintBright\||text\|(kaQ|[^|]*search)|search|b\|cdot\|cdot)', re.I)
 # editors whose controls change what the other controls edit (the Nexus screen editor: layout, tile, tile type): the controls are put back, the result
 # is not compared (the same key means another object after a layout / tile was chosen); pw/nxact.js tests that editor in detail
 NO_RESTORE_CHECK = {('p5-nexus', 'nexus')}
@@ -1042,7 +1049,7 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
                 return True
 
             restorable = [k for k in reversed(order) if changed[k]['kind'] in RESTORE_KINDS and changed[k]['rec'].get('persisted') and not LOCAL_OK.search(k)
-                           and not (changed[k]['kind'] in ('choice', 'select') and changed[k]['orig'] == '')]   # a group without a selected member / a select that showed
+                           and not TYPED.search(k) and not (changed[k]['kind'] in ('choice', 'select', 'seg') and changed[k]['orig'] == '')]   # a group without a selected member / a select that showed
                                                                                                                      # "mixed" (empty, e.g. "all fans to") cannot go back to that
             deferred, immediate = {}, []
             for key in restorable:   # controls that were sent by a save button are put back together, right before that button is pressed again
@@ -1084,7 +1091,7 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
             after2 = {k['key']: k['value'] for k in (await tab.ev('window.__T.keys()') or [])}
             for key in order:
                 ch = changed[key]
-                if ch['rec'].get('persisted') and not LOCAL_OK.search(key) and key in after2 and ch['kind'] in RESTORE_KINDS and after2[key] != ch['orig'] and not (ch['kind'] in ('choice', 'select') and ch['orig'] == '') \
+                if ch['rec'].get('persisted') and not LOCAL_OK.search(key) and not TYPED.search(key) and key in after2 and ch['kind'] in RESTORE_KINDS and after2[key] != ch['orig'] and not (ch['kind'] in ('choice', 'select', 'seg') and ch['orig'] == '') \
                         and not (ch['kind'] == 'color' and str(after2[key]).lower() == str(ch['orig']).lower()):
                     restored['mismatch'].append({'key': key, 'orig': ch['orig'], 'after': after2[key]})
             if (serial, sec) in NO_RESTORE_CHECK:

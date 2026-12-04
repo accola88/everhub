@@ -35,6 +35,12 @@ height, effect menu opens downwards.
 - Real devices: the dev server and the `pw/*.js` scripts borrow the answers of one real keyboard (K100) and one real iCUE LINK hub of the
   installed service. The dev server finds them by product name; `K100_SERIAL=… HUB_SERIAL=…` set them explicitly (the scripts need
   these two variables). No serial of a real device is written into these files.
+- `pw/perf.js [BASE] [OUT.json]` – performance and resource check of the UI against a dev server with DEVFAKES=1 (one document, hash
+  navigation like a person): per page the time until it is drawn, long tasks, and while idle the CPU time of the page, requests per
+  minute, animation frames, open intervals and streams; then the leak check (all pages ROUNDS times, garbage collection, heap / DOM
+  nodes / listeners / intervals / streams on the overview after each round). env `IDLE`, `PER_CAT`, `ROUNDS`. Only `/__fakes` devices.
+- `scan_all.py` and `pw/actall.py` open only the placeholder devices of `GET /__fakes`: a page of a real device would read it through the
+  installed service (the SCUF OMEGA page starts its live stream).
 - `pw/readme-shots.js [BASE] [OUT_DIR]` – the README screenshots (`docs/screenshots/`), from a dev server started with
   `DEVFAKES=1 SHOWCASE=<serials>` (the device lists then show only these placeholder devices, see the head of the script).
 - `devserver.py <repo> 27010` – read-only test server: serves static/ui, forwards GETs to the installed

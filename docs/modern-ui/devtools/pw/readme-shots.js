@@ -1,6 +1,6 @@
 // Screenshots for the README (docs/screenshots/*.png), taken from a dev server that shows only placeholder devices:
 // Start the LCD harness first (see the devtools README).
-//   DEVFAKES=1 LCD_HARNESS=http://127.0.0.1:27018 SHOWCASE=test-lsh,test-elite,test-psu,kbtest-k100-uk,sabre-test,m-scimitarw,omega-test,p5-virtuosorgbxtw,capture-test \
+//   DEVFAKES=1 LCD_HARNESS=http://127.0.0.1:27018 SHOWCASE=test-lsh,test-elite,test-psu,test-lt100,kbtest-k100-uk,sabre-test,m-scimitarw,m-darkstarw,omega-test,p5-scufenvisionprow,p5-virtuosorgbxtw,p5-hs80rgbw,mem-dominator,capture-test \
 //     python3 devserver.py <repo> 27021 &
 //   node readme-shots.js [BASE] [OUT_DIR] [SHOT ...]
 // Before the pictures it prepares that dev server (it only remembers, nothing reaches a device): English UI, no drive temperatures,
@@ -40,6 +40,7 @@ const SHOTS = [
     await p.locator('[data-ka-cat="mouse"]').click();
   }],
   ['mouse-keys', '#/d/m-scimitarw/keys'],
+  ['mouse-lighting', '#/d/m-darkstarw/light'],
   ['controller', '#/d/omega-test/sticks'],
   ['scuf-omega-keys', '#/d/omega-test/keys', async (p) => {
     const button = p.locator('button.om-lab[data-box]').last();
@@ -47,9 +48,14 @@ const SHOTS = [
     await button.click();
     await p.locator(`button.om-lab.sel[data-box="${id}"]`).waitFor();
   }],
+  ['envision', '#/d/p5-scufenvisionprow/keys'],
   ['headset', '#/d/p5-virtuosorgbxtw/eq'],
+  ['headset-lighting', '#/d/p5-hs80rgbw/light'],
+  ['lt100', '#/d/test-lt100/light'],
+  ['memory', '#/d/mem-dominator/light'],
   ['psu', '#/d/test-psu/power'],
-  ['capture', '#/d/capture-test/video', async (p) => { await p.locator('[data-cap-read]').click(); await p.locator('[data-cap-edid]').waitFor(); }],
+  ['capture', '#/d/capture-test/video', async (p) => { await p.locator('[data-cap-read]').click(); await p.locator('[data-cap-edid]').waitFor({ state: 'attached' }); }],
+  ['capture-rgb', '#/d/capture-test/rgb'],
   ['settings', '#/settings/ui'],
 ];
 
@@ -60,6 +66,7 @@ const HEIGHTS = {
   'keyboard-keys': 810, 'keyboard-studio': 1030, mouse: 760, 'sabre-v3-pro': 960, 'mouse-keys': 1040,
   controller: 1170, 'scuf-omega-keys': 940, headset: 760,
   psu: 740, capture: 1190, settings: 740,
+  'mouse-lighting': 900, envision: 940, 'headset-lighting': 820, lt100: 820, memory: 820, 'capture-rgb': 900,
 };
 const OVERVIEW = ['test-lsh', 'test-elite', 'test-psu'];
 async function call(method, url, body) {
@@ -78,7 +85,9 @@ async function call(method, url, body) {
   await call('POST', '/api/ui/layout/update', { key: 'viewStyle', value: 'studio' });
   const profile = 'Radiator';
   const points = [{ x: 0, y: 25 }, { x: 28, y: 30 }, { x: 35, y: 42 }, { x: 42, y: 60 }, { x: 50, y: 88 }, { x: 57, y: 100 }, { x: 200, y: 100 }];
-  const created = await call('POST', '/api/temperatures/new', { profile, sensor: 2 });
+  // a second run on the same dev server finds the curve already there
+  const known = (await call('GET', '/api/temperatures/')).data || {};
+  const created = known[profile] ? { status: 1 } : await call('POST', '/api/temperatures/new', { profile, sensor: 2 });
   if (created.status !== 1) throw new Error('Cannot create the screenshot curve. Start a fresh devserver.');
   const saved = await call('PUT', '/api/temperatures/updateGraph', { profile, updateType: 1, points });
   if (saved.status !== 1) throw new Error('Cannot set the screenshot curve');
