@@ -81,9 +81,12 @@ function build(items, keyOf) {
 
   // blocks: macro keys on the left form their own block, the rest is split at wide horizontal gaps
   const macro = main.filter((i) => isMacro(i.k));
-  const rest = main.filter((i) => !isMacro(i.k));
-  const minRest = Math.min(...rest.map((i) => i.x));
-  const macroBlock = macro.length && macro.every((i) => i.x < minRest) ? macro : [];
+  const minRest = Math.min(...main.filter((i) => !isMacro(i.k)).map((i) => i.x));
+  // a left macro column (one key per row) is its own block even when another macro key sits elsewhere
+  // (VANGUARD 99 AIR: S1-S6 on the left, GM in the top row)
+  const leftMacro = macro.filter((i) => i.x < minRest);
+  const column = leftMacro.length >= 3 && new Set(leftMacro.map((i) => i.row)).size === leftMacro.length;
+  const macroBlock = macro.length && macro.every((i) => i.x < minRest) ? macro : column ? leftMacro : [];
   const others = main.filter((i) => !macroBlock.includes(i));
   const spans = [...others].sort((a, b) => a.x - b.x).reduce((acc, i) => {
     const last = acc.at(-1);

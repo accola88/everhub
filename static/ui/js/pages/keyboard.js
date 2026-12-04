@@ -6,7 +6,7 @@ import { t, fxName, tName, layoutName, locale, sortFx } from '../i18n.js';
 import { api, get, post, put, del, rgbToHex, hexToRgb } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { clusterBanner } from './shared.js';
-import { head, profileMenu, profileWrites } from './device.js';
+import { head, profileWrites } from './device.js';
 import { fxIcon } from '../fxicons.js';
 import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
 import { drawKeyboard } from './kbdraw.js';
@@ -88,6 +88,21 @@ function keyColor(d, kb, k) {
   return k.color;
 }
 const has = (dev, m) => (dev.methods || []).includes(m);
+const dimColor = (c, f) => (f >= 1 || !c ? c : { ...c, red: Math.round(c.red * f), green: Math.round(c.green * f), blue: Math.round(c.blue * f) });
+/* What the device brightness acts on, as the drivers do it: a stepless slider (ChangeDeviceBrightnessValue) dims everything;
+   brightness steps (ChangeDeviceBrightness, 1 = 30 %, 2 = 60 %, 3 = 100 %) dim the running effect and the static colour, the K100
+   only the effects; per-key colours ("keyboard") are sent as they are. Returns the factor for the effect / colours, or null. */
+function deviceDim(dev, d, effect) {
+  const p = d.DeviceProfile || {};
+  if (typeof p.BrightnessSlider === 'number' && has(dev, 'ChangeDeviceBrightnessValue')) return p.BrightnessSlider / 100;
+  if (!stepsApply(dev, d, effect)) return null;
+  return { 1: 0.3, 2: 0.6, 3: 1 }[p.Brightness] ?? null;
+}
+function stepsApply(dev, d, effect) {
+  if (effect === 'keyboard') return false;
+  if (effect === 'static' && /^k100\.html$/i.test(d.Template || dev.template || '')) return false;
+  return true;
+}
 
 function keyboardDom(d, kb, sel = new Set()) {
   return `<div class="keyboard ${esc(d.UIKeyboard || 'keyboard-8')}">${rowsOf(kb).map(([rid, row]) => `
@@ -106,12 +121,16 @@ const FALLBACK_CSS = `
   .ki { width: 14px; height: 14px; } .key-stack { display: grid; justify-items: center; gap: 2px; line-height: 1; } .key-stack small { font-size: 9px; }
 `;
 
+// a key chosen with Enter or Space gets the focus back when the page is drawn again (else it falls to the page body and
+// a keyboard user has to tab through every key again)
+let refocus = null;   // { serial, key }
+
 /* draws the keyboard into host; onKey(id, event) on click */
-async function mountKeyboard(host, dev, d, kb, { sel, colors = true, changed = null, onKey }) {
+async function mountKeyboard(host, dev, d, kb, { sel, colors = true, changed = null, onKey, dim = 1 }) {
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
   const p = d.DeviceProfile || {};
   // row + id: a few layout files reuse a key id in two rows; colours as the classic page shows them
-  const keyMap = new Map(rowsOf(kb).flatMap(([rid, r]) => keysOf(r).map(([id, k]) => [`${rid}:${id}`, { ...k, color: keyColor(d, kb, k) }])));
+  const keyMap = new Map(rowsOf(kb).flatMap(([rid, r]) => keysOf(r).map(([id, k]) => [`${rid}:${id}`, { ...k, color: dimColor(keyColor(d, kb, k), dim) }])));
   const ok = await drawKeyboard(root, {
     cacheKey: `${dev.serial}|${p.Profile}|${p.Layout}|${keyMap.size}`, classicHtml: keyboardDom(d, kb),
     keyOf: (uid) => keyMap.get(uid) || {}, selKeys: sel, label: keyLabel, colors, changed,
@@ -124,8 +143,13 @@ async function mountKeyboard(host, dev, d, kb, { sel, colors = true, changed = n
     const key = e.target.closest('svg [data-key][role="button"]');
     if (!key) return;
     e.preventDefault();
+    refocus = { serial: dev.serial, key: key.dataset.key };
     onKey(+key.dataset.key, e);
   });
+  if (refocus?.serial === dev.serial) {
+    root.querySelector(`svg [data-key="${CSS.escape(refocus.key)}"][role="button"]`)?.focus({ preventScroll: true });
+    refocus = null;
+  }
   return keyMap;
 }
 /* Which effect LED colours a key, as the drivers copy the effect output into their packets. Read from the data,
@@ -312,9 +336,10 @@ async function renderLight(dev, d, kb) {
   // device-wide extras of some models, as further toolbar sections
   const extra = [];
   if (typeof p.BrightnessSlider === 'number' && has(dev, 'ChangeDeviceBrightnessValue')) extra.push(tbSec(DI.sun, t('light.brightness'), ui.slider(0, 100, p.BrightnessSlider, t('light.brightness'), ' %', 1, 'data-kbright'), 'kd-slider'));
-  // keyboards whose driver only knows brightness steps (K100, K70 PRO, VANGUARD ...): the steps it names, 0 = as the effect sets it
-  else if (has(dev, 'ChangeDeviceBrightness') && d.Brightness && typeof d.Brightness === 'object' && 'Brightness' in p) {
-    const steps = Object.entries(d.Brightness).sort(([a], [b]) => a - b).map(([v, l]) => [v, +v === 0 ? t('kb.brightFx') : l]);
+  // keyboards whose driver only knows brightness steps (K100, K70 PRO, VANGUARD ...): its steps (without 0, "as the profile sets
+  // it"), shown only while they act (not on per-key colours, see deviceDim); the colour's own brightness is in the colour card
+  else if (has(dev, 'ChangeDeviceBrightness') && d.Brightness && typeof d.Brightness === 'object' && 'Brightness' in p && !hwFx && stepsApply(dev, d, effect)) {
+    const steps = Object.entries(d.Brightness).filter(([v]) => +v > 0).sort(([a], [b]) => a - b);
     extra.push(tbSec(DI.sun, t('light.brightness'), ui.seg(steps, p.Brightness, t('light.brightness'), 'data-kblevel'), '', `${t('light.brightness')} – ${t('kb.brightStepsHint')}`));
   }
   if (has(dev, 'UpdateAutoBrightness') && 'AutoBrightness' in p) extra.push(tbSec(DI.auto, t('kb.autoBright'), ui.toggle(+p.AutoBrightness === 1, t('kb.autoBright'), 'data-kauto'), '', `${t('kb.autoBright')} – ${t('kb.autoBrightHint')}`));
@@ -337,7 +362,7 @@ async function renderLight(dev, d, kb) {
       `<span class="kd-val" data-kd-seltext>${esc(selText)}</span>
        ${tools.length ? `<span class="kd-group">${tools.map(([v, l, ic]) => `<button type="button" data-ksel="${v}" aria-pressed="${v === 'all' && selAll}" aria-label="${esc(l)}" title="${esc(l)}">${ic}</button>`).join('')}</span>` : ''}
        <span class="kd-div" aria-hidden="true"></span>
-       <span class="kd-paint ${canPaint ? '' : 'off'}" data-kd-paint title="${esc(t('kb.colourHint'))}">${paintCard({ title, sub, color: lastKey ? rgbToHex(keyColor(d, kb, lastKey)) : '#ffffff' })}</span>`, 'kd-colour')
+       <span class="kd-paint ${canPaint ? '' : 'off'}" data-kd-paint title="${esc(t('kb.colourHint'))}">${paintCard({ title, sub, color: lastKey ? rgbToHex(keyColor(d, kb, lastKey)) : '#ffffff', brightness: true })}</span>`, 'kd-colour')
     : hwFx ? tbSec(DI.fx, esc(effects.find(([v]) => v === effect)?.[1] || effect), `<span class="kd-note">${t('kb.hwFxNote')}</span>`)
     : tbSec(DI.fx, fxName(effect), `<div class="kd-fx" data-fxcard>${effectCard(effect, prof)}</div>`, '', `${fxName(effect)} – ${t('kb.customNote')}`);
   // effect list as an own menu: a native select opens upwards when the dock sits low in the window
@@ -348,8 +373,8 @@ async function renderLight(dev, d, kb) {
       <div class="menu" role="listbox" aria-label="${esc(t('light.effect'))}" hidden>
         ${effects.map(([v, l]) => `<button type="button" role="option" aria-selected="${v === effect}" data-kfx="${esc(v)}" class="${v === effect ? 'active' : ''}">${esc(l)}</button>`).join('')}
       </div></div>`;
-  const profMenu = profiles.length ? `<div class="pmenu kd-pmenu">
-      <button type="button" data-kpmenu aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('kb.colorProfile'))}: ${esc(p.Profile)}"><b>${esc(p.Profile)}</b>
+  const profMenu = profiles.length ? `<div class="pmenu kb-cpmenu" title="${esc(t('kb.colorProfileHint'))}">
+      <button type="button" data-kpmenu aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('kb.colorProfile'))}: ${esc(p.Profile)}">${t('kb.colorProfile')} <b>${esc(p.Profile)}</b>
         <svg width="9" height="5" viewBox="0 0 9 5" aria-hidden="true"><path d="M.5.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button>
       <div class="menu" role="menu" hidden>
         <div class="m-label">${t('kb.colorProfile')}</div>
@@ -359,9 +384,9 @@ async function renderLight(dev, d, kb) {
         ${has(dev, 'DeleteKeyboardProfile') && p.Profile !== 'default' ? `<button type="button" role="menuitem" class="danger" data-kdel>${t('kb.delete')}</button>` : ''}
       </div></div>` : '';
   // two looks of the same page, chosen at the top right and kept: "Kompakt" (toolbar under the keyboard) and
-  // "Studio" (colour profiles beside the keyboard, effects as tiles, the effect's settings next to them)
+  // "Studio" (effects as tiles, the effect's settings next to them). Both have the colour profile in the header next to
+  // the view switch and, while something is not saved, the save bar at the bottom of the page.
   const studio = isStudioView();
-  const userMenu = studio ? profileMenu(dev) : '';
   const viewSwitch = viewSwitchHtml();
   // studio, custom colours: the selection as small key caps with labelled tools, then the colours
   const selCaps = (() => {
@@ -378,7 +403,7 @@ async function renderLight(dev, d, kb) {
         ${tools.length ? `<div class="ks-tools">${tools.map(([v, l, ic]) => `<button type="button" class="ks-tool" data-ksel="${v}" aria-pressed="${v === 'all' && selAll}">${ic}<span>${esc(l)}</span></button>`).join('')}</div>` : ''}
       </div>
       <div class="ks-block"><div class="ks-bl">${t('fx.color')}<span class="ks-hint">${t('kb.colourHintShort')}</span></div>
-        <span class="kd-paint ks-paint ${canPaint ? '' : 'off'}" data-kd-paint>${paintCard({ title, sub, color: lastKey ? rgbToHex(keyColor(d, kb, lastKey)) : '#ffffff' })}</span>
+        <span class="kd-paint ks-paint ${canPaint ? '' : 'off'}" data-kd-paint>${paintCard({ title, sub, color: lastKey ? rgbToHex(keyColor(d, kb, lastKey)) : '#ffffff', brightness: true })}</span>
       </div>
     </div>`;
   const canSaveColours = profiles.includes(p.Profile);
@@ -389,23 +414,19 @@ async function renderLight(dev, d, kb) {
     const tip = t(effectDirty ? 'kb.unsavedLighting' : coloursDirty ? 'kb.unsaved' : 'light.save');
     return { dirty, tip, disabled: savingLight.has(dev.serial) || (!dirty && !canSaveColours) };
   };
-  const { dirty, tip, disabled } = saveState();
-  const saveBtn = `<button type="button" class="btn kd-icon kd-save ${dirty ? 'dirty' : ''}" data-ksave-now
-        aria-label="${esc(tip)}" title="${esc(tip)}" ${disabled ? 'disabled' : ''}>${DI.save}</button>`;
+  // effect and settings are drafts until saved; colours are on the keyboard at once but not yet in the colour profile
+  const saveText = () => t(lightingDirty() ? 'kb.unsavedFx' : 'kb.unsavedColours', { name: p.Profile });
+  const { dirty, disabled } = saveState();
+  const saveBar = `<div class="kb-savebar" data-ksavebar role="region" aria-label="${esc(t('kb.unsavedTitle'))}" ${dirty ? '' : 'hidden'}>
+      <span class="kb-sb-dot" aria-hidden="true"></span>
+      <span class="kb-sb-text"><b>${t('kb.unsavedTitle')}</b><span data-ksavetext>${esc(saveText())}</span></span>
+      <button type="button" class="btn" data-kdiscard ${lightingDirty() ? '' : 'hidden'}>${t('kb.discard')}</button>
+      <button type="button" class="btn primary" data-ksave-now ${disabled ? 'disabled' : ''}>${DI.save}<span>${t('keys.save')}</span></button>
+    </div>`;
+  const under = `<div class="kb-under"><span class="hint">${t('kb.hintLight')}</span></div>`;
   mount(`kb-${dev.serial}-light`, studio ? `
-    ${head(dev, viewSwitch, { profile: false })}${clusterBanner(dev)}
-    <div class="ks-top ${profiles.length || userMenu ? '' : 'solo'}">
-      ${profiles.length || userMenu ? `<aside class="ks-profiles" aria-label="${esc(t('kb.colorProfile'))}">
-        ${userMenu ? `<div class="ks-ph"><span>${t('dev.userProfile')}</span></div><div class="ks-user">${userMenu}</div>` : ''}
-        ${profiles.length ? `<div class="ks-ph"><span>${t('kb.colorProfiles')}</span><button type="button" class="ks-plus" data-ksaveas aria-label="${esc(t('kb.saveAs'))}" title="${esc(t('kb.saveAs'))}">+</button></div>
-        <div class="ks-plist">${profiles.map((n) => `<div class="ks-prof ${n === p.Profile ? 'active' : ''}">
-          <button type="button" class="ks-pname" data-kprof="${esc(n)}" aria-current="${n === p.Profile}">${esc(n)}</button>
-          ${n === p.Profile ? `${saveBtn}${has(dev, 'DeleteKeyboardProfile') && n !== 'default' ? `<button type="button" class="btn kd-icon ks-pdel" data-kdel aria-label="${esc(t('kb.delete'))}" title="${esc(t('kb.delete'))}">×</button>` : ''}` : ''}
-        </div>`).join('')}</div>
-        <p class="ks-pnote">${t('kb.colorProfileHint')}</p>` : ''}
-      </aside>` : ''}
-      <div class="hero ks-kb"><div class="kb-host" data-kbhost style="width:100%"></div><span class="hint">${t('kb.hintLight')}</span></div>
-    </div>
+    ${head(dev, viewSwitch + profMenu)}${clusterBanner(dev)}
+    <div class="hero ks-kb"><div class="kb-host" data-kbhost style="width:100%"></div>${under}</div>
     <section class="ks-bottom" aria-label="${esc(t('nav.light'))}">
       <div class="ks-fx">
         <h2 class="ks-h">${t('light.effects')}</h2>
@@ -413,19 +434,18 @@ async function renderLight(dev, d, kb) {
           <span class="ks-ic">${fxIcon(v, hwFx ? d.RGBModes[v] : v)}</span><span class="ks-tl">${esc(l)}</span></button>`).join('')}</div>
       </div>
       <div class="ks-set">
-        <h2 class="ks-h">${esc(fxLabel)} ${canSaveColours ? '' : saveBtn}</h2>
+        <h2 class="ks-h">${esc(fxLabel)}</h2>
         ${custom ? studioCustom : hwFx ? `<p class="kd-note">${t('kb.hwFxNote')}</p>` : `<div class="card ks-card" data-fxcard>${effectCard(effect, prof)}</div>`}
         ${extra.length ? `<div class="ks-extra">${extra.join('')}</div>` : ''}
       </div>
-    </section>` : `
-    ${head(dev, viewSwitch)}${clusterBanner(dev)}
-    <div class="hero"><div class="kb-host" data-kbhost style="width:100%"></div><span class="hint">${t('kb.hintLight')}</span></div>
+    </section>${saveBar}` : `
+    ${head(dev, viewSwitch + profMenu)}${clusterBanner(dev)}
+    <div class="hero"><div class="kb-host" data-kbhost style="width:100%"></div>${under}</div>
     <section class="kb-toolbar" aria-label="${esc(t('nav.light'))}">
-      ${tbSec(DI.fx, t('light.effect'), canSaveColours ? fxMenu : fxMenu + saveBtn)}
+      ${tbSec(DI.fx, t('light.effect'), fxMenu)}
       ${middle}
-      ${profMenu ? tbSec(DI.prof, t('kb.colorProfile'), profMenu + (canSaveColours ? saveBtn : ''), '', `${t('kb.colorProfile')} – ${t('kb.colorProfileHint')}`) : ''}
       ${extra.join('')}
-    </section>`, `wide kb-page ${studio ? 'ks-page' : ''}`);
+    </section>${saveBar}`, `wide kb-page ${studio ? 'ks-page' : ''}`);
   const rerender = () => renderLight(dev, store.data[dev.serial], keyboardOf(store.data[dev.serial]));
   bindViewSwitch(rerender);
   const chooseEffect = (id) => {
@@ -439,7 +459,7 @@ async function renderLight(dev, d, kb) {
 
   const host = $('[data-kbhost]');
   await mountKeyboard(host, dev, d, kb, {
-    sel: selKeys,
+    sel: selKeys, dim: (custom && deviceDim(dev, d, effect)) || 1,
     onKey: (id, e) => {
       selAll = false;
       // a click on a selected key takes it out of the selection again; Ctrl / Shift add and remove single keys
@@ -450,7 +470,9 @@ async function renderLight(dev, d, kb) {
     }
   });
   if (!host.isConnected) return;
-  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); rerender(); };
+  // after a write the page is drawn again only if it is still shown (the reply may come after a click elsewhere)
+  const here = () => location.hash === route;
+  const after = async () => { await refreshDevice(dev.serial); rerenderNav(); if (here()) rerender(); };
   // pressing a real key selects it, like a click on the drawing
   onPhysicalKey(host, kb, (id) => { selAll = false; selKeys.clear(); selKeys.add(id); rerender(); });
   // effect menu: opens downwards and scrolls when the window is short; arrow keys move, Esc closes
@@ -503,12 +525,19 @@ async function renderLight(dev, d, kb) {
   }));
   const saveButton = $('[data-ksave-now]');
   const updateSaveButton = () => {
-    const { dirty, tip, disabled } = saveState();
-    saveButton.classList.toggle('dirty', dirty);
-    saveButton.title = tip;
-    saveButton.setAttribute('aria-label', tip);
+    const { dirty, disabled } = saveState();
+    $('[data-ksavebar]').hidden = !dirty;
+    $('[data-ksavetext]').textContent = saveText();
+    $('[data-kdiscard]').hidden = !lightingDirty();
     saveButton.disabled = disabled;
   };
+  // discard: the effect and its settings go back to what the keyboard runs (colours are on the keyboard already)
+  $('[data-kdiscard]').addEventListener('click', () => {
+    if (savingLight.has(dev.serial)) return;
+    draft.effect = null; draft.settings.clear();
+    trackDraft();
+    rerender();
+  });
   saveButton.addEventListener('click', async () => {
     if (profileWrites.has(dev.serial)) return;
     const pendingEffect = draft.effect;
@@ -544,7 +573,7 @@ async function renderLight(dev, d, kb) {
   }));
   let bt = null;
   $('[data-kbright]')?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });
-  $('[data-kblevel]')?.addEventListener('segchange', async (e) => { if (await act(post('/api/brightness', { deviceId: dev.serial, brightness: +e.detail }))) { await refreshDevice(dev.serial); rerender(); } });
+  $('[data-kblevel]')?.addEventListener('segchange', async (e) => { if (await act(post('/api/brightness', { deviceId: dev.serial, brightness: +e.detail }))) { await refreshDevice(dev.serial); if (here()) rerender(); } });
   $('[data-kauto]')?.addEventListener('change', async (e) => { if (!await act(post('/api/keyboard/autoBrightness', { deviceId: dev.serial, autoBrightness: e.target.checked ? 1 : 0 }))) e.target.checked = !e.target.checked; else await refreshDevice(dev.serial); });
   $('[data-ksync]')?.addEventListener('change', async (e) => { if (!await act(post('/api/keyboard/liveSync', { deviceId: dev.serial, mode: e.target.checked ? 1 : 0 }))) e.target.checked = !e.target.checked; else await refreshDevice(dev.serial); });
   if (custom) {
@@ -571,7 +600,7 @@ async function renderLight(dev, d, kb) {
       // what the backend colours: one key (0, zone keyboards: its zone), the selection (3) or everything (2)
       const scope = onReceiver(d) || selAll ? 2 : zones || selKeys.size === 1 ? 0 : 3;
       const keyId = scope === 2 ? 1 : (last ?? 1);
-      if (await act(api.keyboardColor(dev.serial, keyId, scope, [...selKeys], hexToRgb(color)))) { unsaved.add(dev.serial); await refreshDevice(dev.serial); rerender(); }
+      if (await act(api.keyboardColor(dev.serial, keyId, scope, [...selKeys], hexToRgb(color)))) { unsaved.add(dev.serial); await refreshDevice(dev.serial); if (here()) rerender(); }
     });
     // a click on a colour colours the selection; a double click (within ~¼ s) edits the colour instead
     const apply = () => $('[data-paint-apply]', paint)?.click();
@@ -581,12 +610,16 @@ async function renderLight(dev, d, kb) {
       clearTimeout(timer); timer = setTimeout(apply, 260);
     });
     paint.addEventListener('dblclick', () => clearTimeout(timer));
-    paint.addEventListener('change', (e) => { if (e.target.matches('[data-cpicker]')) setTimeout(apply, 0); });
+    paint.addEventListener('change', (e) => {
+      if (e.target.matches('[data-cpicker]')) setTimeout(apply, 0);
+      // the colour's brightness: on release it goes to the selection (without a selection it waits for the next colour)
+      if (e.target.matches('[data-paint-bright]') && canPaint) apply();
+    });
   } else if (!hwFx) {
     // live preview: the backend effect computed per LED index (key colour = packetIndex / 3), like the hardware
     const ledOfKey = ledMapping(d, kb, keys);
     const ledCount = ledOfKey.n;
-    const devBright = { 1: 0.3, 2: 0.6, 3: 1 }[p.Brightness] ?? null;
+    const devBright = deviceDim(dev, d, effect);
     const fxLoop = runEffect(host, '[data-key]', () => ({ id: effect, profile: prof }), (el, c) => el.style.setProperty('--kc', c), {
       ledOf: (el) => { const i = ledOfKey(byId.get(+el.dataset.key)); return i === null ? null : { group: 'kb', index: i, n: ledCount }; },
       deviceBrightness: devBright
@@ -616,6 +649,7 @@ async function valuesFor(serial, type) {
 const currentValue = (k) => (STRING_VALUE.has(k.actionType) ? k.deviceId : String(k.actionCommand));
 
 async function renderKeys(dev, d, kb) {
+  const route = location.hash;
   const keys = allKeys(kb), byId = new Map(keys);
   const assignable = keys.filter(([, k]) => !k.onlyColor);
   if (assignKey !== null && (!byId.has(assignKey) || byId.get(assignKey).onlyColor)) assignKey = (assignable.find(([, k]) => /^g1$/i.test(k.keyName)) || assignable.find(([, k]) => /^esc$/i.test(k.keyName)) || assignable[0])?.[0] ?? null;
@@ -624,6 +658,7 @@ async function renderKeys(dev, d, kb) {
     // modifier keys only where the driver has them (the classic "plain" assignment dialog has no modifier columns)
     modifierOptions(dev) ? get(`/api/keyboard/assignmentsModifiers/${encodeURIComponent(dev.serial)}`).then((r) => r.data || {}).catch(() => ({})) : Promise.resolve({})
   ]);
+  if (location.hash !== route) return;   // the lists came after a click elsewhere
   const typeName = (id) => tName('at', types[id] ?? id);
   if (isStudioView()) return renderKeysStudio(dev, d, kb, { keys, byId, assignable, types, mods, typeName });
   const changedKeys = assignable.filter(([, k]) => k.default === false);
@@ -639,6 +674,7 @@ async function renderKeys(dev, d, kb) {
   const modOpts = Object.entries(mods).sort((a, b) => a[0] - b[0]).map(([i, n]) => [i, tName('at', n)]);
   // the classic "modifier" dialog (keep original + modifier) where the driver has it; the select only with real choices
   const withModifier = modifierOptions(dev);
+  if (location.hash !== route) return;
   mount(`kb-${dev.serial}-keys`, `
     ${head(dev, viewSwitchHtml())}
     <div class="hero"><div class="kb-host" data-kbhost style="width:100%"></div><span class="hint">${t('keys.hint')}</span></div>
@@ -686,7 +722,7 @@ async function renderKeys(dev, d, kb) {
     };
     if (withModifier) { body.keyAssignmentOriginal = reset ? false : !!$('[data-a-orig]')?.checked; body.keyAssignmentModifier = reset ? 0 : +($('[data-a-mod]')?.value ?? 0); }
     if (STRING_VALUE.has(type)) body.keyAssignmentValueString = val; else body.keyAssignmentValue = +val || 0;
-    if (await act(post('/api/keyboard/updateKeyAssignment', body), reset ? t('keys.resetDone') : t('keys.saved'))) { await refreshDevice(dev.serial); rerender(); }
+    if (await act(post('/api/keyboard/updateKeyAssignment', body), reset ? t('keys.resetDone') : t('keys.saved'))) { await refreshDevice(dev.serial); if (location.hash === route) rerender(); }
   };
   $('[data-a-save]').addEventListener('click', () => send(false));
   $('[data-a-reset]').addEventListener('click', () => send(true));
@@ -839,22 +875,15 @@ async function renderKeysStudio(dev, d, kb, { byId, assignable, types, mods, typ
     : await (async () => { const v = (await valuesFor(dev.serial, k.actionType)).find(([x]) => String(x) === String(currentValue(k)))?.[1]; return `${typeName(k.actionType)}${v ? ` · ${valueLabel(k.actionType, v)}` : ''}`; })();
   const changed = await Promise.all(assignable.filter(([, x]) => x.default === false).map(async ([id, x]) => {
     const v = (await valuesFor(dev.serial, x.actionType)).find(([val]) => String(val) === String(currentValue(x)))?.[1];
-    return `<div class="ka-ch ${id === assignKey ? 'sel' : ''}"><button type="button" class="ka-chk" data-edit="${id}"><kbd>${esc(keyText(x.keyName))}</kbd><span>${esc(typeName(x.actionType))}${v ? ` · ${esc(valueLabel(x.actionType, v))}` : ''}</span></button>
-      <button type="button" class="mc-x" data-chip-reset="${id}" aria-label="${esc(t('keys.reset'))}" title="${esc(t('keys.reset'))}">×</button></div>`;
+    return `<span class="kb-chip ${id === assignKey ? 'sel' : ''}"><button type="button" class="kb-chip-main" data-edit="${id}"><b>${esc(keyText(x.keyName))}</b> → ${esc(typeName(x.actionType))}${v ? ` · ${esc(valueLabel(x.actionType, v))}` : ''}</button>
+      <button type="button" class="kb-chip-x" data-chip-reset="${id}" aria-label="${esc(t('keys.reset'))}: ${esc(keyText(x.keyName))}" title="${esc(t('keys.reset'))}">×</button></span>`;
   }));
   const modOpts = Object.entries(mods).sort((a, b) => a[0] - b[0]).map(([i, n]) => [i, tName('at', n)]);
-  const userMenu = profileMenu(dev);
 
   mount(`kb-${dev.serial}-keys`, `
-    ${head(dev, viewSwitchHtml(), { profile: false })}
-    <div class="ks-top">
-      <aside class="ks-profiles">
-        ${userMenu ? `<div class="ks-ph"><span>${t('dev.userProfile')}</span></div><div class="ks-user">${userMenu}</div>` : ''}
-        <div class="ks-ph"><span>${t('keys.changed')}</span></div>
-        <div class="ka-changed">${changed.length ? changed.join('') : `<p class="ks-pnote">${t('ka.noneChanged')}</p>`}</div>
-      </aside>
-      <div class="hero ks-kb"><div class="kb-host" data-kbhost style="width:100%"></div><span class="hint">${t('keys.hint')}</span></div>
-    </div>
+    ${head(dev, viewSwitchHtml())}
+    <div class="hero ks-kb"><div class="kb-host" data-kbhost style="width:100%"></div><div class="kb-under"><span class="hint">${t('keys.hint')}</span></div>
+      ${changed.length ? `<div class="kb-chips" aria-label="${esc(t('keys.changed'))}"><span class="kd-chips-label">${t('keys.changed')}</span>${changed.join('')}</div>` : ''}</div>
     <section class="ks-bottom ka-bottom" aria-label="${esc(t('nav.keys'))}">
       <div class="ka-head">
         <kbd class="ka-key">${esc(k ? keyTitle(k.keyName) : '–')}</kbd><span class="ka-now">${esc(curText)}</span>
@@ -1065,6 +1094,7 @@ async function renderPerf(dev, d) {
 let actKey = null;
 const canActuate = (k) => !!k && !k.noActuation && !(k.onlyColor && !k.modifier);
 async function renderActuation(dev, d, kb) {
+  const route = location.hash;
   const keys = allKeys(kb), byId = new Map(keys);
   if (!canActuate(byId.get(actKey))) actKey = (keys.find(([, k]) => /^w$/i.test((k.keyName || '').trim()) && canActuate(k)) || keys.find(([, k]) => canActuate(k)))?.[0] ?? null;
   const k = byId.get(actKey) || {};
@@ -1098,6 +1128,6 @@ async function renderActuation(dev, d, kb) {
     const body = { deviceId: dev.serial, keyIndex: actKey, actuationAllKeys: $('[data-ac-all]').checked,
       actuationPoint: v('[data-ac-point]'), enableActuationPointReset: $('[data-ac-reset-on]').checked, actuationResetPoint: v('[data-ac-reset]'),
       enableSecondaryActuationPoint: $('[data-ac-sec-on]').checked, secondaryActuationPoint: v('[data-ac-sec]'), secondaryActuationResetPoint: v('[data-ac-sec-reset]') };
-    if (await act(post('/api/keyboard/updateActuation', body))) { await refreshDevice(dev.serial); rerender(); }
+    if (await act(post('/api/keyboard/updateActuation', body))) { await refreshDevice(dev.serial); if (location.hash === route) rerender(); }
   });
 }

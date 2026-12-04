@@ -1,6 +1,10 @@
 // REST access for the modern UI. Uses only the existing OpenLinkHub API plus the small
 // /api/ui/* helpers (src/server/modernui*.go). Every response: {code, status, message, data|device|devices}.
 
+// product names as the drivers give them, with their typos corrected for the display (the driver files stay as upstream ships them)
+const PRODUCT_FIX = { 'SABRE V3 PEO': 'SABRE V3 PRO' };
+export const productName = (name) => PRODUCT_FIX[name] || name;
+
 async function request(method, url, body) {
   const res = await fetch(url, {
     method,
@@ -30,7 +34,8 @@ const enc = encodeURIComponent;
 
 export const api = {
   // devices
-  uiDevices: () => get('/api/ui/devices').then((r) => r.data || []),
+  batteryStats: () => get('/api/batteryStats').then((r) => r.data || {}),
+  uiDevices: () => get('/api/ui/devices').then((r) => (r.data || []).map((d) => ({ ...d, product: productName(d.product) }))),
   device: (serial) => get(`/api/devices/${enc(serial)}`).then((r) => r.device),
   // system
   dashboard: () => get('/api/dashboard').then((r) => r.dashboard),

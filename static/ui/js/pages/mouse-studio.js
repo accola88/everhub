@@ -9,21 +9,26 @@ import { head } from './device.js';
 import { ASSIGN_CATS, CAT_ICON, KA_ICON, inKey, inLabel, valueLabel, capOf, capOrder, capGroup, DI } from './keyboard.js';
 import { viewSwitchHtml, bindViewSwitch } from './view-style.js';
 import * as sb from './sabre.js';
-import { PLACEHOLDER, placeholderKeys, placeholderLight } from './mouse-placeholder.js';
+import { PLACEHOLDER, placeholderKeys, placeholderLight, arrange } from './mouse-placeholder.js';
 import { mouseArt, loadArt, artKeys, artLights, sharedNote, ART_CSS } from './msart.js';
 
+let stageObserver = null;   // the ResizeObserver of the mouse drawing shown (mouseHero)
+
 const DRAWINGS = {
-  // top view left (x 150-655, y 100-1062), side view right (x 900-1863, y 547-873)
+  // top view left (x 150-654, y 100-1062), side view (#seitenansicht, x 900-1863, y 547-873 as the file has it): the callouts are laid out
+  // like those of the other drawings (mouse-placeholder.js arrange), which also moves the side view to its place
   'sabrev3pro.html': {
-    src: '/static/ui/img/sabrev3.svg', vb: { x: -300, y: -100, w: 2220, h: 1190 },   // room above the top view for the wheel's label
+    src: '/static/ui/img/sabrev3.svg',
     parts: { 1: ['taste-links'], 2: ['taste-rechts'], 4: ['mausrad-oben', 'mausrad-seitlich'], 8: ['daumentaste-hinten', 'daumentaste-oben-hinten'], 16: ['daumentaste-vorne', 'daumentaste-oben-vorne'] },
-    callouts: {
-      1: { pts: [[232, 180], [175, 120], [30, 120]], side: 'l' },
-      2: { pts: [[590, 200], [660, 120], [790, 120]], side: 'r' },
-      4: { pts: [[434, 215], [434, 20]], side: 't' },   // the wheel: label centred above the mouse
-      16: { pts: [[1281, 646], [1281, 430], [1170, 430]], side: 'l' },
-      8: { pts: [[1448, 640], [1448, 430], [1560, 430]], side: 'r' }
-    }
+    items: [   // where each line starts; side buttons relative to the corner of the side view
+      { key: '1', at: [232, 180], side: 'l' },
+      { key: '2', at: [590, 200], side: 'r' },
+      { key: '4', at: [401, 240], side: 't' },
+      { key: '16', view: 'side', at: [382, 134], side: 'tl' },
+      { key: '8', view: 'side', at: [538, 124], side: 'tr' }
+    ],
+    geom: { top: [150, 100, 654, 1062], h: 962, side: { w: 963, top: -20, bot: 346 } },
+    side: { x: 900, y: 547 }
   }
 };
 DRAWINGS['sabrev3proW.html'] = DRAWINGS['sabrev3pro.html'];   // the wireless SABRE v3 has the same shell and buttons
@@ -85,17 +90,23 @@ export async function mouseHero(dev, d, sel) {
   // the user's line drawing of the model (or of a mouse of the same shape) when there is one
   const art = preferred ? null : mouseArt(dev, d), artData = art ? await loadArt(art.name) : null;
   const texts = await buttonTexts(d, dev);
+  const labelOf = (key) => ({ name: btnNameOf(d, key), text: FIXED.has(key) ? t('ms.fixed') : texts[key] });
   let svgText = preferred ? await drawing(preferred.src) : '';
-  let own = svgText ? preferred : null;
-  let spec = own;
+  let own = null, spec = null;
+  if (svgText) {
+    const lay = arrange(preferred.items.filter((it) => ka[it.key]), labelOf, preferred.geom), s = preferred.side;
+    svgText = svgText.replace(/(<g id="seitenansicht" transform="translate\()([-\d.]+) ([-\d.]+)/,
+      (m, pre, x, y) => `${pre}${+x + lay.x0 - s.x} ${+y + lay.y0 - s.y}`);
+    own = spec = { ...preferred, vb: lay.vb, callouts: lay.callouts };
+  }
   if (!own && artData) {
-    own = spec = artKeys(artData, art, ka, (key) => ({ name: btnNameOf(d, key), text: FIXED.has(key) ? t('ms.fixed') : texts[key] }));
+    own = spec = artKeys(artData, art, ka, labelOf);
     svgText = spec.svg;
   }
   if (!own) {
     const raw = await drawing(PLACEHOLDER);
     if (!raw) return null;
-    spec = placeholderKeys(raw, ka, (key) => ({ name: btnNameOf(d, key), text: FIXED.has(key) ? t('ms.fixed') : texts[key] }));
+    spec = placeholderKeys(raw, ka, labelOf);
     svgText = spec?.svg;
   }
   if (!spec || !svgText) return null;
@@ -123,8 +134,27 @@ export async function mouseHero(dev, d, sel) {
       el.classList.toggle('sel', key === sel);
       el.classList.toggle('changed', changed(key));
     }));
-    const lines = Object.entries(spec.callouts).filter(([key]) => ka[key]).map(([key, c]) => `<polyline class="ms-line ${key === sel ? 'sel' : ''} ${FIXED.has(key) ? 'fixed' : ''}" points="${c.pts.map((p) => p.join(',')).join(' ')}"/>`).join('');
+    const lines = Object.entries(spec.callouts).filter(([key]) => ka[key]).map(([key, c]) =>
+      `<polyline class="ms-line ${key === sel ? 'sel' : ''}" points="${c.pts.map((p) => p.join(',')).join(' ')}"/>`).join('');
     svg.insertAdjacentHTML('beforeend', `<g class="ms-lines">${lines}</g>`);
+    // the drawings keep their size: a stage wider than the page reaches into the free room of the main area beside it (centred, never
+    // beyond it). Where even that is clearly too narrow (the labels keep their size, they would run into the lines), the labels become a
+    // list under the drawing (.ms-narrow).
+    const main = stage.closest('main');
+    if (main && vb.maxW) {
+      // one observer at a time: it watches the main area, which outlives the page (the last one would keep its page alive
+      // until the main area changes size)
+      stageObserver?.disconnect();
+      const ro = stageObserver = new ResizeObserver(() => {
+        if (!stage.isConnected) { ro.disconnect(); return; }
+        const cs = getComputedStyle(main), room = main.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const hero = stage.parentElement.clientWidth, w = Math.min(vb.maxW, room), narrow = hero <= 760 || w < vb.maxW * 0.9;
+        stage.parentElement.classList.toggle('ms-narrow', narrow);
+        stage.style.width = !narrow && w > hero ? `${w}px` : '';
+        stage.style.marginInline = !narrow && w > hero ? `${(hero - w) / 2}px` : '';
+      });
+      ro.observe(main);
+    }
     $$('[data-mkey]', stage).forEach((el) => el.addEventListener('click', () => { if (!FIXED.has(el.dataset.mkey)) onPick(el.dataset.mkey); }));
   };
   return { html, bind, rest };
@@ -265,8 +295,12 @@ export async function renderStudio(dev, d, again) {
     pane = `<div class="ka-btns grid">${ts.map((type) => btn(type, '0', type === 0 ? t('ka.noFunction') : typeName(type), KA_ICON[`t${type}`] || '')).join('')}</div>`;
   }
 
-  const options = k && !onboard ? `<label class="ka-opt">${ui.toggle(!!k.actionHold, t('keys.hold'), 'data-ka-hold')}<span>${t('keys.hold')}</span></label>
-      <label class="ka-opt">${ui.toggle(!!k.onRelease, t('mouse.onRelease'), 'data-ka-release')}<span>${t('mouse.onRelease')}</span></label>` : '';
+  // sniper only works while the button is held and never on release (the request below forces both): shown fixed, with the reason
+  const sniper = k?.actionType === 8;
+  const why = (rule) => (sniper ? ` title="${esc(t(rule))}"` : '');
+  const off = sniper ? ' disabled' : '';
+  const options = k && !onboard ? `<label class="ka-opt"${why('mouse.ruleSniperHold')}>${ui.toggle(sniper || !!k.actionHold, t('keys.hold'), `data-ka-hold${off}`)}<span>${t('keys.hold')}</span></label>
+      <label class="ka-opt"${why('mouse.ruleSniperRelease')}>${ui.toggle(!sniper && !!k.onRelease, t('mouse.onRelease'), `data-ka-release${off}`)}<span>${t('mouse.onRelease')}</span></label>` : '';
   mount(`ms-${dev.serial}-studio`, `
     ${head(dev, viewSwitchHtml())}
     ${hero}
@@ -330,13 +364,10 @@ export async function renderStudio(dev, d, again) {
   });
 }
 
-// lines and labels in the line of the OMEGA drawing: white hairlines, the selected button in the accent colour
+// labels around the drawing in the line of the OMEGA drawing; the selected button, its label and its line in the accent colour
 const CSS = `
   .ms-hero { grid-column: 1 / -1; display: grid; justify-items: center; gap: 28px; margin-bottom: 12px; }
-  .ms-stage { position: relative; width: min(100%, var(--ms-max, 720px)); }   /* about 330 px high: the categories below stay in view */
-  @media (max-width: 560px) {
-  }
-  .ms-keys { container-type: inline-size; }
+  .ms-stage { position: relative; width: min(100%, var(--ms-max, 720px)); }   /* --ms-max: as wide as the layout of the drawing needs */
   .ms-keys .ms-stage { aspect-ratio: var(--ms-ratio); }
   .ms-callouts { display: contents; }
   .ms-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -346,21 +377,21 @@ const CSS = `
   .ms-stage .ms-part.changed, .ms-stage .ms-part.changed * { stroke: var(--accent); stroke-opacity: .6; }
   .ms-stage .ms-part.sel, .ms-stage .ms-part.sel * { stroke: var(--accent); stroke-opacity: 1; fill: var(--accent-soft); }
   .ms-stage .ms-part.fixed { cursor: default; }
-  .ms-stage .ms-line { fill: none; stroke: #fff; stroke-opacity: .35; stroke-width: 1.6; vector-effect: non-scaling-stroke; pointer-events: none; }
-  .ms-stage .ms-line.sel { stroke: var(--accent); stroke-opacity: .9; }
-  .ms-stage .ms-line.fixed { stroke-opacity: .15; }
+  /* only the line of the selected button is shown (it fades in); the others stay hidden, the labels alone stand around the drawing */
+  .ms-stage .ms-line { display: none; fill: none; stroke: var(--accent); stroke-opacity: .85; stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .ms-stage .ms-line.sel { display: inline; animation: ms-line-in .25s var(--ease, ease-out); }
+  @keyframes ms-line-in { from { opacity: 0; } }
   .ms-lab { position: absolute; transform: translateY(-50%); display: grid; gap: 1px; padding: 2px 8px; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; white-space: nowrap; font: inherit; }
   .ms-lab.s-l { transform: translate(-100%, -50%); text-align: right; }
   .ms-lab.s-t { transform: translate(-50%, -100%); text-align: center; justify-items: center; }
   .ms-lab.s-b { transform: translate(-50%, 0); text-align: center; justify-items: center; }
-  @container (max-width: 760px) {
-    .ms-keys .ms-stage { width: 100%; aspect-ratio: auto; }
-    .ms-keys .ms-stage > svg { position: relative; display: block; height: auto; aspect-ratio: var(--ms-ratio); }
-    .ms-keys .ms-lines { display: none; }
-    .ms-keys .ms-callouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 4px; }
-    .ms-keys .ms-lab { position: static; transform: none; text-align: left; justify-items: start; white-space: normal; overflow-wrap: anywhere; padding: 6px 8px; }
-    .ms-keys .ms-lab.sel { border-radius: 6px; background: var(--surface-hi); }
-  }
+  /* too narrow for the labels beside the drawing (set by mouseHero): the drawing alone, the labels as a list under it */
+  .ms-keys.ms-narrow .ms-stage { width: 100%; aspect-ratio: auto; }
+  .ms-keys.ms-narrow .ms-stage > svg { position: relative; display: block; height: auto; aspect-ratio: var(--ms-ratio); }
+  .ms-keys.ms-narrow .ms-lines { display: none; }
+  .ms-keys.ms-narrow .ms-callouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 4px; }
+  .ms-keys.ms-narrow .ms-lab { position: static; transform: none; text-align: left; justify-items: start; white-space: normal; overflow-wrap: anywhere; padding: 6px 8px; }
+  .ms-keys.ms-narrow .ms-lab.sel { border-radius: 6px; background: var(--surface-hi); }
   .ms-lab-n { font-size: 13px; font-weight: 500; }
   .ms-lab-a { font-size: 12px; color: var(--muted); }
   .ms-lab.changed .ms-lab-a { color: var(--accent); }

@@ -11,7 +11,7 @@ import { tabsFor, overridePanel, timewarpPanel, probePanel, tabsHtml, bindTabs, 
 import { loadCurves, profileOptions, profLabel, summaryCard, updateSummaryLive, miniCurve, renderCurveEditor, refreshLive, curveSensors, liveMissing } from './curves.js';
 import { drawingName } from './device-art.js';
 import { coolingLightArt, towerLightArt } from './lighting-art.js';
-import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
+import { bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
 
 let stopPoll = null;
 export const sel = {};        // serial -> selected channelId (the overview preselects a tapped tile)
@@ -406,7 +406,10 @@ async function renderLight(dev) {
   const tabs = adapter ? tabsFor(dev, s).filter(([k]) => k === 'ov' || k === 'led') : tabsFor(dev, s);
   const effectLabel = t(adapter ? 'light.effectAll' : 'light.effect');
   const scopeLabel = rgbChans.length > 1 || adapter ? `${chName(s)} · ${effectLabel}` : effectLabel;
-  const pickEffect = canFx ? viewPicker(sFx === '' ? [['', t('light.mixed')], ...fxOpts] : fxOpts.some(([v]) => v === sFx) ? fxOpts : [[sFx, fxLabel(sFx)], ...fxOpts], sFx, scopeLabel, 'data-fx') : '';
+  const fxChoices = sFx === '' ? [['', t('light.mixed')], ...fxOpts] : fxOpts.some(([v]) => v === sFx) ? fxOpts : [[sFx, fxLabel(sFx)], ...fxOpts];
+  // with the list of single devices the selected row carries the effect choice (no second row for it below the list)
+  const fxInList = canFx && rgbChans.length > 1;
+  const pickEffect = canFx && !fxInList ? viewPicker(fxChoices, sFx, scopeLabel, 'data-fx') : '';
   const panels = Object.fromEntries(await Promise.all(tabs.filter(([k]) => k !== 'led').map(async ([k]) => [k,
     k === 'ov' ? await overridePanel(dev.serial, s.channelId, adapter ? subProfs(s)[sub] : sFx, sub) : k === 'tw' ? await timewarpPanel(dev.serial, s.channelId) : await probePanel(dev.serial, s.channelId)])));
   // static colour: this fan (per LED) or all; a device without per-LED colours and an adapter (its LEDs belong to its devices) only "all"
@@ -436,10 +439,17 @@ async function renderLight(dev) {
     id: c.channelId, label: chName(c), count: leds(c) || ledData[c.channelId]?.length || 16
   }))) : drawing ? await coolingLightArt(dev, drawing, n) : null;
   if (location.hash !== route) return;
+  // LT100: the towers as a zone field left of the drawing (as the stand and the mousepads), the drawing shows their light bars
+  const strip = groups.flatMap(([, it]) => it);
+  const towerField = () => `<div class="acc-controls">
+      <h2 class="section-title" id="lt-zones-title">${esc(t('mouse.zones'))}</h2>
+      <div class="acc-zones lt-zones" role="group" aria-labelledby="lt-zones-title" style="--acc-columns:1">${strip.map((c) =>
+        `<button type="button" class="acc-area" data-ch="${c.channelId}" ${identifyAttrs(dev, c, src.separate)} aria-pressed="${c.channelId === s.channelId}" title="${esc(chName(c))}" style="--ac:${ringCols(c)?.[0] || 'transparent'}">${esc(chName(c))}</button>`).join('')}</div>
+    </div>`;
   mount(`light-${dev.serial}`, `
-    ${head(dev, canFx || tabs.length || hw.editor ? viewSwitchHtml() : '')}${clusterBanner(dev)}
-    ${art?.html || ''}
-    <div class="hero"><div class="fan-strip" role="group" aria-label="${t('fans.pick')}">${groups.flatMap(([, it]) => it).map((c) => `<button type="button" class="fan-tile" data-ch="${c.channelId}" ${identifyAttrs(dev, c, src.separate)} aria-pressed="${c.channelId === s.channelId}"><span class="ring rgb">${ledRing(c, leds(c) || ledData[c.channelId]?.length, ringCols(c))}</span>${esc(chName(c))}</button>`).join('')}</div></div>
+    ${head(dev)}${clusterBanner(dev)}
+    ${towers && art ? `<div class="acc-stage">${towerField()}${art.html}</div>` : `${art?.html || ''}
+    <div class="hero"><div class="fan-strip" role="group" aria-label="${t('fans.pick')}">${strip.map((c) => `<button type="button" class="fan-tile" data-ch="${c.channelId}" ${identifyAttrs(dev, c, src.separate)} aria-pressed="${c.channelId === s.channelId}"><span class="ring rgb">${ledRing(c, leds(c) || ledData[c.channelId]?.length, ringCols(c))}</span>${esc(chName(c))}</button>`).join('')}</div></div>`}
     <section class="rgb-controls">
       ${(canFx && rgbChans.length > 1) || typeof brightness === 'number' || hw.rows ? `<h2 class="section-title">${t(rgbChans.length > 1 ? 'light.allDevices' : 'light.device')}</h2>
       <div class="set-list">
@@ -448,11 +458,17 @@ async function renderLight(dev) {
         ${hw.rows}
       </div>` : ''}
       ${rgbChans.length > 1 ? `<h2 class="section-title">${t('light.single')}</h2>
-      <div class="rows">${groups.map(([name, it]) => `${name ? `<div class="row-group-title">${esc(name)}</div>` : ''}${it.map((c) => `
+      <div class="rows">${groups.map(([name, it]) => `${name ? `<div class="row-group-title">${esc(name)}</div>` : ''}${it.map((c) => {
+        const inner = `<span class="swatch" data-sw="${c.channelId}" style="width:14px;height:14px;border-radius:50%;background:${ringCols(c)?.[0] || 'var(--dim)'}"></span>
+          <span class="name">${esc(chName(c))}<small>${leds(c) ? t('light.leds', { n: leds(c) }) : esc(c.name || '')}</small></span>`;
+        // the selected device: its effect to choose right in its row
+        if (fxInList && c.channelId === s.channelId) return `
+        <div class="lrow light-row sel" ${identifyAttrs(dev, c, src.separate)}>${inner}<span class="end">${ui.select(fxChoices, sFx, scopeLabel, 'data-fx')}</span></div>`;
+        return `
         <button type="button" class="lrow light-row ${c.channelId === s.channelId ? 'sel' : ''}" data-ch="${c.channelId}" aria-pressed="${c.channelId === s.channelId}" ${identifyAttrs(dev, c, src.separate)}>
-          <span class="swatch" data-sw="${c.channelId}" style="width:14px;height:14px;border-radius:50%;background:${ringCols(c)?.[0] || 'var(--dim)'}"></span>
-          <span class="name">${esc(chName(c))}<small>${leds(c) ? t('light.leds', { n: leds(c) }) : esc(c.name || '')}</small></span>
-          <span class="end">${esc(effOf(c) === '' ? t('light.mixed') : fxLabel(effOf(c)))}</span></button>`).join('')}`).join('')}</div>` : ''}
+          ${inner}
+          <span class="end">${esc(effOf(c) === '' ? t('light.mixed') : fxLabel(effOf(c)))}</span></button>`;
+      }).join('')}`).join('')}</div>` : ''}
       ${pickEffect}
       ${adapter ? `<p class="hint">${t('light.adapterAllHint')}</p>` : ''}
       ${subSection}
@@ -478,7 +494,7 @@ async function renderLight(dev) {
   bindIdentify($('#main'), dev, 'light');
   const rerender = () => renderLight(dev);
   const brightnessField = $('[data-bright]');
-  bindRgbViewSwitch();
+  bindRgbViewSwitch(null, { compactOnly: true });   // no studio look for hubs, fans and AIOs
   balanceRows($('#main .fan-strip'));
   const after = async () => { await refreshDevice(dev.serial); rerenderNav(); if (location.hash === route) await rerender(); };
   $$('#main [data-ch]').forEach((el) => el.addEventListener('click', () => { sel[dev.serial] = +el.dataset.ch; rerender(); }));
@@ -570,6 +586,12 @@ async function renderLight(dev) {
       return animated(fx) ? { id: fx, profile: profiles[fx] || {} } : null;
     }, (el, color) => {
       if (!draftColor || towers || !ledSel.has(+el.dataset.artZone)) art.paint(el.dataset.artZone, color);
+      if (towers && el.dataset.artZone.endsWith(':0')) {
+        const ch = towerParts(el.dataset.artZone)[0];
+        $(`#main .lt-zones [data-ch="${ch}"]`)?.style.setProperty('--ac', color);
+        const sw = $(`[data-sw="${ch}"]`); if (sw) sw.style.background = color;
+        if (+ch === s.channelId) { const chip = $('[data-chip]'); if (chip) chip.style.background = color; }
+      }
     }, {
       ledOf: (el) => {
         if (towers) {

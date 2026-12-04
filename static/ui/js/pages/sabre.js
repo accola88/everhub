@@ -7,7 +7,7 @@ import { $, $$, esc, ui, mount, act, battText } from '../core.js';
 import { t, tName } from '../i18n.js';
 import { post } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
-import { head } from './device.js';
+import { head, deviceSymbol } from './device.js';
 
 export const isSabre = (dev, d) => (d?.Template || dev.template) === 'sabrev3pro.html';
 
@@ -157,6 +157,7 @@ const row = (label, ctl, sub = '') => ui.set(esc(label), ctl, sub ? esc(sub) : '
 const ro = (v) => `<span class="ro">${esc(v)}</span>`;
 const page = (dev, key, title, rows, settings, hint) => mount(key, `
     ${head(dev, '', { profile: false })}
+    ${deviceSymbol(dev)}
     <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
       <h2 class="section-title">${esc(title)}</h2>
       <div class="set-list">${rows.filter(Boolean).join('')}</div>

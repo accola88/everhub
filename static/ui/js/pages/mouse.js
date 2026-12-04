@@ -129,6 +129,7 @@ async function valuesFor(type) {
 const curValue = (k) => (k.actionType === 23 ? k.deviceId : String(k.actionCommand ?? 0));
 
 async function renderKeys(dev, d) {
+  const route = location.hash;
   // the primary button cannot be reassigned: key 1, or key 2 in left-handed mode (as the classic page).
   // SABRE v3 PRO: every button can be assigned (one of them must keep the left click, the backend checks it)
   const sabre = sb.hasButtonAssign(dev);
@@ -139,6 +140,7 @@ async function renderKeys(dev, d) {
   if (!Object.keys(d.KeyAssignment || {}).some((k) => k !== hidden && k === keySel)) keySel = sorted(d.KeyAssignment).find(([k]) => k !== hidden)?.[0] ?? null;
   // the mouse drawing with its callouts on top, as in the studio view (the model's own, or the placeholder built from the mouse's buttons)
   const hero = studio ? await studio.mouseHero(dev, d, keySel).catch(() => null) : null;
+  if (location.hash !== route) return;   // the drawing loaded after a click elsewhere
   return renderAssign(dev, d, {
     url: '/api/mouse/updateKeyAssignment', release: !d.OnboardKeys, key: 'mouse', viewSwitch: true, hidden, hero, sabre,
     remember: (key) => studio?.keyMem.set(dev.serial, key),
@@ -150,6 +152,7 @@ async function renderKeys(dev, d) {
    cannot be reassigned, opts.release whether "on release" is part of the request (controllers do not send it),
    opts.sabre the SABRE v3 PRO way (own request, text, macro "only while held") */
 export async function renderAssign(dev, d, opts) {
+  const route = location.hash;
   const hidden = opts.hidden ?? null, sabre = !!opts.sabre;
   const btn = (n) => tName(opts.key === 'mouse' ? 'mbtn' : 'cbtn', n);
   const keys = sorted(d.KeyAssignment).filter(([k]) => k !== hidden);
@@ -168,6 +171,7 @@ export async function renderAssign(dev, d, opts) {
     const v = (await valsOf(x.actionType)).find(([val]) => String(val) === String(curValue(x)))?.[1];
     return `${typeName(x.actionType)}${v ? ` · ${v}` : ''}`;
   }));
+  if (location.hash !== route) return;
   const holdLabel = t(sabre ? 'sb.macroHold' : 'keys.hold');
   mount(`assign-${dev.serial}`, `
     ${head(dev, opts.viewSwitch ? viewSwitchHtml() : '')}
@@ -189,7 +193,9 @@ export async function renderAssign(dev, d, opts) {
       <p class="small">${t(sabre ? 'sb.keysHint' : opts.key === 'mouse' ? 'mouse.keysHint' : 'keys.assignHint')}</p>
       ${sabre ? `<p class="small ${keySel === '1' ? 'warn' : ''}">${t('sb.leftHint')}</p>` : ''}
       <div class="actions"><button type="button" class="btn primary" data-m-save>${t('keys.save')}</button></div>`)}`);
-  const again = opts.rerender || (() => renderAssign(dev, store.data[dev.serial], opts));
+  // after a save the page is drawn again only if it is still shown (the reply may come after a click elsewhere)
+  const rerender = opts.rerender || (() => renderAssign(dev, store.data[dev.serial], opts));
+  const again = () => { if (location.hash === route) rerender(); };
   if (opts.viewSwitch) bindViewSwitch(() => render({ dev, sec: 'keys' }));
   const pick = (key) => { keySel = key; opts.remember?.(key); again(); };
   opts.hero?.bind(pick);

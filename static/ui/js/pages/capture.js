@@ -11,7 +11,7 @@ import { $, $$, esc, ui, mount, act, toast, wireControls } from '../core.js';
 import { t, locale } from '../i18n.js';
 import { get, post } from '../api.js';
 import { store, refreshDevice } from '../app.js';
-import { head } from './device.js';
+import { head, deviceSymbol } from './device.js';
 import { fxIcon } from '../fxicons.js';
 import { captureEffectColor, isSpatialEffect, rainbowEffects } from './capture-effects.js';
 import { viewSwitchHtml, bindRgbViewSwitch, viewDetails } from './view-style.js';
@@ -639,7 +639,7 @@ function bindCard(dev, d, again) {
 /* ------------------------------------------------------------ page ------------------------------------------------------------ */
 export async function render({ dev, sec }) {
   const my = ++renderSeq, section = secOf(sec);
-  const showDrawing = section !== 'video';
+  const showDrawing = section !== 'video' && section !== 'info';
   const svgText = showDrawing ? await drawing(DRAWING.src) : '';
   const fresh = section === 'video' ? await videoNow(dev.serial) : null;
   // the person went elsewhere while the page waited
@@ -649,7 +649,7 @@ export async function render({ dev, sec }) {
   const v = fresh || (section === 'video' ? vcache.get(dev.serial) || null : null);
   const expanded = Boolean($(`[data-cap-picture="${window.CSS.escape(dev.serial)}"] .cap-advanced[open]`));
   const body = section === 'rgb' ? lightBody(d) : cardBody(dev, d, section, v, expanded);
-  mount(`cap-${dev.serial}-${section}`, `${head(dev, section === 'rgb' && d.Rgb?.Available ? viewSwitchHtml() : '', { profile: false })}${showDrawing ? hero(svgText) : ''}${body}<style>${CSS}</style>`, 'wide cap-page');
+  mount(`cap-${dev.serial}-${section}`, `${head(dev, section === 'rgb' && d.Rgb?.Available ? viewSwitchHtml() : '', { profile: false })}${showDrawing ? hero(svgText) : section === 'info' ? deviceSymbol(dev) : ''}${body}<style>${CSS}</style>`, 'wide cap-page');
   const saved = savedLighting(d.Rgb || {});
   if (showDrawing) bindHero();
   const preview = showDrawing ? bindLightPreview(saved) : () => {};

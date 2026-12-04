@@ -3,6 +3,7 @@ import { $, $$, esc, ui, mount, act, toast, battText } from '../core.js';
 import { t } from '../i18n.js';
 import { post } from '../api.js';
 import { store, refreshDevice } from '../app.js';
+import { deviceSymbol } from './device.js';
 import { header, setting, GLYPH, startLive, isLocked, psNote, applyLocks, CSS_COMMON } from './omega-common.js';
 
 const POLL = { 0: '125 Hz', 1: '250 Hz', 2: '500 Hz', 3: '1000 Hz', 4: '2000 Hz', 5: '4000 Hz', 6: '8000 Hz' };
@@ -122,10 +123,12 @@ function bindPairing(dev, d, again, onStop) {
 
 // device page: switches, battery and info, the receiver and pairing, in the line of the other devices' "Gerät" page
 export function renderSystem({ dev, d, again, onStop }) {
-  const batt = typeof d.BatteryLevel === 'number' ? `${d.BatteryLevel} %${d.Charging ? ` · ${t('om.charging')}` : ''}` : '';
+  const known = typeof d.BatteryLevel === 'number' && d.BatteryLevel >= 0;   // -1: not read yet
+  const charge = { 1: 'om.charging', 2: 'om.charged' }[d.Charging];
+  const batt = known ? `${d.BatteryLevel} %${charge ? ` · ${t(charge)}` : ''}` : '';
   const sw = (key, val, sub) => (val >= 0 ? row(t(`om.sw.${key}`), ro(t(`om.sw.${key === 'conn' ? 'mode' : 'os'}.${val}`)), sub) : '');
   // the level coloured like everywhere else (traffic light), the charging note after it
-  const battHtml = typeof d.BatteryLevel === 'number' ? `<span class="ro">${battText(d.BatteryLevel)}${d.Charging ? ` · ${esc(t('om.charging'))}` : ''}</span>` : '';
+  const battHtml = known ? `<span class="ro">${battText(d.BatteryLevel)}${charge ? ` · ${esc(t(charge))}` : ''}</span>` : '';
   const rows = [batt ? row(t('om.batt'), battHtml) : '', row(t('om.conn'), ro(d.Wired ? t('om.cable') : t('om.wireless'))),
     sw('conn', d.ModeSwitch, t('om.sw.hint')), sw('os', d.OsSwitch),
     ...[[t('dev.firmware'), d.Firmware], [t('om.boot'), d.Bootloader], [t('om.fw2'), d.SecondaryFirmware], [t('om.serial'), d.Serial]].filter(([, v]) => v).map(([k, v]) => row(k, ro(v)))];
@@ -136,6 +139,7 @@ export function renderSystem({ dev, d, again, onStop }) {
   const rx = [viaReceiver(d) ? rxRateRow(+d.ReceiverPollingRate, isLocked(d, 'receiverPollingRate'), dev.serial, 'data-lock="receiverPollingRate"') : '', pairRow(d)];
   mount(`om-${dev.serial}-device`, `
     ${header(dev, d, false)}
+    ${deviceSymbol(dev)}
     <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
       <h2 class="section-title">${t('nav.device')}</h2>
       ${notes}
@@ -174,6 +178,7 @@ export function renderReceiver({ dev, d, again }) {
   ];
   mount(`om-${dev.serial}-rx`, `
     ${header(dev, d, false)}
+    ${deviceSymbol(dev)}
     <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
       <h2 class="section-title">${t('nav.device')}</h2>
       <div class="set-list">${rows.join('')}</div>

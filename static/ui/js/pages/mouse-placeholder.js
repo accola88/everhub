@@ -49,14 +49,17 @@ const SLOTS = {
 };
 const TOP_BODY = [320, 100, 880, 1115];   // top view with the zones around it: x0, y0, x1, y1
 const SIDE_TOP = -20, SIDE_BOT = 360;     // the side view (width 960) reaches from SIDE_TOP to SIDE_BOT, the zone below it included
-const COL_L = 240, COL_R = 960;           // label columns of the top view: end of the left text, start of the right text
-const ELBOW_L = 322, ELBOW_R = 878;       // where the oblique part of a line meets the column
-const LINE_PX = 42;                       // room for a two-line label in px
+// the callouts in px as shown (the layout turns them into drawing units for the size the drawing is shown at)
+const LINE_PX = 50;                       // one label (two lines) and the room to the next
 const PAD_PX = 22;                        // label: padding (16) and some room
+const NUDGE_PX = 10;                      // lines of buttons at the same height run this far apart
+const OUT_PX = 16;                        // a line leaves its view by this much before it turns
+const REF_PX = 24;                        // the level piece of a line right before its label
+const GAP_PX = 96;                        // free room between the top view with its labels and the side view with its labels
 // where the labels go around the two views (the placeholder's; msart.js passes the same for a model drawing):
-// top = top view with its zones, colL / colR = end of the left / start of the right label column, elbowL / elbowR = where a bent line
-// meets the column, side = width and the band of the side view relative to where it is put, at = the first spot tried for it
-const PH_GEOM = { top: TOP_BODY, colL: COL_L, colR: COL_R, elbowL: ELBOW_L, elbowR: ELBOW_R, side: { w: 960, top: SIDE_TOP, bot: SIDE_BOT }, at: [1040, 470] };
+// top = top view with its zones (x0, y0, x1, y1), h = height of the top view itself (it is shown TOP_PX high), side = width and the band
+// of the side view relative to where it is put
+const PH_GEOM = { top: TOP_BODY, h: TOP_BODY[3] - TOP_BODY[1], side: { w: 960, top: SIDE_TOP, bot: SIDE_BOT } };
 
 const pillPath = (x0, y0, x1, y1, r) => {
   r = Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2);
@@ -135,9 +138,10 @@ export function placeholderKeys(svgText, ka, label) {
 }
 
 /* --------------------------------------------------------- callout layout --------------------------------------------------------- */
-// The labels of a column are sorted by where their line starts and pushed apart until they are one label high: the lines do not cross.
-// How large a label is in drawing units depends on how large the drawing is shown, so the layout runs a few times with the scale of the
-// run before. The side view moves right and down until its labels touch neither the labels of the top view nor the mouse.
+// As for labelled drawings in technical documentation: the labels stand outside the views in the order of their buttons; beside the top
+// view every line runs level out of the view, turns by 45 degrees to its label and meets it level; above and below the side view it runs
+// straight out and turns once. Lines never cross. The side view stands right of the top view at the same height (centred), with free
+// room between the two.
 function spread(ys, pitch) {
   const y = ys.slice();
   for (let n = 0; n < 300; n++) {
@@ -151,88 +155,108 @@ function spread(ys, pitch) {
   return y;
 }
 const labelPx = (l) => Math.min(240, Math.max((l.name || '').length * 6.4, (l.text || '').length * 5.9) + PAD_PX);   // measured: 13 px name, 12 px text
-const overlap = (a, b, m = 8) => a[0] < b[2] + m && b[0] < a[2] + m && a[1] < b[3] + m && b[1] < a[3] + m;
 
-// The stage is 720 px wide at most (like the SABRE drawing). A mouse with many buttons needs more room for the labels: then the stage
-// grows (to STAGE_MAX) so the drawing keeps at least STAGE_SCALE px per unit and does not shrink to a few pixels.
-const STAGE_MIN = 720, STAGE_MAX = 1000, STAGE_SCALE = 0.25;
+// Every mouse is drawn at the same size: the top view TOP_PX high (as the SABRE v3 drawing was); the stage is as wide as the drawings
+// with their labels need (vb.maxW).
+const TOP_PX = 312;
 export function arrange(items, label, g) {
-  let s = STAGE_SCALE, out = null;
-  for (let pass = 0; pass < 8; pass++) {
-    out = place(items, label, s, g);
-    out.vb.maxW = Math.round(Math.min(STAGE_MAX, Math.max(STAGE_MIN, STAGE_SCALE * out.vb.w)));
-    const next = out.vb.maxW / out.vb.w;
-    if (Math.abs(next - s) < 0.002) break;
-    s = (s + next) / 2;
-  }
+  const s = TOP_PX / g.h, out = place(items, label, s, g);
+  out.vb.maxW = Math.round(out.vb.w * s);
   return out;
 }
 
 function place(items, label, s, g) {
-  const H = LINE_PX / s, view = (it) => it.view || 'top', TOP = g.top, SW = g.side.w;
-  const wOf = (it) => labelPx(label(it.key)) / s;
-  // the side view stands right of the top view; its left column (side keys) needs room for the text there
-  const left = items.filter((it) => view(it) === 'side' && it.side === 'l');
-  const xMin = Math.max(g.at[0], left.length ? TOP[2] + 100 + Math.max(...left.map(wOf)) : 0);
-
-  // all callouts for the side view at (x0, y0): { callouts, rects: [{ top, r }] }
-  const lay = (x0, y0) => {
-    const callouts = {}, rects = [];
-    const abs = (it) => (view(it) === 'side' ? [it.at[0] + x0, it.at[1] + y0] : it.at);
-    const put = (it, pts, side, from) => {
-      callouts[it.key] = { pts, side };
-      const [x, y] = pts[pts.length - 1], w = wOf(it);
-      const r = from === 't' ? [x - w / 2, y - H, x + w / 2, y] : from === 'b' ? [x - w / 2, y, x + w / 2, y + H] : from === 'l' ? [x - w, y - H / 2, x, y + H / 2] : [x, y - H / 2, x + w, y + H / 2];
-      rects.push({ top: view(it) === 'top', r });
-    };
-    // columns: the left and right of each view
-    ['top', 'side'].forEach((v) => ['l', 'r'].forEach((side) => {
-      const col = items.filter((it) => view(it) === v && it.side === side).sort((p, q) => abs(p)[1] - abs(q)[1]);
-      if (!col.length) return;
-      const ys = spread(col.map((it) => abs(it)[1]), H);
-      const xc = v === 'top' ? (side === 'l' ? g.colL : g.colR) : (side === 'l' ? x0 - 60 : x0 + SW + 60);
-      const xe = v === 'top' ? (side === 'l' ? g.elbowL : g.elbowR) : (side === 'l' ? x0 - 12 : x0 + SW + 12);
-      col.forEach((it, i) => {
-        const [ax, ay] = abs(it);
-        put(it, Math.abs(ys[i] - ay) < 6 ? [[ax, ay], [xc, ay]] : [[ax, ay], [xe, ys[i]], [xc, ys[i]]], side, side);
-      });
-    }));
-    // above / below the mouse
-    items.filter((it) => it.side === 't' || it.side === 'b').forEach((it) => {
-      const [ax, ay] = abs(it), up = it.up ?? 182;
-      put(it, [[ax, ay], [ax, it.side === 't' ? ay - up : ay + up]], it.side, it.side);
-    });
-    // thumb buttons and sniper: the line goes up / down out of the side view and then sideways
-    items.filter((it) => ['tl', 'tr', 'bl', 'br'].includes(it.side)).forEach((it) => {
-      const [ax, ay] = abs(it), dir = it.side[1] === 'l' ? -1 : 1, ly = it.side[0] === 't' ? y0 + g.side.top - 90 : y0 + g.side.bot + 90;
-      put(it, [[ax, ay], [ax, ly], [ax + dir * 110, ly]], it.side[1], it.side[1]);
-    });
-    return { callouts, rects, body: [x0, y0 + g.side.top, x0 + SW, y0 + g.side.bot] };
+  const px = (v) => v / s, view = (it) => it.view || 'top', TOP = g.top, SW = g.side.w;
+  const H = px(LINE_PX), OUT = px(OUT_PX), REF = px(REF_PX), wOf = (it) => labelPx(label(it.key)) / s;
+  const callouts = {}, rects = { top: [], side: [] };
+  const put = (it, pts, side) => {
+    callouts[it.key] = { pts, side };
+    const [x, y] = pts[pts.length - 1], w = wOf(it);
+    rects[view(it)].push(side === 't' ? [x - w / 2, y - H, x + w / 2, y] : side === 'b' ? [x - w / 2, y, x + w / 2, y + H]
+      : side === 'l' ? [x - w, y - H / 2, x, y + H / 2] : [x, y - H / 2, x + w, y + H / 2]);
   };
-  const clashes = (l) => {
-    const topL = l.rects.filter((q) => q.top).map((q) => q.r), sideL = l.rects.filter((q) => !q.top).map((q) => q.r);
-    return sideL.some((r) => topL.some((q) => overlap(r, q)) || overlap(r, TOP)) || topL.some((q) => overlap(q, l.body));
+  // a column of labels beside a view (box): a line runs level from its button out of the view, turns by 45 degrees to the height of
+  // its label and runs level into it. The labels keep the order of their buttons, one label apart: no two lines cross. Buttons at the
+  // same height get lines a little apart (the outer one above).
+  const column = (col, box, side, abs) => {
+    if (!col.length) return;
+    const dir = side === 'l' ? -1 : 1, sorted = [...col].sort((p, q) => abs(p)[1] - abs(q)[1] || dir * (abs(q)[0] - abs(p)[0]));
+    const xs = sorted.map((it) => abs(it)[0]);
+    const E = side === 'l' ? Math.min(box[0], ...xs) - OUT : Math.max(box[2], ...xs) + OUT;
+    const hy = spread(sorted.map((it) => abs(it)[1]), px(NUDGE_PX)), ys = spread(hy, H);
+    const C = E + dir * (Math.max(0, ...ys.map((y, i) => Math.abs(y - hy[i]))) + REF);
+    sorted.forEach((it, i) => {
+      const [ax, ay] = abs(it), pts = [[ax, ay]];
+      if (Math.abs(hy[i] - ay) > 0.5) pts.push([ax + dir * Math.abs(hy[i] - ay), hy[i]]);
+      if (Math.abs(ys[i] - hy[i]) > 0.5) pts.push([E, hy[i]], [E + dir * Math.abs(ys[i] - hy[i]), ys[i]]);
+      pts.push([C, ys[i]]);
+      put(it, pts, side);
+    });
   };
+  // a label above / below a view (it spans a..b around its height y, x0..x1 across) moves further out until it is clear of the labels and
+  // lines of that view that are already placed
+  const clear = (v, keys, x0, x1, y, a, b, up) => {
+    const near = (l, r) => r > x0 - px(8) && l < x1 + px(8), gap = px(8);
+    const boxes = [...rects[v], ...keys.filter((k) => callouts[k]).flatMap((k) => {
+      const p = callouts[k].pts;
+      return p.slice(1).map((q, i) => [Math.min(p[i][0], q[0]), Math.min(p[i][1], q[1]), Math.max(p[i][0], q[0]), Math.max(p[i][1], q[1])]);
+    })].filter((r) => near(r[0], r[2]));
+    if (up) return Math.min(y, ...boxes.filter((r) => r[1] < y + b).map((r) => r[1] - b - gap));
+    return Math.max(y, ...boxes.filter((r) => r[3] > y + a).map((r) => r[3] - a + gap));
+  };
+  // top view: columns left and right, the wheel (or the arrow for tilting forward / back) straight up / down out of the view
+  ['l', 'r'].forEach((side) => column(items.filter((it) => view(it) === 'top' && it.side === side), TOP, side, (it) => it.at));
+  const topKeys = items.filter((it) => view(it) === 'top').map((it) => it.key);
+  items.filter((it) => view(it) === 'top' && (it.side === 't' || it.side === 'b')).forEach((it) => {
+    const [ax, ay] = it.at, w = wOf(it), up = it.side === 't';
+    const y = up ? Math.min(ay - (it.up ?? 0), TOP[1] - OUT) : Math.max(ay + (it.up ?? 0), TOP[3] + OUT);
+    put(it, [[ax, ay], [ax, clear('top', topKeys, ax - w / 2, ax + w / 2, y, up ? -H : 0, up ? 0 : H, up)]], it.side);
+  });
+  // labels stacked above / below the side view (tl, tr, bl, br): a line leaves the view straight up (down) and turns away from the
+  // middle into its label; the outermost button gets the label nearest to the view, so no two lines cross; buttons straight above each
+  // other get lines a little apart and their labels in the same order (the upper one above). This needs no room beside the view.
+  const stack = (group, box, abs, up, dir) => {
+    if (!group.length) return;
+    const sorted = [...group].sort((p, q) => {
+      const dx = abs(q)[0] - abs(p)[0];
+      return Math.abs(dx) >= px(NUDGE_PX) ? dir * dx : (up ? abs(q)[1] - abs(p)[1] : abs(p)[1] - abs(q)[1]);
+    });
+    const hx = spread(sorted.map((it) => -dir * abs(it)[0]), px(NUDGE_PX)).map((v) => -dir * v);
+    const lx = (dir < 0 ? Math.min(...hx) : Math.max(...hx)) + dir * px(36), w = Math.max(...sorted.map(wOf)), n = sorted.length;
+    const y0 = clear('side', sideKeys, dir < 0 ? lx - w : Math.min(...hx), dir < 0 ? Math.max(...hx) : lx + w,
+      up ? box[1] - px(30) : box[3] + px(30), up ? -(n - 0.5) * H : -H / 2, up ? H / 2 : (n - 0.5) * H, up);
+    sorted.forEach((it, i) => {
+      const [ax, ay] = abs(it), ly = y0 + (up ? -i : i) * H, d = Math.abs(hx[i] - ax), pts = [[ax, ay]];
+      if (d > 0.5) pts.push([hx[i], ay + (up ? -d : d)]);
+      pts.push([hx[i], ly], [lx, ly]);
+      put(it, pts, dir < 0 ? 'l' : 'r');
+    });
+  };
+  // side view at (x0, y0): columns beside it (the placeholder's side keys) and the stacks above and below it
+  const side = items.filter((it) => view(it) === 'side'), sideKeys = side.map((it) => it.key);
+  const laySide = (x0, y0) => {
+    rects.side = [];
+    sideKeys.forEach((k) => delete callouts[k]);
+    const abs = (it) => [it.at[0] + x0, it.at[1] + y0], box = [x0, y0 + g.side.top, x0 + SW, y0 + g.side.bot];
+    ['l', 'r'].forEach((sd) => column(side.filter((it) => it.side === sd), box, sd, abs));
+    ['tl', 'tr', 'bl', 'br'].forEach((sd) => stack(side.filter((it) => it.side === sd), box, abs, sd[0] === 't', sd[1] === 'l' ? -1 : 1));
+    return box;
+  };
+  const ends = (list, k) => list.flatMap((r) => [r[k], r[k + 2]]);
+  const ptsX = (keys) => keys.flatMap((k) => callouts[k].pts.map(([x]) => x));
+  const topRight = Math.max(TOP[2], ...ends(rects.top, 0), ...ptsX(Object.keys(callouts)));
+  // the side view centred on the height of the top view; first laid out at x 0 to know how far its labels reach to the left
+  const y0 = (TOP[1] + TOP[3]) / 2 - (g.side.top + g.side.bot) / 2;
+  let body = laySide(0, y0);
+  const reachL = Math.min(body[0], ...ends(rects.side, 0), ...ptsX(sideKeys));
+  const x0 = topRight + px(GAP_PX) - reachL;
+  body = laySide(x0, y0);
   // frame: both views, the start of every line and every label
-  const frame = (l) => {
-    const all = [TOP, l.body, ...l.rects.map((q) => q.r)];
-    Object.values(l.callouts).forEach((c) => c.pts.forEach(([x, y]) => all.push([x - 20, y - 20, x + 20, y + 20])));
-    const m = 24, ax = Math.min(...all.map((r) => r[0])) - m, ay = Math.min(...all.map((r) => r[1])) - m;
-    return { x: Math.round(ax), y: Math.round(ay), w: Math.round(Math.max(...all.map((r) => r[2])) + m - ax), h: Math.round(Math.max(...all.map((r) => r[3])) + m - ay) };
-  };
-  // The side view moves right and down until its labels touch neither the labels of the top view nor the mouse. Of the places that work the
-  // one with the smallest frame wins: width counts more than height, as the drawing is shown the smaller the wider the frame is.
-  let best = null;
-  for (let dx = 0; dx <= 840; dx += 120) {
-    for (let y0 = g.at[1], n = 0; n < 40; y0 += 40, n++) {
-      const l = lay(xMin + dx, y0), ok = !clashes(l);
-      if (!ok && n < 39) continue;
-      const vb = frame(l), cand = { l, x0: xMin + dx, y0, vb, ok, cost: vb.w + vb.h / 2 };
-      if (!best || (ok && !best.ok) || (ok === best.ok && cand.cost < best.cost)) best = cand;
-      break;
-    }
-  }
-  return { callouts: best.l.callouts, x0: best.x0, y0: best.y0, vb: best.vb };
+  const all = [TOP, body, ...rects.top, ...rects.side];
+  Object.values(callouts).forEach((c) => c.pts.forEach(([x, y]) => all.push([x - 20, y - 20, x + 20, y + 20])));
+  const m = 24, ax = Math.min(...all.map((r) => r[0])) - m, ay = Math.min(...all.map((r) => r[1])) - m;
+  const vb = { x: Math.round(ax), y: Math.round(ay), w: Math.round(Math.max(...all.map((r) => r[2])) + m - ax), h: Math.round(Math.max(...all.map((r) => r[3])) + m - ay) };
+  return { callouts, x0, y0, vb };
 }
 
 /* ------------------------------------------------------------ lighting zones ------------------------------------------------------------ */

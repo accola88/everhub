@@ -63,13 +63,14 @@ export const viewDetails = (label, body, open = false) => `<details class="adv v
 </details>`;
 
 const compactDetails = new Map();
-export function bindRgbViewSwitch(onArrange = null) {
+// compactOnly: a page without the studio look (cooling devices: hubs, fans, AIOs); it stays compact whatever was chosen elsewhere
+export function bindRgbViewSwitch(onArrange = null, { compactOnly = false } = {}) {
   const page = $('#main .page');
   bindViewPickers(page);
   const route = location.hash;
   const keyOf = (el) => `${route}:${el.querySelector('summary').textContent}`;
   const arrange = () => {
-    const studio = isStudioView();
+    const studio = !compactOnly && isStudioView();
     const wasStudio = page.classList.contains('rgb-studio');
     page.classList.toggle('rgb-studio', studio);
     $$('[data-view-details]', page).forEach((el) => {
@@ -80,8 +81,8 @@ export function bindRgbViewSwitch(onArrange = null) {
     onArrange?.();
   };
   page.addEventListener('toggle', ({ target }) => {
-    if (target.matches('details[data-view-details]') && !isStudioView()) compactDetails.set(keyOf(target), target.open);
+    if (target.matches('details[data-view-details]') && (compactOnly || !isStudioView())) compactDetails.set(keyOf(target), target.open);
   }, true);
   arrange();
-  bindViewSwitch(arrange);
+  if (!compactOnly) bindViewSwitch(arrange);
 }

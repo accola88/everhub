@@ -1,11 +1,7 @@
 // Optional artwork for the shared device page, indexed by driver template.
 // Dedicated interactive drawings are registered with their own page instead.
-import { $, esc, ICON } from '../core.js';
-import { t } from '../i18n.js';
+import { $, esc } from '../core.js';
 import { svgTransformIn } from './svg-geometry.js';
-import { keyboardArt } from './kbart.js';
-import { mouseArt, loadArt } from './msart.js';
-import { deviceArtOf } from './artlight.js';
 
 const DRAWINGS = {
   'gc553g2': 'gc553g2', 'k100': 'k100',
@@ -168,39 +164,3 @@ export function lightDrawing(dev, name, svg, zones, { box, prepare } = {}) {
   };
 }
 
-// the user's line drawing of the model (static/ui/img/art/<name>.webp: light lines on transparency), else the older drawing
-const lineArt = (dev) => (keyboardArt(dev.template) || mouseArt(dev) || deviceArtOf(dev))?.name;
-
-export function deviceArt(dev) {
-  const lines = lineArt(dev), name = drawingName(dev);
-  const drawing = lines ? `/static/ui/img/art/${lines}.webp` : name && drawingUrl(name);
-  return `<figure class="device-art" data-device-art>
-    <span data-device-icon aria-hidden="true">${ICON[dev.category] || ICON.generic}</span>
-    ${drawing ? `<img${lines ? ` class="device-art-lines" data-art="${esc(lines)}"` : ''} src="${esc(drawing)}" alt="${esc(dev.product)}" hidden>` : ''}
-    <figcaption>${t('dev.artPlaceholder')}</figcaption>
-  </figure>`;
-}
-
-export function bindDeviceArt() {
-  const root = $('#main [data-device-art]'), img = root?.querySelector('img');
-  if (!img) return;
-  const sync = () => {
-    const loaded = img.complete && img.naturalWidth > 0;
-    img.hidden = !loaded;
-    root.querySelector('[data-device-icon]').hidden = loaded;
-    root.querySelector('figcaption').hidden = loaded;
-  };
-  img.addEventListener('load', sync);
-  img.addEventListener('error', sync);
-  sync();
-  // a line drawing shows only its views: a keyboard without the wrist rest, mice and headsets without the empty page around them
-  if (img.dataset.art) loadArt(img.dataset.art).then((data) => {
-    const [W, H] = data?.size || [];
-    const boxes = data?.view ? [data.view] : Object.values(data?.views || {});
-    if (!W || !boxes.length) return;
-    const x = Math.max(0, Math.min(...boxes.map((b) => b[0])) - 20), y = Math.max(0, Math.min(...boxes.map((b) => b[1])) - 20);
-    const x1 = Math.min(W, Math.max(...boxes.map((b) => b[0] + b[2])) + 20), y1 = Math.min(H, Math.max(...boxes.map((b) => b[1] + b[3])) + 20);
-    img.style.setProperty('object-view-box', `inset(${y}px ${W - x1}px ${H - y1}px ${x}px)`);
-    img.style.aspectRatio = `${x1 - x} / ${y1 - y}`;
-  });
-}

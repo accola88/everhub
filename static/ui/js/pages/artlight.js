@@ -6,7 +6,7 @@
 // have bindTowers(svg, active, onPick). Every lit shape is an .art-light with data-art-zone, for the effect preview of the pages.
 import { $, $$, esc } from '../core.js';
 import { t } from '../i18n.js';
-import { loadArt } from './msart.js';
+import { loadArt, letterPad } from './msart.js';
 import { bindDrawingButtons } from './device-buttons.js';
 
 const own = (name) => ({ name });
@@ -41,10 +41,11 @@ function lines(uid, name, data) {
   };
 }
 
-// one light source: a closed outline (its lines light up), an open line (the drawn edge under it lights up) or the letter L
+// one light source: a closed outline (its lines light up), an open line (the drawn edge under it lights up) or the letter L.
+// The letter is small on some drawings (the ST100's is a few pixels): letterPad gives it a click area of 24 px.
 function lit(uid, key, s, clip = '') {
   const at = `data-art-zone="${esc(key)}"`;
-  if (s.text) return `<text class="art-light al-text" ${at} x="${s.text[0]}" y="${s.text[1]}" font-size="${s.text[2]}">${esc(s.text[3] || 'L')}</text>`;
+  if (s.text) return `${letterPad('al-pad', s.text)}<text class="art-light al-text" ${at} x="${s.text[0]}" y="${s.text[1]}" font-size="${s.text[2]}">${esc(s.text[3] || 'L')}</text>`;
   const open = s.open ? ' al-open' : '';
   return `<path class="art-light al-glow${open}" ${at} d="${s.d}" mask="url(#${uid}-m)"${clip}/><path class="al-hit${open}" d="${s.d}"${clip}/>`;
 }
@@ -112,24 +113,30 @@ export async function artLightDrawing(dev, art, zones) {
   return lightObject(art, art.name, svg, vb);
 }
 
-// LT100: one tower per light channel, each the angled view with its light bar cut into the LEDs of the channel (LED 1 at the bottom).
-// towers = [{ id, label, count }]; zone keys "<id>:<index>".
+// LT100: one tower per light channel, each the front view (the light bar faces the viewer) cut into the LEDs of the channel.
+// A tower has 26 LEDs in its bar and a ring of LEDs in its base that is lit as one zone (27 zones). Which zone the base is,
+// is not documented: it is taken as the first (the cable enters a tower at its base), the bar runs from LED 2 at the bottom
+// to the top. towers = [{ id, label, count }]; zone keys "<id>:<index>".
 export async function artTowerDrawing(dev, art, towers) {
   const data = art && await loadArt(art.name);
-  const bar = data?.lights.bar?.find((s) => s.view === 'side');
+  const bar = data?.lights.bar?.find((s) => s.view === 'top');
   if (!bar || !towers.length) return null;
+  const foot = data.lights.base?.find((s) => s.view === 'top');
   const uid = `al${++seq}`;
-  const [sx, sy, sw, sh] = data.views.side, pitch = sw + 120;
+  const [sx, sy, sw, sh] = data.views.top, pitch = sw + 120;
   const [bx, by, bw, bh] = bar.box;
   const vb = { x: sx - MARGIN, y: sy - MARGIN, w: towers.length * pitch - 120 + 2 * MARGIN, h: sh + 2 * MARGIN };
   const L = lines(uid, art.name, data);
   const bands = new Set();
   const body = towers.map(({ id, count }, i) => {
+    const withBase = Boolean(foot) && count > 1, n = withBase ? count - 1 : count;
     const leds = Array.from({ length: count }, (_, j) => {
-      bands.add(`${count}-${j}`);
-      return zoneGroup(`${id}:${j}`, `LED ${j + 1}`, lit(uid, `${id}:${j}`, bar, ` clip-path="url(#${uid}-b${count}-${j})"`));
+      if (withBase && j === 0) return zoneGroup(`${id}:0`, `${t('acc.towerBase')} · LED 1`, lit(uid, `${id}:0`, foot));
+      const k = withBase ? j - 1 : j;
+      bands.add(`${n}-${k}`);
+      return zoneGroup(`${id}:${j}`, `LED ${j + 1}`, lit(uid, `${id}:${j}`, bar, ` clip-path="url(#${uid}-b${n}-${k})"`));
     }).join('');
-    return `<g transform="translate(${i * pitch} 0)">${L.rect('side')}${leds}</g>`;
+    return `<g transform="translate(${i * pitch} 0)">${L.rect('top')}${leds}</g>`;
   }).join('');
   const clips = [...bands].map((b) => {
     const [count, j] = b.split('-').map(Number), step = bh / count;
