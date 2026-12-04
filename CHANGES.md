@@ -4,7 +4,7 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased
+## 0.4.0 – 2026-12-04 (based on OpenLinkHub 0.9.6)
 
 ### New
 - Device drawings for the LCD pump heads and modules (ELITE LCD, iCUE LINK AIO, NAUTILUS, XC7 ELITE, XD5 ELITE), the
@@ -17,8 +17,45 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 - SCUF OMEGA: the header shows the connection (cable or wireless) and the platform switch; in PlayStation mode only the
   buttons the controller remaps there (side buttons, paddles, G1, G5) are offered.
 - SCUF Envision Pro: own drawing with its buttons, the lighting strip below G1–G5.
+- Keyboards: every supported keyboard is shown on a drawing of its model with the keys of the active layout (ISO and
+  US), all keys in the look of the former K100 page. Light bars are single clickable LEDs where the driver has them
+  (K100, K95 PLATINUM / XT, GALLEON 100 SD, K70 PRO MINI WIRELESS); keyboards with brightness levels get a level
+  switch on the lighting page. Parts of the GALLEON 100 SD the driver does not support (Stream Deck keys, dials,
+  display) are drawn grey with a note.
+- Keyboard keys page: the drawing at the size of the lighting page, the changed keys as chips under it, the colour
+  profile in the header and a save bar that stays in view.
+- Mice: drawings of their own models, top and side view at a fixed size with the buttons named beside them (the line
+  of the chosen button is shown); light zones are picked on the drawing. Mice without a drawing keep the placeholder.
+- Headsets (HS80, VIRTUOSO, VOID ELITE, VOID V2), the ST100 and the LT100: their light sources on the drawing, each
+  one clickable; a logo the drawing does not show is the letter L.
+- All new texts in the 17 languages of the interface.
+
+### Changed
+- The device tab of a device shows a small symbol instead of a drawing.
+- Hubs, fans and AIOs have no studio view switch any more; the lighting pages of accessories and of the LT100 list
+  their zones beside the drawing.
 
 ### Fixed
+- SCUF OMEGA: after the controller had gone to sleep a few times it no longer connected through the receiver when it
+  was switched on, because sessions left over from broken links were never ended and the controller ran out of
+  sessions. Such sessions are now ended as soon as the controller answers again; if it still reports that no session is
+  free, all of its old sessions are ended. The log now records each connect and disconnect, and a controller that is
+  off is no longer logged as a warning.
+- Battery levels: the SABRE v3 PRO (behind its receiver) and the SCUF OMEGA give their level to the battery list the
+  XENEON EDGE and iCUE NEXUS battery widgets and the tray read (the SABRE was missing there); the OMEGA also gives its
+  charge state and connection. The sidebar updates the levels every minute instead of only when a page loads. The
+  OMEGA page no longer shows "-1 %" before the first reading and shows a full battery as fully charged, not charging.
+- The interface shows the wireless SABRE V3 PRO of upstream's Slipstream driver as "SABRE V3 PRO" (the driver names
+  it "PEO"; the tray and the XENEON EDGE and iCUE NEXUS pages, which are upstream's, still show the driver's name).
+- The profile menu in a device's header closes again on every click beside it (after a first click on the page it
+  stayed open), and the interface no longer keeps every page shown since the last click in memory.
+- Colour picker of the gradient stops and the colour slots: after the colour dialog was closed without a choice, the
+  next colour went to the stop or slot clicked before as well (after a stop was removed, every later choice failed).
+- Keyboard, mouse and iCUE NEXUS pages: a change whose reply came after a click to another page drew the device page
+  over the page now shown.
+- Keyboard lighting: a modifier key pressed on its own no longer breaks the selection of several keys with Ctrl+click.
+- Mouse key assignment, studio view: on a sniper button "press and hold" and "on release" are shown fixed, with the
+  reason, instead of switching and jumping back after the save.
 - AVerMedia: after the USB mode switch the new mode is read again until udev has set the permissions of the new node.
 - The LCD editor shows the picture faintly around the display while its position or zoom is being changed.
 
