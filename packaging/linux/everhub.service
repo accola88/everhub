@@ -1,0 +1,17 @@
+[Unit]
+Description=EverHub: control of Corsair, SCUF and AVerMedia hardware (based on OpenLinkHub)
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+# systemd user unit of the installation by install.sh (~/.config/systemd/user). It has no [Install] section: what is
+# enabled is everhub-autostart.service, which starts this unit unless the switch "Start with the system" in the EverHub
+# settings is off.
+[Service]
+# a UTF-8 character set also when the session has no locale: the HID library stops the program when it converts an error
+# message (a device that cannot be opened) in the POSIX locale
+Environment=LC_CTYPE=C.UTF-8
+WorkingDirectory=%h/.local/share/everhub
+ExecStart=%h/.local/share/everhub/everhub
+ExecReload=/bin/kill -s HUP $MAINPID
+RestartSec=5
+Restart=always

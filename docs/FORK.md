@@ -68,7 +68,9 @@ Checks that exist for this (all of them found something or proved nothing was ne
 | `src/devices/lsh/lsh.go`, `cc/cc.go`, `xc7/xc7.go`, `nautilusLcd/nautilusLcd.go` | apply LCD layouts, `GetLcdImagesInUse`, `ForgetUiDevice` on stop |
 | `src/devices/{lsh,cc,ccxt,cduo,cpro,lncore,lnpro,elite,platinum}/*.go` | RGB frame hooks for temporary fan identification, with the original frame restored on release |
 | `src/devices/lsh/lsh.go` | **safety divergence:** upstream's `protectLiquidCooler` is replaced by the fork's AIO coolant protection in `coolant_protection.go` (above 57 °C coolant every fan / pump channel is written at 100 % at the speed write, `speedForWrite` under `speedCommandLock`; released when every AIO reports a valid reading below 52 °C); `setSpeed` takes `speedCommandLock`, `updateDeviceSpeed` has the critical / revision branch. When upstream changes `protectLiquidCooler`, the speed loop or `setSpeed`, merge by hand and keep the fork's behaviour |
-| `99-openlinkhub.rules` | udev rules for SABRE v3 PRO, SCUF OMEGA, AVerMedia (narrow rule for 07ca:2553 so OBS keeps /dev/video*). The package makes `99-everhub.rules` from it at build time (owner `everhub`); there is no second copy |
+| `99-openlinkhub.rules` | udev rules for SABRE v3 PRO, SCUF OMEGA, AVerMedia (narrow rule for 07ca:2553 so OBS keeps /dev/video*). The packages make `99-everhub.rules` from it at build time (Arch: owner `everhub`; the download of `packaging/linux`: group `everhub`); there is no second copy |
+| `src/config/config.go` | `setSystemService` also counts homes in `/var/home/` (Fedora Atomic: Bazzite, Silverblue) as a person's, so the user service of `packaging/linux` keeps virtual audio and media control |
+| `.github/workflows/docker-publish.yml` | the job runs in upstream's repository only (`if: github.repository == …`): its image is OpenLinkHub's Dockerfile (old interface, no version), which pushed an image for every `everhub-*` tag before |
 | `README.md` | the EverHub README. Upstream's README is kept unchanged as `docs/upstream-README.md` (credit and history); on a merge conflict keep ours and refresh that copy |
 | `.gitignore` | development tool output |
 
@@ -126,6 +128,16 @@ move of an old `everhub.service` enablement to `everhub-autostart.service` in `e
 The package conflicts with `openlinkhub`, `openlinkhub-bin` and `openlinkhub-git`. The version comes from `git describe` and reaches the
 program through `-ldflags` (`src/version/fork_version.go`): tag a release `everhub-<version>`; the upstream release shown in "About"
 is the newest upstream tag (`<digits>.<digits>.<digits>`).
+
+`packaging/linux/` makes the download for distributions without a package (Ubuntu, Linux Mint, Debian, Fedora, Bazzite, SteamOS):
+`build-release.sh` builds the program in an Ubuntu 22.04 Docker container (glibc 2.35 at most; the Arch build needs 2.38) and writes
+`everhub-<version>-linux-x86_64.tar.gz` and `SHA256SUMS` to `packaging/linux/out/`. The archive holds the same files as the data
+directory of the package (the `web/` set and the `backup` list of user-editable files are read from the PKGBUILD, one place decides) plus
+`install.sh`, `uninstall.sh` and two systemd **user** units: EverHub runs as the person's user service from `~/.local/share/everhub`,
+the devices belong to the group `everhub` (udev rules with `GROUP=` instead of `OWNER=`), lingering starts it at boot.
+`everhub-autostart.service` is the same helper as in the package, as a user unit; `modernui_autostart.go` asks `systemctl --user` when
+it runs as a login user (uid 1000 or above). `get-everhub.sh` is the one-line installer (newest release, checked against
+`SHA256SUMS`). `test-install.sh` tests install, update, OpenLinkHub takeover and removal against a fake home with stub commands.
 
 What the package ships from `web/`: `login.html`, `xeneon.html`, `404.html`, the `xeneon-*.html` widgets and every template they use
 (computed by the PKGBUILD). `TestWebTemplatesStandAlone` (`src/templates/fork_web_test.go`) checks that such a set parses and is

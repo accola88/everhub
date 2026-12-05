@@ -11,6 +11,9 @@ package server
 // The switch only creates or removes that file. "helper" is what `systemctl is-enabled everhub-autostart.service`
 // says (enabled, disabled, not-found ... or unknown), so the UI can tell the person that the switch has no effect
 // while the helper is not enabled. Nothing here changes a unit.
+// The installation for other distributions (packaging/linux/install.sh) runs EverHub as a systemd user service of the
+// person (uid 1000 or above) from ~/.local/share/everhub, with the same helper as a user unit: then "user" is true and
+// systemd is asked with --user.
 // License: GPL-3.0 or later
 
 import (
@@ -56,22 +59,30 @@ var (
 	// uiAutostartTimeout is how long the question to systemd may take (shorter in tests)
 	uiAutostartTimeout = 2 * time.Second
 	uiAutostartMutex   sync.Mutex
+	// uiAutostartUserMode is true for the user service of the person (a login user), false for the system user everhub
+	// of the package; replaced in tests
+	uiAutostartUserMode = func() bool { return os.Getuid() >= 1000 }
 	// uiAutostartHelperState is replaced by a fake in tests
-	uiAutostartHelperState = systemctlIsEnabled
+	uiAutostartHelperState = func(unit string) string { return systemctlIsEnabled(unit, uiAutostartUserMode()) }
 )
 
 type uiAutostartData struct {
 	Enabled bool   `json:"enabled"` // the flag file is absent
 	Helper  string `json:"helper"`  // is-enabled of everhub-autostart.service, "unknown" when it cannot be asked
+	User    bool   `json:"user"`    // a systemd user service (systemctl --user), not the system service of the package
 }
 
 // systemctlIsEnabled asks systemd (read only, 2 seconds at most) for the state of a unit. The command prints the state
 // and exits non-zero for everything but enabled, so the output counts even when the exit code is not 0; a command that
 // cannot run, times out or prints something unexpected gives "unknown".
-func systemctlIsEnabled(unit string) string {
+func systemctlIsEnabled(unit string, user bool) string {
 	ctx, cancel := context.WithTimeout(context.Background(), uiAutostartTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "systemctl", "is-enabled", unit)
+	args := []string{"is-enabled", unit}
+	if user {
+		args = append([]string{"--user"}, args...)
+	}
+	cmd := exec.CommandContext(ctx, "systemctl", args...)
 	cmd.WaitDelay = 200 * time.Millisecond // a child that keeps the output open must not hold the answer up
 	out, err := cmd.Output()
 	var exit *exec.ExitError
@@ -96,7 +107,7 @@ func uiAutostartState() uiAutostartData {
 	enabled := !uiAutostartFlagExists()
 	uiAutostartMutex.Unlock()
 	// asked outside the lock: it may take up to the timeout
-	return uiAutostartData{Enabled: enabled, Helper: uiAutostartHelperState(uiAutostartUnit)}
+	return uiAutostartData{Enabled: enabled, Helper: uiAutostartHelperState(uiAutostartUnit), User: uiAutostartUserMode()}
 }
 
 // uiAutostartSet creates (off) or removes (on) the flag file

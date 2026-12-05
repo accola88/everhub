@@ -30,9 +30,20 @@ A pushed tag is not moved or deleted any more; a mistake is fixed by the next PA
 3. The interface checks of `docs/modern-ui/devtools`: `pw/actall.py` over all placeholder devices (0 pages with
    problems), `scan_all.py`, `pw/langcheck.js`.
 4. `packaging/arch`: `makepkg` (its checks: templates, migration, install scripts).
-5. The package installed on real hardware: every connected device shows up, a short look at each page.
+5. `packaging/linux`: `bash test-install.sh` (install, update, OpenLinkHub takeover, removal against a fake home),
+   `build-release.sh` (the download, built in an Ubuntu 22.04 container; it stops when the program needs a newer glibc
+   than 2.35) and `smoke-test.sh` (the download starts and answers on Ubuntu 22.04 / 24.04, Debian 12, Fedora 41 in
+   containers that see no device).
+6. The package installed on real hardware: every connected device shows up, a short look at each page.
 
 ## GitHub release
 
-One release per tag, with the section of `CHANGES.md` as its text. Only the source code: the Arch package is built
-from the repository with `makepkg` (see `packaging/arch/README.md`).
+One release per tag, with the section of `CHANGES.md` as its text. Attached: the download for other distributions and
+its checksums from `packaging/linux/out/`, built from the tag (the one-line installer `get-everhub.sh` looks for exactly
+these two files in the newest release):
+
+    packaging/linux/build-release.sh
+    gh release create everhub-X.Y.Z packaging/linux/out/everhub-X.Y.Z-linux-x86_64.tar.gz packaging/linux/out/SHA256SUMS \
+        --title "EverHub X.Y.Z" --notes-file <the section of CHANGES.md>
+
+The Arch package is not attached: it is built from the repository with `makepkg` (see `packaging/arch/README.md`).

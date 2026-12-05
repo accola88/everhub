@@ -1,0 +1,12 @@
+[Unit]
+Description=EverHub: start the service with the system (switch in the EverHub settings)
+# The switch "Start with the system" in the EverHub settings creates this file. With lingering (install.sh sets it up)
+# the user's units start at boot, otherwise at login.
+ConditionPathExists=!%h/.local/share/everhub/autostart-off
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --user start --no-block everhub.service
+
+[Install]
+WantedBy=default.target

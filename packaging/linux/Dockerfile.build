@@ -1,0 +1,8 @@
+# Build environment of the EverHub download for other distributions (build-release.sh): Ubuntu 22.04, so the program
+# needs glibc 2.35 at most and runs on Ubuntu 22.04 / Linux Mint 21 and everything newer (Debian 12, Fedora, Bazzite,
+# SteamOS). Go is not installed here: build-release.sh mounts a Go toolchain and the module cache of the host.
+FROM ubuntu:22.04
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      gcc libc6-dev pkg-config libudev-dev libpipewire-0.3-dev git ca-certificates binutils \
+ && rm -rf /var/lib/apt/lists/*

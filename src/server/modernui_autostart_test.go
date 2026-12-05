@@ -18,6 +18,7 @@ type autostartAnswer struct {
 	Data    *struct {
 		Enabled *bool   `json:"enabled"`
 		Helper  *string `json:"helper"`
+		User    *bool   `json:"user"`
 	} `json:"data"`
 }
 
@@ -34,7 +35,9 @@ func autostartSetup(t *testing.T, helper string) (*http.ServeMux, string) {
 		}
 		return helper
 	}
-	t.Cleanup(func() { uiAutostartHelperState = old })
+	oldUser := uiAutostartUserMode
+	uiAutostartUserMode = func() bool { return false }
+	t.Cleanup(func() { uiAutostartHelperState = old; uiAutostartUserMode = oldUser })
 	mux := http.NewServeMux()
 	setModernUiAutostartRoutes(mux)
 	return mux, filepath.Join(dir, "autostart-off")
@@ -197,7 +200,7 @@ func TestSystemctlIsEnabled(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			fake(t, c.script)
 			start := time.Now()
-			if got := systemctlIsEnabled("everhub-autostart.service"); got != c.want {
+			if got := systemctlIsEnabled("everhub-autostart.service", false); got != c.want {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 			if time.Since(start) > 2*time.Second {
@@ -205,9 +208,16 @@ func TestSystemctlIsEnabled(t *testing.T) {
 			}
 		})
 	}
+	// the user service of packaging/linux asks its own systemd instance
+	t.Run("user service", func(t *testing.T) {
+		fake(t, `[ "$1 $2 $3" = "--user is-enabled everhub-autostart.service" ] && echo enabled || echo bad`)
+		if got := systemctlIsEnabled("everhub-autostart.service", true); got != "enabled" {
+			t.Errorf("got %q, want enabled", got)
+		}
+	})
 	t.Run("no systemctl", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
-		if got := systemctlIsEnabled("everhub-autostart.service"); got != "unknown" {
+		if got := systemctlIsEnabled("everhub-autostart.service", false); got != "unknown" {
 			t.Errorf("got %q, want unknown", got)
 		}
 	})
@@ -220,5 +230,18 @@ func TestUiAutostartIsRegisteredWithTheApiRoutes(t *testing.T) {
 	_, pattern := mux.Handler(httptest.NewRequest(http.MethodGet, "/api/ui/autostart", nil))
 	if pattern != "/api/ui/autostart" {
 		t.Fatalf("/api/ui/autostart is served by %q", pattern)
+	}
+}
+
+// "user" tells the UI which commands to name: systemctl --user for the user service, sudo systemctl for the package
+func TestUiAutostartTellsTheKindOfService(t *testing.T) {
+	for _, user := range []bool{false, true} {
+		mux, _ := autostartSetup(t, "enabled")
+		uiAutostartUserMode = func() bool { return user }
+		_, a := autostartCall(t, mux, http.MethodGet, "")
+		requireState(t, a, true, "enabled")
+		if a.Data.User == nil || *a.Data.User != user {
+			t.Errorf("user = %v, want %v", a.Data.User, user)
+		}
 	}
 }

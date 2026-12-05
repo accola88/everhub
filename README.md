@@ -8,15 +8,15 @@ EverHub is based on [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub
 contributors. It is an independent fan project. It is not made, endorsed or supported by Corsair, SCUF or AVerMedia,
 and it does not work with these companies ([details](#independent-fan-project)).
 
-[What EverHub adds](#what-everhub-adds-to-openlinkhub) · [Install on Arch Linux](#install-on-arch-linux) · [Supported hardware](#supported-hardware) · [Screenshots](#screenshots) · [Build from source](#build-from-source) · [Based on OpenLinkHub](#based-on-openlinkhub)
+[What EverHub adds](#what-everhub-adds-to-openlinkhub) · [Install on Arch Linux](#install-on-arch-linux) · [Other distributions](#install-on-other-distributions) · [Supported hardware](#supported-hardware) · [Screenshots](#screenshots) · [Build from source](#build-from-source) · [Based on OpenLinkHub](#based-on-openlinkhub)
 
 ![EverHub overview with cooling channels, temperatures and power supply readings](docs/screenshots/overview.png)
 
 ## What EverHub adds to OpenLinkHub
 
 OpenLinkHub provides the device drivers and the REST API. EverHub keeps them, follows every OpenLinkHub release and
-adds the following. It is installed by an Arch Linux package that runs EverHub as a system service and takes over the
-settings of an installed OpenLinkHub.
+adds the following. It is installed by an Arch Linux package (a system service) or, on other distributions, by a
+download with an install script (a user service); both take over the settings of an installed OpenLinkHub.
 
 ### Drivers
 
@@ -132,7 +132,7 @@ The screenshots show simulated devices on the EverHub development server.
 
 | SCUF Envision Pro | HS80 RGB WIRELESS |
 | --- | --- |
-| [![SCUF Envision Pro front and rear views with the G keys and paddles](docs/screenshots/envision.png)](docs/screenshots/envision.png) | [![HS80 RGB WIRELESS drawing with its light zones](docs/screenshots/headset-lighting.png)](docs/screenshots/headset-lighting.png) |
+| [![SCUF Envision Pro front and rear views with A chosen and the controller buttons it can take](docs/screenshots/envision.png)](docs/screenshots/envision.png) | [![HS80 RGB WIRELESS drawing with its light zones](docs/screenshots/headset-lighting.png)](docs/screenshots/headset-lighting.png) |
 | Buttons, paddles and G keys on the drawing. | The lights of the headset on its drawing. |
 
 ### Capture, memory and more
@@ -187,16 +187,30 @@ upgrades): [packaging/arch/README.md](packaging/arch/README.md).
 
 Afterwards open <http://127.0.0.1:27003>. The settings are in `/var/lib/everhub/config.json`.
 
-### Other distributions
+## Install on other distributions
 
-So far EverHub has a package for Arch Linux and the distributions based on it (CachyOS, EndeavourOS, Manjaro) only.
-The program itself runs on other current distributions with systemd and PipeWire as well (Ubuntu, Linux Mint, Fedora,
-Bazzite, SteamOS), but there it has to be built and set up by hand (see [Build from source](#build-from-source)). A
-ready-built download with an install script for these distributions, also for the read-only systems SteamOS and Bazzite,
-is planned for EverHub 0.6.
+For Ubuntu 22.04 or newer, Linux Mint 21 or newer, Debian 12, Fedora, Bazzite, SteamOS and other distributions with
+systemd on a 64-bit PC (x86_64), every release has a ready-built download. It installs EverHub as a systemd user service
+in your home folder, which also works on the read-only systems SteamOS and Bazzite. Run it as your normal user:
 
-The scripts `install.sh`, `install-user-space.sh` and `remote-install.sh` in this repository are OpenLinkHub's, kept
-unchanged: they install OpenLinkHub, not EverHub.
+    curl -fsSL https://raw.githubusercontent.com/accola88/everhub/main/packaging/linux/get-everhub.sh | bash
+
+The command downloads the newest release, checks it against the release's `SHA256SUMS` and starts its `install.sh`. You
+can also do that yourself: download `everhub-<version>-linux-x86_64.tar.gz` from the
+[releases](https://github.com/accola88/everhub/releases), unpack it and run `./install.sh` in the folder `everhub`.
+
+The script asks for your password once (sudo or run0) for the udev rules that give EverHub access to the devices, the
+group `everhub` and the start at boot (lingering; `--no-linger` starts EverHub at login instead). If OpenLinkHub runs, it
+offers to stop and disable it and copies its settings to EverHub once. After the first installation restart the
+computer once (the new group takes effect then) and open <http://127.0.0.1:27003>.
+
+- update: run the `install.sh` of a newer download, or the command above again; settings, profiles and curves stay
+- remove: `~/.local/share/everhub/uninstall.sh` (asks whether your settings stay)
+- logs: `journalctl --user -u everhub`; the settings are in `~/.local/share/everhub/config.json`
+
+Details: [packaging/linux/README.md](packaging/linux/README.md). The scripts `install.sh`, `install-user-space.sh` and
+`remote-install.sh` in the root of this repository are OpenLinkHub's, kept unchanged: they install OpenLinkHub, not
+EverHub.
 
 ## Build from source
 
@@ -207,8 +221,9 @@ Requirements: Go 1.26 or newer, a C compiler, `pkg-config`, and the development 
 
 The Go module is still called `OpenLinkHub`, so the paths in the `-X` flags keep that name. Without the flags the
 version shows as a development build. The program reads `static/`, `web/` and `database/` from its working directory
-and writes `config.json` and its data there. The udev rules are in `99-openlinkhub.rules`; the package installs them as
-`99-everhub.rules` with the owner `everhub`.
+and writes `config.json` and its data there. The udev rules are in `99-openlinkhub.rules`; the packages install them as
+`99-everhub.rules` (the Arch package with the owner `everhub`, the download for other distributions with the group
+`everhub`).
 
 ## Versions
 

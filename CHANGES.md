@@ -6,11 +6,41 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Unreleased
 
+### New
+- Download for other distributions: every release has `everhub-<version>-linux-x86_64.tar.gz` with `SHA256SUMS`, for
+  Ubuntu 22.04 or newer, Linux Mint 21 or newer, Debian 12, Fedora, Bazzite, SteamOS and other systemd distributions on
+  x86_64. Its `install.sh` sets EverHub up as a systemd user service in `~/.local/share/everhub` (also on the read-only
+  SteamOS and Bazzite): udev rules with the group `everhub`, start at boot (lingering), an update keeps settings and
+  profiles, a running OpenLinkHub is stopped after asking and its settings are copied once; `uninstall.sh` removes it.
+  One-line installation: `curl -fsSL https://raw.githubusercontent.com/accola88/everhub/main/packaging/linux/get-everhub.sh | bash`
+  (checks the download against `SHA256SUMS`). The program is built on Ubuntu 22.04 and needs glibc 2.34.
+- The switch "Start with the system" also works for the user service (`systemctl --user`) and names its commands.
+- SCUF Envision Pro key assignment, "Studio" view: under the drawing the categories controller button, keyboard keys,
+  mouse buttons, media and volume, macro (EverHub's macros) and disable, with "press and hold". Only what the driver
+  carries out is offered (DPI and sniper are in its list but do nothing on the Envision); a note says that EverHub
+  carries the assignments out, so they work while EverHub runs. The key page has the Compact / Studio switch.
+- All new texts in the 17 languages of the interface.
+
 ### Changed
+- SCUF OMEGA and SCUF Envision Pro key pages: the line from a label to its button is shown only for the button that is
+  chosen or pressed on the controller (as on the mouse pages); the chosen button stays chosen after a reload (per tab
+  and device). The studio category "controller button" shows the buttons as small keys in groups: d-pad, face buttons,
+  bumpers and triggers, stick presses, centre.
+- SCUF Envision Pro lighting in the order of the OMEGA's page: the Compact / Studio switch at the right of the header,
+  then effect, colour, brightness and "Advanced"; the colour row is called "Colour", and the colour of an effect (static,
+  pulse ...) stands before the brightness instead of under "Advanced".
+- The Docker image workflow of OpenLinkHub no longer runs in EverHub's repository (it published an image with the old
+  interface and without a version for every EverHub tag).
 - SCUF OMEGA and SCUF Envision Pro device pages in one order: "Device" on top (battery, connection, the OMEGA's
   platform switch, firmware, serial number), then the settings the driver has (OMEGA: controller, energy, audio,
   receiver; Envision Pro: controller with the vibration, energy). The OMEGA page no longer shows the bootloader and the
   firmware of the second chip; the OMEGA receiver's page shows its firmware and serial number before the polling rate.
+
+### Fixed
+- Fan curve editor: the temperature axis starts at 0 °C, so a point at 0 °C (the first point of the presets) is shown and
+  can be dragged; it started at 20 °C and cut that point off. The small curves of the fan cards still start at 20 °C.
+- A user service on Bazzite and other Fedora Atomic systems (homes in `/var/home`) was taken for a system service, which
+  turns off the virtual audio devices and the media control.
 
 ## 0.5.0 – 2026-12-05 (based on OpenLinkHub 0.9.6)
 

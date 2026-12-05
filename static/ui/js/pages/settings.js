@@ -206,8 +206,9 @@ async function accessPage() {
 }
 
 /* ---------- Sicherung und Systemstart ---------- */
-// the start helper (everhub-autostart.service) that has to be enabled for the switch to matter; EverHub cannot enable it itself
-const AUTOSTART_CMD = 'sudo systemctl enable everhub-autostart';
+// the start helper (everhub-autostart.service) that has to be enabled for the switch to matter; EverHub cannot enable it itself.
+// user: the installation of packaging/linux (a systemd user service), else the system service of the package
+const AUTOSTART_CMD = (user) => (user ? 'systemctl --user enable everhub-autostart' : 'sudo systemctl enable everhub-autostart');
 
 async function dataPage() {
   // GET /api/ui/autostart: the flag file of the service and the state of the helper; a build without it shows no switch
@@ -220,9 +221,9 @@ async function dataPage() {
     </div>
     ${as ? `${head(t('set.autostartTitle'))}
     <div class="set-list">
-      ${ui.set(t('set.autostart'), ui.toggle(!!as.enabled, t('set.autostart'), 'data-autostart'), t('set.autostartHint'))}
+      ${ui.set(t('set.autostart'), ui.toggle(!!as.enabled, t('set.autostart'), 'data-autostart'), t(as.user ? 'set.autostartHintUser' : 'set.autostartHint'))}
     </div>
-    <p class="set-note warn" data-autostart-note${as.helper === 'enabled' ? ' hidden' : ''}>${t('set.autostartHelper')} <code style="white-space:nowrap">${AUTOSTART_CMD}</code></p>` : ''}`);
+    <p class="set-note warn" data-autostart-note${as.helper === 'enabled' ? ' hidden' : ''}>${t('set.autostartHelper')} <code style="white-space:nowrap">${AUTOSTART_CMD(as.user)}</code></p>` : ''}`);
   $('[data-autostart]')?.addEventListener('change', async (e) => {
     const box = e.target, on = box.checked;
     box.disabled = true;

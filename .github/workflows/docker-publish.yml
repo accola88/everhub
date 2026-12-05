@@ -13,6 +13,8 @@ env:
 
 jobs:
   build:
+    # EverHub: the image of this Dockerfile is OpenLinkHub's; it is built in upstream's repository only (docs/FORK.md)
+    if: github.repository == 'jurkovic-nikola/OpenLinkHub'
 
     runs-on: ubuntu-latest
     permissions:

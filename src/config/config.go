@@ -250,5 +250,6 @@ func setSystemService() {
 		return
 	}
 
-	systemService = !strings.HasPrefix(u.HomeDir, "/home/")
+	// EverHub: Fedora Atomic systems (Bazzite, Silverblue ...) keep the homes in /var/home (docs/FORK.md)
+	systemService = !strings.HasPrefix(u.HomeDir, "/home/") && !strings.HasPrefix(u.HomeDir, "/var/home/")
 }
