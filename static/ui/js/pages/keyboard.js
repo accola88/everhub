@@ -8,7 +8,7 @@ import { store, refreshDevice, rerenderNav } from '../app.js';
 import { clusterBanner } from './shared.js';
 import { head, profileWrites } from './device.js';
 import { fxIcon } from '../fxicons.js';
-import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, shownLevel } from '../effects.js';
+import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, shownLevel, isBlack } from '../effects.js';
 import { drawKeyboard } from './kbdraw.js';
 import { keyboardArt } from './kbart.js';
 import { isStudioView, viewSwitchHtml, bindViewSwitch } from './view-style.js';
@@ -607,6 +607,16 @@ async function renderLight(dev, d, kb) {
       const scope = onReceiver(d) || selAll ? 2 : zones || selKeys.size === 1 ? 0 : 3;
       const keyId = scope === 2 ? 1 : (last ?? 1);
       if (await act(api.keyboardColor(dev.serial, keyId, scope, [...selKeys], hexToRgb(color)))) { unsaved.add(dev.serial); await refreshDevice(dev.serial); if (here()) rerender(); }
+    }, (color) => {
+      // while the colour or its brightness changes, the chosen keys show it at once (sent on release / click, as before)
+      if (!selKeys.size && !selAll && !onReceiver(d)) return;
+      const root = $('[data-kbhost]')?.shadowRoot; if (!root) return;
+      const every = selAll || onReceiver(d);
+      $$('[data-key]', root).forEach((el) => {
+        if (!every && !selKeys.has(+el.dataset.key)) return;
+        if (!el.style.getPropertyValue('--kc') && every) return;   // a key without colour (no LED) stays as it is
+        el.style.setProperty('--kc', isBlack(color) ? null : color);
+      });
     });
     // a click on a colour colours the selection; a double click (within ~¼ s) edits the colour instead
     const apply = () => $('[data-paint-apply]', paint)?.click();

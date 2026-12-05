@@ -20,6 +20,10 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
   XD5); the channels are chosen and coloured in the strip. A device on its own keeps its drawing; the XC7 ELITE LCD shows
   only its front, where its LEDs are.
 
+### Fixed
+- Keyboards, custom colours: the chosen keys show the colour brightness while its slider moves (before, the drawing
+  changed only after the slider was let go).
+
 ## 0.6.0 – 2026-12-05 (based on OpenLinkHub 0.9.6)
 
 ### New
