@@ -10,12 +10,13 @@ import { tbSec, DI } from './keyboard.js';
 import { runEffect, effectCard, bindEffectCard } from '../effects.js';
 import { head } from './device.js';
 import { lightAvailable } from './headset.js';
-import { startLive, stopLive, CSS_COMMON } from './omega-common.js';
+import { startLive, stopLive, ctrlKeyMem, CSS_COMMON } from './omega-common.js';
 import { croppedDrawing, drawingSvg, lightDrawing } from './device-art.js';
 import { bindDrawingButtons } from './device-buttons.js';
-import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
+import { viewSwitchHtml, bindRgbViewSwitch, bindViewSwitch, isStudioView, viewPicker, viewDetails } from './view-style.js';
 import { isEnvision, has, prof, sorted, factoryBody, isChanged, GLY, ENVISION_KEYS, ENVISION_FRONT, keyRows, keyCallouts, loadLists, envisionPad,
-  assignText, assignSign, CSS_KEYS, CSS_FOOT, footHtml } from './envision-common.js';
+  assignText, assignSign, valuesFor, CSS_KEYS, CSS_FOOT, footHtml } from './envision-common.js';
+import { renderStudio } from './envision-studio.js';
 import { renderSystem } from './envision-sys.js';
 
 export { isEnvision };
@@ -50,16 +51,19 @@ const TYPES_HOLD = new Set([1, 3, 4, 8, 9]);   // types that can be held while t
 
 async function renderKeys({ dev, d, again }) {
   const hash = location.hash;
-  const [svgText, lists] = await Promise.all([drawingSvg('scuf-envision'), loadLists(d)]);
+  const studio = isStudioView();
+  const [svgText, lists, caps] = await Promise.all([drawingSvg('scuf-envision'), loadLists(d), studio ? valuesFor(3, { raw: true }) : []]);
   if (location.hash !== hash) return;
   const rows = keyRows(d), byK = Object.fromEntries(rows.map((row) => [row.k, row]));
+  const mem = ctrlKeyMem.get(dev.serial);
+  if (mem !== null) sel = mem === '' ? null : mem;
   if (sel !== null && !byK[sel]) sel = null;
   const tipOf = (r) => `${r.name} · ${assignText(r.a, lists)}`;
   const signOf = (r) => GLY[r.id] || esc(r.name);
   const { labels, lines } = keyCallouts(rows, lists, Boolean(svgText));
 
   mount(`env-${dev.serial}-keys`, `
-    ${head(dev)}
+    ${head(dev, '', { end: viewSwitchHtml() })}
     <div class="hero om-hero">
       <div class="om-stage env-key-stage" data-stage data-art="scuf-envision">
         ${svgText ? croppedDrawing(svgText, ENVISION_KEYS.join(' ')) : ''}
@@ -70,6 +74,7 @@ async function renderKeys({ dev, d, again }) {
     <div data-tb class="om-tb"></div>
     <style>${CSS_COMMON}${CSS_KEYS}</style>`, 'wide kb-page om-page');
 
+  bindViewSwitch(again);
   const hero = $('.om-hero'), stage = $('[data-stage]'), svg = stage.querySelector('svg');
   const assignable = new Set(rows.map((r) => r.k));
   const send = async (row, body, okText = t('keys.saved')) => {
@@ -86,6 +91,8 @@ async function renderKeys({ dev, d, again }) {
   };
   const toolbar = () => {
     const box = $('[data-tb]'); if (!box) return;
+    // "Studio": the categories under the drawing, only the functions the driver carries out (envision-studio.js)
+    if (studio) return renderStudio({ box, d, r: sel !== null ? byK[sel] : null, lists, caps, send, reset, redraw: toolbar });
     const r = sel !== null ? byK[sel] : null, a = r?.a, changed = !!r && isChanged(r.bit, a);
     // what the controls show: the assignment, or the factory function when the key has none of its own
     const fb = factoryBody(r?.bit), shown = a && !a.default ? { type: a.actionType, cmd: a.actionCommand, hold: a.actionHold }
@@ -132,6 +139,7 @@ async function renderKeys({ dev, d, again }) {
     if (k !== null && !assignable.has(k)) return;
     if (toggle && k === sel) k = null;
     sel = k;
+    ctrlKeyMem.set(dev.serial, k);
     $$('[data-btn], [data-box]', hero).forEach((el) => {
       const selected = (el.dataset.btn ?? el.dataset.box) === k;
       el.classList.toggle('sel', selected);
@@ -180,27 +188,30 @@ async function renderLight({ dev, d }) {
   let workingProfiles = structuredClone(profiles);
   const staged = new Map();
   const saved = new Map(zones.map(([k, z]) => [k, rgbToHex(z.Color)]));
+  // effect, colour, brightness, advanced: the order of the OMEGA's lighting page
   const rows = [
     canFx ? viewPicker(fxOpts.some(([v]) => v === savedEffect) ? fxOpts : [[savedEffect, fxLabel(savedEffect)], ...fxOpts], savedEffect, t('light.effect'), 'data-l-fx') : '',
     bright ? ui.set(t('light.brightness'), ui.slider(0, 100, p.BrightnessSlider, t('light.brightness'), ' %', 1, 'data-l-bright')) : ''
   ];
   mount(`env-${dev.serial}-light`, `
-    ${head(dev, viewSwitchHtml())}
+    ${head(dev, '', { end: viewSwitchHtml() })}
     ${art?.html || ''}
     <section class="om-light rgb-controls">
       <h2 class="section-title">${t('nav.light')}</h2>
       <div class="set-list">
-        ${rows.join('')}
-        ${canEditFx ? viewDetails(t('light.advanced'), '<div class="set-list env-effect-settings" data-env-fx></div>') : ''}
-        ${zones.length ? `<div data-env-zones>${zones.map(([k, z]) => ui.set(esc(tName('zone', z.Name || `#${+k + 1}`)), ui.color(saved.get(k), tName('zone', z.Name || k), '', `data-zcol="${k}"`))).join('')}</div>` : ''}
+        ${rows[0]}
+        ${canEditFx ? '<div data-env-fxcol></div>' : ''}
+        ${zones.length ? `<div data-env-zones>${zones.map(([k, z]) => { const name = zones.length === 1 ? t('om.l.color') : tName('zone', z.Name || `#${+k + 1}`); return ui.set(esc(name), ui.color(saved.get(k), name, '', `data-zcol="${k}"`)); }).join('')}</div>` : ''}
+        ${rows[1]}
       </div>
+      ${canEditFx ? viewDetails(t('light.advanced'), '<div class="set-list env-effect-settings" data-env-fx></div>') : ''}
       ${canFx || zones.length || bright ? footHtml(false) : ''}
     </section>
     <style>${CSS_COMMON}${CSS_FOOT}${CSS_LIGHT}</style>`, 'wide om-page');
   const effect = $('[data-l-fx]'), brightness = $('[data-l-bright]'), fields = $$('[data-zcol]');
   const scope = $('[data-light-drawing]'), controls = [effect, brightness, ...fields].filter(Boolean);
   const save = $('[data-f-save]'), reset = $('[data-f-reset]'), custom = $('[data-env-zones]');
-  const fxRoot = $('[data-env-fx]');
+  const fxRoot = $('[data-env-fx]'), fxColors = $('[data-env-fxcol]');
   const colorsDirty = () => fields.some((input) => saved.get(input.dataset.zcol) !== input.value);
   const own = () => !effect || effect.value === 'controller';
   let playback;
@@ -235,12 +246,19 @@ async function renderLight({ dev, d }) {
     const hidden = own() || id === 'off' || !profile;
     fxRoot.closest('details').hidden = hidden;
     fxRoot.innerHTML = hidden ? '' : effectCard(id, profile, { direction: false, alternate: false, maxTemperature: 105, row: ui.set });
+    fxColors.innerHTML = '';
     if (hidden) return;
     wireControls(fxRoot);
     bindEffectCard(fxRoot, dev.serial, id, profile, null, (body) => {
       staged.set(id, body);
       sync();
     });
+    // the effect's colour (or its two colours) before the brightness, as on the OMEGA's page; the rest stays under "Advanced"
+    // (the pickers keep their listeners when moved; temperature points and gradients stay in the card)
+    $$('.set', fxRoot).filter((row) => row.querySelector('[data-fx-c="both"], [data-fx-c="start"]')).forEach((row) => fxColors.append(row));
+    const note = $('[data-fx-random]', fxRoot);
+    if (note && fxColors.childElementCount) fxColors.append(note);
+    fxRoot.closest('details').hidden = !fxRoot.querySelector('.set, .fx-grad, .fx-tpoints, .field-row, p.small');
   };
   effect?.addEventListener('change', () => { renderFx(); sync(); });
   brightness?.addEventListener('input', sync);
@@ -263,7 +281,7 @@ async function renderLight({ dev, d }) {
   save?.addEventListener('click', async () => {
     const disabled = [save, reset, ...controls];
     disabled.forEach((el) => { el.disabled = true; });
-    if (fxRoot) fxRoot.inert = true;
+    if (fxRoot) fxRoot.inert = fxColors.inert = true;
     try {
       for (const [id, body] of staged) {
         if (!await act(api.putColorProfile(body))) return;
@@ -290,7 +308,7 @@ async function renderLight({ dev, d }) {
       rerenderNav();
     } finally {
       if (location.hash === hash) {
-        if (fxRoot) fxRoot.inert = false;
+        if (fxRoot) fxRoot.inert = fxColors.inert = false;
         disabled.forEach((el) => { el.disabled = false; });
         sync();
       }
@@ -300,7 +318,8 @@ async function renderLight({ dev, d }) {
 
 const CSS_LIGHT = `
   .om-light { grid-column: 1 / -1; max-width: 640px; width: 100%; margin: 12px auto 0; }
-  .om-light [data-env-zones]:not([hidden]) { display: contents; }
+  .om-light [data-env-zones]:not([hidden]), .om-light [data-env-fxcol] { display: contents; }
+  .om-light [data-env-fxcol] > .small { grid-column: 1 / -1; margin: 0; padding: 0 14px 6px; }
   .env-effect-settings .fx-head, .env-effect-settings .fx-saved { display: none; }
   .env-effect-settings > :is(.fx-grad, .fx-tpoints, .small) { grid-column: 1 / -1; margin: 0; padding: 10px 14px; }
   .env-effect-settings .fx-grad .field-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

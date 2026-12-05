@@ -11,7 +11,7 @@ import { head } from './device.js';
 import { tbSec, DI } from './keyboard.js';
 import { viewSwitchHtml, bindRgbViewSwitch, bindViewSwitch, isStudioView, viewPicker, viewDetails } from './view-style.js';
 import { renderStudio, stopListening, busy as studioBusy, comboText } from './omega-studio.js';
-import { profileOf, at, header, bindHeader, loadDrawing, placeDrawing, GLYPH, btnName, targetName, startLive, stopLive, psNote, applyLocks, CSS_COMMON } from './omega-common.js';
+import { profileOf, at, header, bindHeader, loadDrawing, placeDrawing, GLYPH, btnName, targetName, startLive, stopLive, psNote, applyLocks, ctrlKeyMem, CSS_COMMON } from './omega-common.js';
 
 export const isOmega = (dev, d) => (d?.Template || dev?.template) === 'scufomega.html';
 
@@ -123,6 +123,8 @@ async function renderKeys({ dev, d, again }) {
   const remap = new Set(d.Remappable || []);
   const ps = d.PlayStationMode;
   const padTargets = ps ? PS_PAD_TARGETS : PAD_TARGETS;
+  const mem = ctrlKeyMem.get(dev.serial);
+  if (mem !== null) selBtn = mem === '' ? null : +mem;
   if (selBtn !== null && !remap.has(selBtn)) selBtn = null;
   const vb = VB_KEYS, pos = (x, y) => `left:${((x - vb.x) / vb.w) * 100}%;top:${((y - vb.y) / vb.h) * 100}%`;
   // labels: only the sign; a changed button shows its new function next to it
@@ -142,9 +144,9 @@ async function renderKeys({ dev, d, again }) {
   const fixed = drawn.filter(([b]) => !remap.has(+b)).map(([b]) => +b);
   const labels = drawn.map(([b, c]) => (remap.has(+b) ? label(+b, c.l[0], c.l[1], c.s) : fixedLabel(+b, c.l[0], c.l[1], c.s))).join('')
     + Object.entries(DPAD.rows).filter(([b]) => ps || remap.has(+b)).map(([b, y]) => (remap.has(+b) ? label : fixedLabel)(+b, DPAD.x - 14, y, 'l')).join('');
+  // only the line of the chosen or pressed button is shown (CSS_KEYS); each d-pad direction has the whole way to the pad
   const lines = drawn.map(([b, c]) => `<polyline class="om-line${remap.has(+b) ? '' : ' fixed'}" data-line="${b}" points="${route(c)}"/>`).join('')
-    + (remap.has(1) || ps ? `<polyline class="om-line${ps ? ' fixed' : ''}" points="${DPAD.a.join(',')} ${DPAD.x},${DPAD.a[1]}"/><polyline class="om-line${ps ? ' fixed' : ''}" points="${DPAD.x},${DPAD.rows[2]} ${DPAD.x},${DPAD.rows[4]}"/>
-      ${Object.entries(DPAD.rows).map(([b, y]) => `<polyline class="om-line${remap.has(+b) ? '' : ' fixed'}" data-line="${b}" points="${DPAD.x},${y} ${DPAD.x - 14},${y}"/>`).join('')}` : '');
+    + (remap.has(1) || ps ? Object.entries(DPAD.rows).map(([b, y]) => `<polyline class="om-line${remap.has(+b) ? '' : ' fixed'}" data-line="${b}" points="${DPAD.x - 14},${y} ${DPAD.x},${y} ${DPAD.x},${DPAD.a[1]} ${DPAD.a.join(',')}"/>`).join('') : '');
 
   const studio = isStudioView();
   stops.push(stopListening);
@@ -212,6 +214,7 @@ async function renderKeys({ dev, d, again }) {
     if (b !== null && !remap.has(b)) return;
     if (toggle && b === selBtn) b = null;
     selBtn = b;
+    ctrlKeyMem.set(dev.serial, b === null ? '' : String(b));
     $$('.sel', stage).forEach((el) => el.classList.remove('sel'));
     if (b !== null) stage.querySelectorAll(`[data-btn="${b}"], [data-box="${b}"], [data-line="${b}"]`).forEach((el) => el.classList.add('sel'));
     toolbar();
@@ -261,6 +264,10 @@ const CSS_KEYS = `
   .om-lab.fixed.on .om-lab-g { color: #fff; filter: drop-shadow(0 0 6px rgba(106, 126, 240, 1)); }
   .om-line.fixed { stroke-opacity: .22; stroke-dasharray: 3 4; }
   .om-line.fixed.on { stroke: var(--accent-hi); stroke-opacity: 1; stroke-width: 1.7; stroke-dasharray: none; }
+  /* lines: only the one of the chosen button (or of a button pressed on the controller), it fades in, like on the mouse pages */
+  .om-keys .om-line:not(.sel, .on) { display: none; }
+  .om-keys .om-line { animation: om-line-in .25s var(--ease, ease-out); }
+  @keyframes om-line-in { from { opacity: 0; } }
   /* Create and Options sit between the touchpad's line and each other: on a narrow drawing there is no room for them, the others stay */
   .om-keys { container-type: inline-size; aspect-ratio: var(--om-key-ratio); }
   @container (max-width: 800px) { .om-lab.fixed.s-l, .om-lab.fixed.s-r, .om-line.fixed[data-line="15"], .om-line.fixed[data-line="16"] { display: none; } }

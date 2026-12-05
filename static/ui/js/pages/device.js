@@ -34,7 +34,8 @@ export function profileMenu(dev) {
     </div>`;
 }
 
-export function head(dev, extra = '', { profile = true } = {}) {
+// extra: after the battery; end: after the profile menu (the SCUF pages keep the view switch there, at the right edge)
+export function head(dev, extra = '', { profile = true, end = '' } = {}) {
   const d = store.data[dev.serial] || {};
   const meta = [
     typeof d.BatteryLevel === 'number' && d.BatteryLevel > 0 ? battIcon(d.BatteryLevel) : '',
@@ -43,7 +44,7 @@ export function head(dev, extra = '', { profile = true } = {}) {
     !d.devices && typeof d.Temperature === 'number' && d.Temperature > 0 ? `<span>${t(d.AIO || d.IsCpuBlock || Object.values(d.LCDModes || {}).includes('Liquid Temperature') ? 'ov.liquid' : 'ov.temp')} <span style="color:${heat(d.Temperature, d.AIO || d.IsCpuBlock || Object.values(d.LCDModes || {}).includes('Liquid Temperature') ? 'liquid' : 'air')}">${fmtT(d.Temperature)} ${tUnit()}</span></span>` : '',
     d.firmware ? `<span>${t('dev.firmware')} ${esc(d.firmware)}</span>` : ''
   ].join('');
-  return `<div class="dev-head"><h1>${esc(titleOf(dev))}</h1><div class="meta">${meta}${profile ? profileMenu(dev) : ''}</div></div>`;
+  return `<div class="dev-head"><h1>${esc(titleOf(dev))}</h1><div class="meta">${meta}${profile ? profileMenu(dev) : ''}${end}</div></div>`;
 }
 
 function bindHead(dev) {

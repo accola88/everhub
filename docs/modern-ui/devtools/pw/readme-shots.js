@@ -59,7 +59,12 @@ const SHOTS = [
     await p.locator('[data-addpad]').click();
   }],
   ['scuf-omega-device', '#/d/omega-test/device'],
-  ['envision', '#/d/p5-scufenvisionprow/keys'],
+  // studio view with A chosen: the controller buttons it can take, in their groups
+  ['envision', '#/d/p5-scufenvisionprow/keys', async (p) => {
+    await p.locator('button.env-key-label[data-box="8"]').click();
+    await p.locator('button.env-key-label.sel[data-box="8"]').waitFor();
+    await p.locator('.envst .pad-cap[aria-pressed="true"]').waitFor();
+  }],
   ['headset', '#/d/p5-virtuosorgbxtw/eq'],
   ['headset-lighting', '#/d/p5-hs80rgbw/light'],
   ['lt100', '#/d/test-lt100/light'],

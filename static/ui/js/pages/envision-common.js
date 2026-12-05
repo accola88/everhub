@@ -70,14 +70,15 @@ export const CTL_ICON = (cmd) => GLY[CTL_GLYPH[cmd]] || '';
 // the functions an assignment type can have; the same lists as the other pages (and the classic page) take
 const VALUE_SRC = { 1: '/api/input/media', 3: '/api/input/keyboard', 4: '/api/input/controller', 9: '/api/input/mouse', 10: '/api/macro/' };
 const listCache = new Map();
-export async function valuesFor(type) {
+// raw: the names as the backend has them ("(Controller) …", "(Mouse) …"; the key caps of the studio sort by them)
+export async function valuesFor(type, { raw = false } = {}) {
   const src = VALUE_SRC[type];
   if (!src) return [];
   if (!listCache.has(src)) listCache.set(src, get(src).then((r) => r.data || {}).catch(() => ({})));
   const data = await listCache.get(src);
   if (type === 10) return Object.entries(data).map(([i, v]) => [i, v.name || i]);
   return Object.entries(data).filter(([i]) => i !== '0').sort((a, b) => a[0] - b[0])
-    .map(([i, v]) => [i, String(v.Name || v.name || i).replace(/^\((Controller|Mouse)\)\s*/, '')]);
+    .map(([i, v]) => { const n = String(v.Name || v.name || i); return [i, raw ? n : n.replace(/^\((Controller|Mouse)\)\s*/, '')]; });
 }
 export async function loadLists(d) {
   const out = { types: d?.KeyAssignmentTypes || {} };
@@ -146,6 +147,7 @@ const DRAWING_ID = { 1: 2, 2: 4, 3: 1, 4: 3, 5: 8, 6: 5, 7: 6, 8: 7, 9: 9, 10: 1
 export const ENVISION_FRONT = '64 266 942 649';
 
 export const ENVISION_KEYS = [-150, 155, 2310, 885];
+const DPAD_AT = [200, 458];   // where the d-pad's lines meet the pad
 // Leader lines start on the Envision's own button faces. The back view shows RB/RT on the left.
 const CALLOUTS = {
   0: ['b', [485, 763], [485, 604], [521, 585]],
@@ -189,13 +191,14 @@ export function keyCallouts(rows, lists, hasDrawing) {
       title="${name} · ${esc(assignText(r.a, lists))}" aria-label="${name} · ${esc(assignText(r.a, lists))}">
       ${GLY[r.id] ? `<span class="env-key-sign">${GLY[r.id]}</span>` : ''}${token ? '' : `<span class="env-key-name">${name}</span>`}${mapped}</button>`;
   }).join('');
+  // only the line of the chosen or pressed button is shown (CSS_KEYS); the d-pad's four share the way to the pad, each has all of it
   const lines = rows.map((r) => {
     const callout = CALLOUTS[r.id];
     if (!callout) return '';
-    return `<polyline class="om-line" data-line="${r.k}" points="${callout.slice(1).map((point) => point.join(',')).join(' ')}"/>`;
+    const points = callout.slice(1).concat(r.id >= 1 && r.id <= 4 ? [[56, 458], DPAD_AT] : []);
+    return `<polyline class="om-line" data-line="${r.k}" points="${points.map((point) => point.join(',')).join(' ')}"/>`;
   }).join('');
-  const dpad = rows.some((r) => r.id >= 1 && r.id <= 4) ? '<path class="om-line" d="M56 385V541M56 458H200"/>' : '';
-  return { labels, lines: `<g class="om-lines" aria-hidden="true">${dpad}${lines}</g>` };
+  return { labels, lines: `<g class="om-lines" aria-hidden="true">${lines}</g>` };
 }
 
 export function keyRows(d) {
@@ -230,6 +233,10 @@ export const CSS_KEYS = `
     .env-key-b { flex-direction: column; transform: translateX(-50%); gap: 1px; }
   }
   @container (max-width: 759px) { .env-key-stage .om-lines { display: none; } }
+  /* lines: only the one of the chosen button (or of a button pressed on the controller), it fades in, like on the mouse pages */
+  .env-key-stage .om-line:not(.sel, .on) { display: none; }
+  .env-key-stage .om-line { animation: om-line-in .25s var(--ease, ease-out); }
+  @keyframes om-line-in { from { opacity: 0; } }
   /* changed buttons: square chips with rounded corners, signs instead of names */
   .om-page .kb-chips { margin-top: 22px; }
   .om-page .kb-chip.om-chip { position: relative; height: 28px; border-radius: 6px; }

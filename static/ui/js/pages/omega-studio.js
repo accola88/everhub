@@ -65,10 +65,19 @@ const ARROW = { down: '<svg viewBox="0 0 24 24" width="15" height="15" fill="non
 const stepIcon = (e) => (e.Type === 0 || e.Type === 2 ? ARROW.down : e.Type === 1 || e.Type === 3 ? ARROW.up : ARROW.wait);
 const REC = '<svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="5.5" fill="currentColor"/></svg>';
 const STOP = '<svg viewBox="0 0 24 24" width="16" height="16"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg>';
-const PAD_IC = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 7.5h9a4.5 4.5 0 0 1 4.4 3.6l.9 4.6a2.4 2.4 0 0 1-4.2 2l-2.1-2.4H8.5l-2.1 2.4a2.4 2.4 0 0 1-4.2-2l.9-4.6a4.5 4.5 0 0 1 4.4-3.6z"/><path d="M7.5 10.5v3M6 12h3"/><circle cx="16" cy="11" r=".8" fill="currentColor"/><circle cx="17.6" cy="13.2" r=".8" fill="currentColor"/></svg>';
+export const PAD_IC = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 7.5h9a4.5 4.5 0 0 1 4.4 3.6l.9 4.6a2.4 2.4 0 0 1-4.2 2l-2.1-2.4H8.5l-2.1 2.4a2.4 2.4 0 0 1-4.2-2l.9-4.6a4.5 4.5 0 0 1 4.4-3.6z"/><path d="M7.5 10.5v3M6 12h3"/><circle cx="16" cy="11" r=".8" fill="currentColor"/><circle cx="17.6" cy="13.2" r=".8" fill="currentColor"/></svg>';
 const AUDIO_IC = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
 const CAT_IC = { pad: PAD_IC, audio: AUDIO_IC, key: CAT_ICON.key, macro: CAT_ICON.macro };
 const PLUS = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+
+/* ------------------------------------------ controller buttons as small caps in groups (studio of the OMEGA and the Envision) ------------------------------------------ */
+// groups: [[text key, items]]; item: { attrs, face (sign, or text in .om-gt), name (tooltip), on, wide }; empty groups are left out
+export function padCaps(groups) {
+  return `<div class="pad-groups">${groups.filter(([, items]) => items.length).map(([key, items]) => `<div class="pad-group"><div class="pad-gt">${esc(t(key))}</div>
+    <div class="ka-caps">${items.map((x) => `<button type="button" class="ka-cap pad-cap${x.wide ? ' wide' : ''}" ${x.attrs} title="${esc(x.name)}" aria-label="${esc(x.name)}" aria-pressed="${!!x.on}">${x.face}</button>`).join('')}</div></div>`).join('')}</div>`;
+}
+// the OMEGA's targets in these groups (the middle ones wider); a target in none of them lands in "More"
+const PAD_GROUPS = [['ka.pad.dpad', [2, 4, 1, 3]], ['ka.pad.face', [6, 7, 5, 8]], ['ka.pad.shoulder', [9, 12, 10, 13]], ['ka.pad.sticks', [11, 14]], ['ka.pad.middle', [15, 16]]];
 
 // ends a capture or recording (onEnd closes a recording: keys still held are released)
 export function stopListening() { const l = listening; listening = null; if (l) { l.stop(); l.onEnd?.(); } }
@@ -117,10 +126,14 @@ export function renderStudio({ box, d, serial, profile, sel, assign, isChanged, 
   const glyph = sel !== null ? GLYPH[sel] || esc(btnName(sel)) : '–';
   const cats = [['pad', t('om.insp.pad')], ...(ps ? [] : [['audio', t('om.insp.audio')], ['key', t('ka.cat.key')], ['macro', t('ka.cat.macro')]])];
   let pane;
-  if (openCat === 'pad' || openCat === 'audio') {
-    const list = openCat === 'pad' ? padTargets : audioTargets;
-    const cur = a?.Type === 1 ? a.Target : sel !== null && !isChanged(sel, a) && sel <= 16 ? sel : null;
-    pane = `<div class="ka-btns grid omst-pads">${list.map((v) => `<button type="button" class="ka-btn" data-target="${v}" aria-pressed="${cur === v}">${GLYPH[v] ? `<span class="omst-g">${GLYPH[v].includes('om-gt') ? '' : GLYPH[v]}</span>` : `<span class="omst-g">${AUDIO_IC}</span>`}<span>${esc(targetName(v))}</span></button>`).join('')}</div>`;
+  const cur = a?.Type === 1 ? a.Target : sel !== null && !isChanged(sel, a) && sel <= 16 ? sel : null;
+  if (openCat === 'pad') {
+    const item = (v) => ({ attrs: `data-target="${v}"`, face: GLYPH[v] || `<span class="om-gt">${esc(targetName(v))}</span>`, name: targetName(v), on: cur === v });
+    const groups = PAD_GROUPS.map(([key, list]) => [key, list.filter((v) => padTargets.includes(v)).map((v) => ({ ...item(v), wide: key === 'ka.pad.middle' }))]);
+    groups.push(['ka.cat.more', padTargets.filter((v) => !PAD_GROUPS.some(([, list]) => list.includes(v))).map(item)]);
+    pane = padCaps(groups);
+  } else if (openCat === 'audio') {
+    pane = `<div class="ka-btns grid">${audioTargets.map((v) => `<button type="button" class="ka-btn" data-target="${v}" aria-pressed="${cur === v}"><span class="omst-g">${GLYPH[v] || AUDIO_IC}</span><span>${esc(targetName(v))}</span></button>`).join('')}</div>`;
   } else if (openCat === 'key') {
     const cur = a?.Type === 2 ? a.Key : null;
     pane = `<div class="omst-row"><span class="omst-l">${t('om.st.mods')}</span><div class="ks-tools">${MODS.map(([m, n]) => `<button type="button" class="ks-tool" data-mod="${m}" aria-pressed="${mods.includes(m)}" ${!mods.includes(m) && mods.length >= 3 ? 'disabled' : ''}>${n}</button>`).join('')}</div>
@@ -245,7 +258,6 @@ const CSS = `
   .omst-g { display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--text-2); }
   .omst-g svg, .omst-g .om-g { width: 16px; height: 16px; }
   .ka-btn[aria-pressed="true"] .omst-g { color: var(--accent-hi); }
-  .omst-g .om-gt { font-size: 10.5px; letter-spacing: .04em; }
   .omst-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
   .omst-l { font-size: 12px; color: var(--muted); }
   .omst-sep { width: 1px; height: 22px; background: var(--hairline); margin: 0 4px; }

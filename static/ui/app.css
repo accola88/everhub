@@ -1670,6 +1670,13 @@ a.item { text-decoration: none; }
 .ka-btn svg { width: 16px; height: 16px; flex: none; color: var(--text-2); }
 .ka-btn[aria-pressed="true"] svg { color: var(--accent-hi); }
 .ka-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* controller buttons in the studio of the SCUF OMEGA and Envision: small caps in groups (padCaps in omega-studio.js) */
+.pad-groups { display: flex; flex-wrap: wrap; gap: 18px 34px; max-width: 760px; }
+.pad-gt { margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.pad-cap { display: inline-grid; place-items: center; min-width: 44px; height: 40px; padding: 0 10px; }
+.pad-cap.wide { min-width: 64px; }
+.pad-cap .om-g { width: 20px; height: 20px; }
+.pad-cap .om-gt { font-size: 12.5px; font-weight: 400; letter-spacing: .03em; }
 .ka-sub { margin-top: 20px; }
 .ka-sub .ka-btns { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; max-width: 760px; }
 /* studio key assignment: the options beside the key are small and quiet */

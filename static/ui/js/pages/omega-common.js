@@ -98,6 +98,13 @@ export const targetName = (v) => (v >= 129 ? t(`om.t.${v}`) : btnName(v));
 /* ---------------------------------------------------------------- live preview ---------------------------------------------------------------- */
 // standard gamepad mapping -> driver button ids
 const GP = { 0: 8, 1: 7, 2: 5, 3: 6, 4: 9, 5: 12, 6: 10, 7: 13, 8: 15, 9: 16, 10: 11, 11: 14, 12: 2, 13: 4, 14: 1, 15: 3, 16: 0, 17: 29 };
+// the button chosen on a controller's key page stays chosen after a reload (per tab and device, like keyMem of the mouse
+// pages); '' = none chosen, null = nothing remembered yet. Without storage (private window) it is forgotten.
+export const ctrlKeyMem = {
+  get: (serial) => { try { return sessionStorage.getItem(`ev.ctrlKey.${serial}`); } catch { return null; } },
+  set: (serial, key) => { try { sessionStorage.setItem(`ev.ctrlKey.${serial}`, key ?? ''); } catch { /* private window */ } }
+};
+
 let live = null;
 export function stopLive() { if (live) { cancelAnimationFrame(live.raf); clearTimeout(live.poll); live.es?.close(); live.ro?.disconnect(); if (live.vis) document.removeEventListener('visibilitychange', live.vis); live = null; } }
 export const findPad = () => {
