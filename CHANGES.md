@@ -4,6 +4,43 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
+## 0.5.0 – 2026-12-05 (based on OpenLinkHub 0.9.6)
+
+### New
+- SCUF OMEGA key assignment, "Studio" view: under the drawing the categories controller button, audio on the PC,
+  keyboard keys (with up to three modifiers, or by pressing the key combination on the keyboard) and macros (recorded
+  from the keyboard or put together from keys, controller buttons and pauses). The controller stores all of them itself.
+- SCUF OMEGA device page: the controller settings (polling rate, SOCD, touchpad, sleep) and the audio levels moved here
+  from the key assignment page; the controller's and the receiver's polling rate share one row.
+- All new texts in the 17 languages of the interface.
+
+### Changed
+- SCUF OMEGA device page in sections: device, controller, energy, audio, receiver, firmware; every setting appears once
+  (the switch position of the connection is a line under the connection).
+- SCUF Envision Pro: vibration and sleep only on the device page (they were on the key assignment page as well).
+- Mouse lighting: one colour card beside the effects. It shows the zone picked on the drawing or in its menu, a colour
+  pick takes effect at once, "To all zones" gives every zone that colour, the DPI and sniper colours are in the same
+  menu, and the colours are saved with one button.
+- Memory lighting: "Effect for" all modules or one module; the LEDs selected in the drawing choose the modules the
+  effect goes to.
+- AVerMedia lighting: "Runs in" EverHub or the card. Both use the same list of effects; the card's own effects keep
+  running without EverHub, their colour, speed and brightness are fixed and shown greyed.
+- README: what EverHub adds to OpenLinkHub (drivers, display, settings), new screenshots of the SCUF OMEGA pages.
+
+### Fixed
+- Mouse drawings: light zones placed where the mice have them: DARKSTAR and NIGHTSABRE front right, NIGHTSABRE front
+  lines from the middle out to the flanks, DARK CORE RGB PRO side light 6, NIGHTSWORD RGB front, NIGHTSWORD V2
+  underside, GLAIVE RGB front. The SABRE V3 PRO (no RGB LED) no longer shows a lighting page.
+- SCUF OMEGA behind the receiver: a single keep-alive without an answer (a reply lost on the radio) no longer drops the
+  controller and makes every setting be read again; it is asked again after a second and given up after three in a
+  row, or at once when the receiver reports it as not connected. A controller that is asleep is looked for from the
+  USB host id only (half the wait per probe, the receiver forwards nothing else), and after the receiver reports a
+  link change it is looked for every half second for 15 s instead of 5 s. The log records the receiver's link changes
+  with their content.
+- SCUF OMEGA sticks: the stick drawing follows the stick's shape (circle, squircle, square) and the output dot stays
+  inside it; on the diagonals of a stick with outer deadzone the controller's output adds up to more than the full
+  travel, which drew the dot outside the circle. The numbers below still show the values as they are.
+
 ## 0.4.0 – 2026-12-04 (based on OpenLinkHub 0.9.6)
 
 ### New
