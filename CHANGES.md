@@ -26,6 +26,11 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 - Keyboards, custom colours: the colour brightness slider starts at the brightness of the chosen key and goes up again as
   well as down. Before, it started at its last value and dimmed the key's already dimmed colour, so every further change
   made the keys darker (30 % and then 60 % gave 18 %) and 100 % did not bring the colour back.
+- Fans and pumps: the shown pump duty ("Duty" on the fans page and in the curve editor) includes the minimums the driver
+  applies to pumps. An AIO pump on a LINK hub whose curve is below 50 % runs at 70 % and is now shown so (Titan AIO at
+  least 31 %, other pumps such as the XD5 below 20 % at 30 %; COMMANDER Core / DUO, PLATINUM and mainboard pumps below
+  50 % at 70 %, or 50 % on step profiles; COMMANDER Core XT pumps below 20 % at 30 %). Before, it showed the bare curve
+  value.
 - CORSAIR K100 "Static": the preview shows the colour as the keyboard does. The driver sends the colour as it is, the
   preview dimmed it by the colour's own brightness stored in the profile (0.5 by default), so it looked half as bright
   as the keyboard and darker than "Custom".

@@ -131,7 +131,19 @@ function visiblePoints(pts, lo, hi) {
 }
 const stepAt = (steps, x) => steps.find((s) => x >= s.min && x < s.max) || (x >= (steps.at(-1)?.max ?? 0) ? steps.at(-1) : steps[0]);
 // what the driver really sends: fans below 20 % run at 20 % unless Zero RPM
-const effective = (pct, pump, zero) => (pct != null && !pump && pct < 20 && !zero ? 20 : pct);
+// what the driver sends for a pump (its updateDeviceSpeed): the curve value rounded, then its minimums - LINK hub: AIO
+// < 50 % -> 70 % (Titan AIO on curves: < 31 % -> 31 %), other pumps (XD5 ...) < 20 % -> 30 %; COMMANDER Core / DUO,
+// PLATINUM, mainboard: < 50 % -> 70 % on curves, -> 50 % on steps; COMMANDER Core XT: < 20 % -> 30 %; others as they are
+function pumpDuty(pct, dev, c, step) {
+  let v = Math.round(pct);
+  const tpl = dev?.template;
+  if (tpl === 'lsh.html') v = c?.AIO ? (c.TitanAIO && !step ? Math.max(31, v) : v < 50 ? 70 : v) : v < 20 ? 30 : v;
+  else if (['cc.html', 'cduo.html', 'platinum.html', 'motherboard.html'].includes(tpl)) { if (v < 50) v = step ? 50 : 70; }
+  else if (tpl === 'ccxt.html' && v < 20) v = 30;
+  return Math.min(100, v);
+}
+// the duty the driver sends for the curve's value: fans at least 20 % unless 0 rpm is allowed, pumps by pumpDuty
+const effective = (pct, pump, zero, dev, c, step) => (pct == null ? pct : pump ? pumpDuty(pct, dev, c, step) : pct < 20 && !zero ? 20 : pct);
 
 /* temperatures are stored in °C; shown and typed in the dashboard unit */
 const toU = (c) => (units.celsius ? c : c * 9 / 5 + 32);
@@ -274,7 +286,7 @@ function liveText(dev, s, p, tc, pump) {
   const sens = t(`sens.${p?.sensor ?? 0}`);
   if (tc == null) return metric(sens, '–', '', t('curve.nowUnknown')) + metric(t('sum.duty'), '–');
   const pct = graphMode() ? interp(ptsOf(s.profile, pump ? 0 : 1), tc) : stepAt((p?.profiles || []).map((x) => ({ min: x.min, max: x.max, v: x[pump ? 'pump' : 'fans'] })), tc)?.v;
-  return metric(sens, r1(toU(tc)), tUnit()) + metric(t('sum.duty'), Math.round(effective(pct, pump, p?.zeroRpm)), '%');
+  return metric(sens, r1(toU(tc)), tUnit()) + metric(t('sum.duty'), Math.round(effective(pct, pump, p?.zeroRpm, dev, s, !graphMode())), '%');
 }
 export function updateSummaryLive(root, dev, s) {
   if (!root) return;
@@ -497,7 +509,8 @@ function editorLiveText(s, tc, val) {
   if (ed.base === 'fixed') return liveParts([`${ed.fixedV} %`, rpm]);
   if (tc == null) return liveParts([t('curve.nowUnknown')]);
   const zero = ed.base === 'new' ? ed.zero : profs?.[ed.base]?.zeroRpm;
-  return liveParts([`${r1(toU(tc))} ${tUnit()}`, `${Math.round(effective(val, ed.pump, zero))} %`, rpm]);
+  const dev = (store.devices || []).find((x) => x.serial === ed.serial);
+  return liveParts([`${r1(toU(tc))} ${tUnit()}`, `${Math.round(effective(val, ed.pump, zero, dev, s, !graphMode()))} %`, rpm]);
 }
 function updateEditorLive(root, dev, s) {
   const fixed = ed.base === 'fixed';
