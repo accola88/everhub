@@ -4,6 +4,14 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+### Changed
+- SCUF OMEGA and SCUF Envision Pro device pages in one order: "Device" on top (battery, connection, the OMEGA's
+  platform switch, firmware, serial number), then the settings the driver has (OMEGA: controller, energy, audio,
+  receiver; Envision Pro: controller with the vibration, energy). The OMEGA page no longer shows the bootloader and the
+  firmware of the second chip; the OMEGA receiver's page shows its firmware and serial number before the polling rate.
+
 ## 0.5.0 – 2026-12-05 (based on OpenLinkHub 0.9.6)
 
 ### New

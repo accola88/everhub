@@ -27,7 +27,8 @@ function settings(dev, d) {
   const sleep = has(dev, 'UpdateSleepTimer') && d.Usb !== true && d.SleepModes
     ? [row(t('dev.sleep'), ui.select(sorted(d.SleepModes).map(([k, v]) => [k, tName('sleep', v)]),
       String(p.SleepMode ?? ''), t('dev.sleep'), 'data-sleep'), t('dev.sleepHint'))] : [];
-  return group(t('ct.vibration'), vibration, t('env.vibHint')) + group(t('om.g.power'), sleep);
+  // in the scheme of the OMEGA's device page: the controller's settings (here the vibration), then energy
+  return group(t('om.g.ctrl'), vibration, t('env.vibHint')) + group(t('om.g.power'), sleep);
 }
 
 export function bindEnvisionSettings(dev, root) {
@@ -63,8 +64,9 @@ export function renderSystem({ dev, d }) {
     ${head(dev)}
     ${deviceSymbol(dev)}
     <div class="om-system">
+      ${group(t('nav.device'), info)}
       ${settings(dev, d)}
-      ${group(t('om.g.info'), info, t('om.fwHint'))}
+      <p class="hint om-ks-hint">${esc(t('om.fwHint'))}</p>
     </div>
     <style>${CSS_COMMON}${KEYSET_CSS}</style>`, 'wide om-page');
   bindEnvisionSettings(dev, page);

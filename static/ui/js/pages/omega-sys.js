@@ -148,12 +148,13 @@ export function renderSystem({ dev, d, again, onStop }) {
   const swText = (key, val) => (val >= 0 ? t(`om.sw.${key === 'conn' ? 'mode' : 'os'}.${val}`) : '');
   // the level coloured like everywhere else (traffic light), the charging note after it
   const battHtml = known ? `<span class="ro">${battText(d.BatteryLevel)}${charge ? ` · ${esc(t(charge))}` : ''}</span>` : '';
-  // the connection as it is, the position of the switch under it (both are set on the controller and only shown here)
+  // the connection as it is, the position of the switch under it (both are set on the controller and only shown here);
+  // then firmware and serial, as on the Envision page (bootloader and the second chip's firmware are of no use here)
   const rows = [batt ? row(t('om.batt'), battHtml) : '',
     row(t('om.conn'), ro(d.Wired ? t('om.cable') : t('om.wireless')), d.ModeSwitch >= 0 ? t('om.sw.connSub', { v: swText('conn', d.ModeSwitch) }) : ''),
     d.OsSwitch >= 0 ? row(t('om.sw.os'), ro(swText('os', d.OsSwitch)), t('om.sw.hint')) : '',
+    d.Firmware ? row(t('dev.firmware'), ro(d.Firmware)) : '',
     d.Serial ? row(t('om.serial'), ro(d.Serial)) : ''];
-  const fw = [[t('dev.firmware'), d.Firmware], [t('om.boot'), d.Bootloader], [t('om.fw2'), d.SecondaryFirmware]].filter(([, v]) => v).map(([k, v]) => row(k, ro(v)));
   // what the controller ignores in PlayStation mode (the driver's list), and what Bluetooth takes away
   const locks = d.PlayStationLocked || [];
   const notes = `${locks.length ? `<p class="set-note warn">${t('om.ps.hint', { list: locks.map((k) => t(`om.ps.k.${k}`)).join(', ') })}</p>` : ''}
@@ -168,7 +169,6 @@ export function renderSystem({ dev, d, again, onStop }) {
       <div class="om-sys-more">${keySettingsHtml(dev, d)}</div>
       <h2 class="section-title">${t('om.g.rx')}</h2>
       <div class="set-list">${pairRow(d)}</div>
-      ${fw.length ? `<h2 class="section-title">${t('dev.firmware')}</h2><div class="set-list">${fw.join('')}</div>` : ''}
       <p class="hint" style="padding:16px 14px 0">${t(d.FactoryResetExternal ? 'om.resetHint' : 'om.fwHint')}</p>
     </section>
     <style>${CSS_COMMON}${CSS_PAIR}${KEYSET_CSS}</style>`, 'wide om-page');
@@ -197,8 +197,8 @@ export function renderReceiver({ dev, d, again }) {
   const rows = [
     ui.set(esc(t('om.rx.ctrl')), conn, d.ControllerConnected ? '' : esc(t('om.rx.wake'))),
     d.ControllerConnected && d.ControllerSerial ? row(t('om.rx.ctrlSerial'), ro(d.ControllerSerial)) : '',
-    rxRateRow(+d.PollingRate, locked, dev.serial, locked ? 'disabled' : ''),
-    ...[[t('dev.firmware'), d.Firmware], [t('om.fw2'), d.SecondaryFirmware], [t('om.serial'), d.Serial]].filter(([, v]) => v).map(([k, v]) => row(k, ro(v)))
+    ...[[t('dev.firmware'), d.Firmware], [t('om.serial'), d.Serial]].filter(([, v]) => v).map(([k, v]) => row(k, ro(v))),
+    rxRateRow(+d.PollingRate, locked, dev.serial, locked ? 'disabled' : '')
   ];
   mount(`om-${dev.serial}-rx`, `
     ${header(dev, d, false)}
