@@ -16,6 +16,7 @@ import (
 // sentCommand is one command the code under test wrote
 type sentCommand struct {
 	target byte
+	source byte
 	cmd    uint16
 	args   []byte
 }
@@ -33,6 +34,7 @@ type fakeHID struct {
 	refuse  map[uint16]bool
 	answers map[uint32]fakeAnswer // target<<16 | command id
 	silent  map[uint16]bool       // commands that get no reply at all
+	drop    map[byte]int          // per target: how many of the next replies get lost (the command still takes effect)
 
 	// session model, only for targets with a limit (limitSessions): sessions are granted lowest number first up to the
 	// limit ("no free session" after that), end on request, and a command in a session the target does not hold gets
@@ -49,7 +51,7 @@ type fakeHID struct {
 }
 
 func newFakeHID() *fakeHID {
-	return &fakeHID{replies: make(chan []byte, 64), refuse: map[uint16]bool{}, answers: map[uint32]fakeAnswer{}, silent: map[uint16]bool{},
+	return &fakeHID{replies: make(chan []byte, 64), refuse: map[uint16]bool{}, answers: map[uint32]fakeAnswer{}, silent: map[uint16]bool{}, drop: map[byte]int{},
 		limits: map[byte]int{}, open: map[byte]map[byte]bool{}, away: map[byte]bool{}}
 }
 
@@ -113,6 +115,13 @@ func (f *fakeHID) sessionReply(target, session byte, cmd uint16, args []byte) (s
 	return 0, nil, false // a command in an open session: the usual answers
 }
 
+// dropReplies makes the next n replies of a target get lost, like on a weak radio link
+func (f *fakeHID) dropReplies(target byte, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.drop[target] = n
+}
+
 // answer sets the reply of one target to one command: its status and data
 func (f *fakeHID) answer(target byte, cmd uint16, status byte, data ...byte) {
 	f.mu.Lock()
@@ -151,7 +160,7 @@ func (f *fakeHID) Write(p []byte) (int, error) {
 	cmd := uint16(fr.payload[0]) | uint16(fr.payload[1])<<8
 	args := append([]byte{}, fr.payload[2:]...)
 	f.mu.Lock()
-	f.sent = append(f.sent, sentCommand{target: fr.target, cmd: cmd, args: args})
+	f.sent = append(f.sent, sentCommand{target: fr.target, source: fr.source, cmd: cmd, args: args})
 	status := byte(0)
 	if f.refuse[cmd] {
 		status = 1
@@ -162,6 +171,10 @@ func (f *fakeHID) Write(p []byte) (int, error) {
 	}
 	silent := f.silent[cmd]
 	modelStatus, modelData, modelled := f.sessionReply(fr.target, fr.session, cmd, args)
+	if f.drop[fr.target] > 0 {
+		f.drop[fr.target]--
+		silent = true
+	}
 	f.mu.Unlock()
 	if silent {
 		return len(p), nil
@@ -240,7 +253,7 @@ func newFakeReceiver(t *testing.T) (*Receiver, *Device, *fakeHID) {
 	f := newFakeHID()
 	r := &Receiver{Product: productReceiver, Serial: "fakerx", PollingRate: -1, ControllerConnected: true, IsReceiver: true,
 		Template: templateName, stopChan: make(chan struct{})}
-	tr := newTransport(f, r.onNotification)
+	tr := newReceiverTransport(f, r.onNotification)
 	r.t = tr
 	tr.start()
 	d := &Device{Product: productController, Serial: "faketest", Connected: true, ProfileCount: 3, EffectTypes: []int{0, 1, 2, 3, 4, 5, 6, 7},

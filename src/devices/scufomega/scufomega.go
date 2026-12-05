@@ -32,8 +32,12 @@ const (
 	batteryDeviceType = 3               // controller, like the other SCUF drivers
 	monitorInterval   = 5 * time.Second // reconnect check; keep-alives only after 60 s of silence
 	reconnectDelay    = 500 * time.Millisecond
-	reconnectWindow   = 5 * time.Second
+	reconnectWindow   = 15 * time.Second // fast probes after the receiver reported a link change (a waking controller)
 	batteryInterval   = 60 * time.Second
+	// a controller behind the receiver counts as gone after this many keep-alives in a row without an answer (one
+	// lost on the radio is not a lost controller), asked again after missedDelay; "not connected" counts at once
+	keepAliveMisses = 3
+	missedDelay     = time.Second
 )
 
 // DeviceProfile is the profile file of a controller (database/profiles/<identity>.json, see Device.identity): the
@@ -189,6 +193,7 @@ type Receiver struct {
 	lastConnectError string
 	linkChanged      chan struct{}
 	linkRevision     uint64 // guarded by mutex
+	missed           int    // keep-alives in a row the connected controller did not answer; monitor goroutine only
 	stateRefresh     sync.Mutex
 	stopChan         chan struct{}
 	stopOnce         sync.Once
@@ -326,7 +331,7 @@ func InitReceiver(vendorId, productId uint16, key, path string, callback func(de
 		stopChan:    make(chan struct{}),
 		linkChanged: make(chan struct{}, 1),
 	}
-	r.t = newTransport(dev, r.onNotification)
+	r.t = newReceiverTransport(dev, r.onNotification)
 	r.t.start() // after r.t is set: the notification callback reads it
 
 	if data, err := r.t.command(addrReceiver, cmdGetDeviceInfo); err == nil {
@@ -531,30 +536,52 @@ func (r *Receiver) monitor() {
 		if r.exit.Load() {
 			return
 		}
-		r.mutex.Lock()
-		ctrl, connected := r.Controller, r.ControllerConnected
-		r.mutex.Unlock()
-		delay := monitorInterval
-		if !connected || ctrl == nil {
-			if !r.connectController() && time.Now().Before(retryUntil) {
-				delay = reconnectDelay
-			}
-			if delay == monitorInterval {
-				_ = r.t.keepAliveIfIdle(addrReceiver)
-			}
-		} else {
-			_ = r.t.keepAliveIfIdle(addrReceiver) // a lost receiver session is renewed by the next command
-			if err := r.t.keepAliveIfIdle(addrGamepad); err != nil {
-				r.t.dropFailed(addrGamepad, err)
-				r.setControllerConnected(false)
-				delay = reconnectDelay
-			} else {
-				ctrl.pollBattery()
-				ctrl.liveTick()
-			}
-		}
-		timer.Reset(delay)
+		timer.Reset(r.check(retryUntil))
 	}
+}
+
+// check is one round of the monitor: it looks for a controller that is not connected (every reconnectDelay until
+// retryUntil, else every monitorInterval), keeps the sessions of a connected one alive and polls its battery. It returns
+// the time until the next round.
+func (r *Receiver) check(retryUntil time.Time) time.Duration {
+	r.mutex.Lock()
+	ctrl, connected := r.Controller, r.ControllerConnected
+	r.mutex.Unlock()
+	if !connected || ctrl == nil {
+		r.missed = 0
+		delay := monitorInterval
+		if !r.connectController() && time.Now().Before(retryUntil) {
+			delay = reconnectDelay
+		}
+		if delay == monitorInterval {
+			_ = r.t.keepAliveIfIdle(addrReceiver)
+		}
+		return delay
+	}
+	_ = r.t.keepAliveIfIdle(addrReceiver) // a lost receiver session is renewed by the next command
+	err := r.t.keepAliveIfIdle(addrGamepad)
+	if err == nil {
+		if r.missed > 0 {
+			logger.Log(logger.Fields{"serial": r.Serial, "missed": r.missed}).Info("SCUF OMEGA controller answers again")
+		}
+		r.missed = 0
+		ctrl.pollBattery()
+		ctrl.liveTick()
+		return monitorInterval
+	}
+	// No answer keeps the session: a reply lost on the radio says nothing about the controller, and a controller that
+	// went to sleep is reported by the receiver anyway (link change). Asked again in missedDelay, given up after
+	// keepAliveMisses in a row; any other failure ("not connected" and the like) gives it up at once.
+	if r.missed++; errors.Is(err, errNoReply) && r.missed < keepAliveMisses {
+		if r.missed == 1 {
+			logger.Log(logger.Fields{"serial": r.Serial}).Info("SCUF OMEGA controller did not answer a keep-alive, asking again")
+		}
+		return missedDelay
+	}
+	r.missed = 0
+	r.t.dropFailed(addrGamepad, err)
+	r.setControllerConnected(false)
+	return reconnectDelay
 }
 
 // onNotification handles notifications of the receiver and of the controller behind it
@@ -569,6 +596,9 @@ func (r *Receiver) onNotification(f *frame) {
 		return
 	}
 	if f.source == addrReceiver && id == evtLinkChanged {
+		// The content (presumably the connection states of USB, BLE HID, BLE config and radio; the layout is not
+		// confirmed on hardware) is only logged for now, to be compared with what the controller did before it is used.
+		logger.Log(logger.Fields{"serial": r.Serial, "data": fmt.Sprintf("% x", data)}).Info("SCUF OMEGA receiver reports a link change")
 		// Wake the monitor instead of sending a command from the HID reader.
 		r.t.dropSession(addrGamepad)
 		r.mutex.Lock()
