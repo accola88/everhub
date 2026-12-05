@@ -43,10 +43,12 @@ MODIFIED=false
 NAME="everhub-$VERSION-linux-x86_64"
 echo "EverHub $VERSION (upstream $UPSTREAM, commit $COMMIT, modified $MODIFIED)"
 
-WORK=$(mktemp -d)
+# the build folder inside out/ (ignored by git): Docker Desktop mounts only the folders it shares (the home, not /tmp)
+mkdir -p "$OUT"
+WORK=$(mktemp -d "$OUT/.build.XXXXXX")
 trap 'rm -rf -- "$WORK"' EXIT
 SRC="$WORK/src"
-mkdir -p "$SRC" "$OUT"
+mkdir -p "$SRC"
 
 # 1. a copy of the working tree (as the PKGBUILD takes it)
 git -C "$REPO" ls-files -z --cached --others --exclude-standard -- . ':!artifacts' \
