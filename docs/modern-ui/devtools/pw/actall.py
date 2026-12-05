@@ -469,7 +469,7 @@ class Tab:
 # label, and the "all" controls, restore the state)
 TYPED = re.compile(r'Evt\d+')
 # value controls that are page state only (nothing to send): the settings table's page size, the filter fields of lists, drafts of the curve editor
-LOCAL_OK = re.compile(r'^(select\|(size|lcdTarget|hwPick|ntTarget|nlayout|capFormat\w*)\||range\|paintBright\||text\|(kaQ|[^|]*search)|search|b\|cdot\|cdot)', re.I)
+LOCAL_OK = re.compile(r'^(select\|(size|lcdTarget|hwPick|ntTarget|nlayout|capFormat\w*|mzone)\||range\|paintBright\||text\|(kaQ|[^|]*search)|search|b\|cdot\|cdot)', re.I)
 # editors whose controls change what the other controls edit (the Nexus screen editor: layout, tile, tile type): the controls are put back, the result
 # is not compared (the same key means another object after a layout / tile was chosen); pw/nxact.js tests that editor in detail
 NO_RESTORE_CHECK = {('p5-nexus', 'nexus')}
@@ -916,7 +916,8 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
                     for p in list(pending):
                         if vals.get(p['key']) is not None and str(vals[p['key']]).lower() != str(p.get('from')).lower():
                             p['saved_by'] = rec['key']; p['persisted'] = True; pending.remove(p)
-            elif nxt['kind'] == 'btn' and rec.get('writes') and pending:
+            elif nxt['kind'] == 'btn' and pending and any('/api/ui/layout/update' not in w['url'] for w in rec.get('writes') or []):
+                # (a button that only stores an interface setting, e.g. "create own colour" of the colour slots, is no save button)
                 # which of the edits that sent nothing yet did this button send? read the page again from the server: a value that is still there
                 # (or that the page reshaped, e.g. sorted curve points) was saved, one that went back to what it was is not sent
                 # (a redraw dropped it, or it belongs to another save button) and is put in again for the next button
@@ -965,6 +966,8 @@ async def test_page(tab, serial, product, cat, sec, hash_, view, compact_sigs, f
                 break
             ctls = await tab.ev('window.__T.keys()') or []
             saves = [c for c in ctls if c['kind'] == 'btn' and not c.get('danger') and re.search(r'save|apply|primary|\|ok\||add|create', c['key'].lower()) and not re.search(r'ksaveas|ks-plus', c['key'])]
+            # a real save button first: "apply" also names buttons that only change the draft (the mouse card's "to all zones")
+            saves.sort(key=lambda c: 0 if 'save' in c['key'].lower() else 1)
             if not saves:
                 break
             await run_op(saves[0])

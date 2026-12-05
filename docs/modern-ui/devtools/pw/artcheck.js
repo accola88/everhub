@@ -162,9 +162,11 @@ const CHECK = () => {
   }
   if (letters.length) out.problems.push(`letter logos hard to hit: ${letters.join('; ')}`);
   const drawn = new Set([...document.querySelectorAll('#main svg [data-zone], #main svg [data-art-zone]')].map((z) => z.dataset.zone ?? z.dataset.artZone));
-  const listed = [...document.querySelectorAll('#main .lrow[data-zone]')];
+  // the zone lists of the pages, and the zone menu of the mouse lighting card
+  const listed = [...document.querySelectorAll('#main .lrow[data-zone]')].map((r) => [r.dataset.zone, r.textContent.trim().split(/\s{2,}|\n/)[0]])
+    .concat([...document.querySelectorAll('#main [data-mzone] option')].map((o) => [o.value, o.textContent.trim()]));
   if (listed.length && drawn.size) {
-    const missing = listed.filter((r) => !drawn.has(r.dataset.zone)).map((r) => `${r.dataset.zone} "${r.textContent.trim().split(/\s{2,}|\n/)[0]}"`);
+    const missing = listed.filter(([key]) => !drawn.has(key)).map(([key, name]) => `${key} "${name}"`);
     if (missing.length) out.problems.push(`zones of the list without a place in the drawing: ${missing.join(', ')}`);
   }
   // a lit preview without zones of its own (LCD heads, hubs, memory, ...): only that it is there

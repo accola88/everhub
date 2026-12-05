@@ -42,12 +42,23 @@ const SHOTS = [
   ['mouse-keys', '#/d/m-scimitarw/keys'],
   ['mouse-lighting', '#/d/m-darkstarw/light'],
   ['controller', '#/d/omega-test/sticks'],
+  // studio view: G1 carries a keyboard key (Ctrl+F13 on the fake), so its keyboard category opens
   ['scuf-omega-keys', '#/d/omega-test/keys', async (p) => {
-    const button = p.locator('button.om-lab[data-box]').last();
-    const id = await button.getAttribute('data-box');
-    await button.click();
-    await p.locator(`button.om-lab.sel[data-box="${id}"]`).waitFor();
+    await p.locator('button.om-lab[data-box="24"]').click();
+    await p.locator('button.om-lab.sel[data-box="24"]').waitFor();
+    await p.locator('.omst .ka-cap[aria-pressed="true"]').waitFor();
   }],
+  // a macro recorded from the keyboard on P1 (a draft: nothing is saved)
+  ['scuf-omega-macro', '#/d/omega-test/keys', async (p) => {
+    await p.locator('button.om-lab[data-box="20"]').click();
+    await p.locator('[data-st-cat="macro"]').click();
+    await p.locator('[data-rec]').click();
+    for (const key of ['KeyG', 'KeyG']) { await p.keyboard.press(key, { delay: 60 }); await p.waitForTimeout(140); }
+    await p.locator('[data-rec]').click();
+    await p.locator('[data-adddelay]').click();
+    await p.locator('[data-addpad]').click();
+  }],
+  ['scuf-omega-device', '#/d/omega-test/device'],
   ['envision', '#/d/p5-scufenvisionprow/keys'],
   ['headset', '#/d/p5-virtuosorgbxtw/eq'],
   ['headset-lighting', '#/d/p5-hs80rgbw/light'],
@@ -64,7 +75,7 @@ const shots = SHOTS.filter(([name]) => !selected.size || selected.has(name));
 const HEIGHTS = {
   overview: 840, fans: 810, 'fan-curve': 790, lighting: 760, lcd: 930, keyboard: 900,
   'keyboard-keys': 810, 'keyboard-studio': 1030, mouse: 760, 'sabre-v3-pro': 960, 'mouse-keys': 1040,
-  controller: 1170, 'scuf-omega-keys': 940, headset: 760,
+  controller: 1170, 'scuf-omega-keys': 1330, 'scuf-omega-macro': 1250, 'scuf-omega-device': 1300, headset: 760,
   psu: 740, capture: 1190, settings: 740,
   'mouse-lighting': 900, envision: 940, 'headset-lighting': 820, lt100: 820, memory: 820, 'capture-rgb': 900,
 };

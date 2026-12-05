@@ -224,14 +224,18 @@ async def main():
             check((await tab.ev("document.querySelector('[data-cap-current]').textContent")).endswith(T('cap.fx.wave')), 'firmware preset works without the LampArray')
             http('/api/ui/capture/fake/state', {'lighting': True})
             await tab.goto('rgb')
-            posts, dlg = await tab.act("document.querySelector('[data-cap-auto]').click()")
+            # the card's own effect: "Runs in: Card", then the first entry of the menu (no preset)
+            posts, dlg = await tab.act("document.querySelector('[data-cap-src] button[data-v=\"card\"]').click(); (() => { const s = document.querySelector('[data-cap-cardfx]'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()")
             check(not posts and not dlg, f'card effect draft: {posts} {dlg}')
             posts, dlg = await tab.act(save_light)
             check(posts == [('/api/ui/capture/rgb', {'deviceId': SERIAL, 'mode': 'autonomous'})] and not dlg, f'card effect: {posts}')
             await tab.drain(0.4)
             fill = await tab.ev(oval_fill)
             check('#grundton' in fill, f'original oval fill while the card runs its own effect: {fill}')
-            check(await tab.ev("document.querySelector('[data-cap-auto]').getAttribute('aria-pressed')") == 'true', 'card effect button marked')
+            check(await tab.ev("document.querySelector('[data-cap-src] [aria-pressed=\"true\"]').dataset.v") == 'card', 'runs in: card marked')
+            check(await tab.ev("document.querySelector('[data-cap-color]').disabled && !document.querySelector('[data-cap-cardnote]').hidden"), 'card: colour locked, note shown')
+            posts, dlg = await tab.act("document.querySelector('[data-cap-src] button[data-v=\"everhub\"]').click()")
+            check(not posts and not dlg and await tab.ev("!document.querySelector('[data-cap-color]').disabled"), f'back to EverHub unlocks the fields: {posts} {dlg}')
             effects = await tab.ev("[...document.querySelectorAll('[data-cap-fx]')].map(b => b.dataset.capFx)")
             check(effects == ['static', 'breathing', 'blinking', 'cycle', 'rainbow', 'rainbow-breath', 'comet', 'rainbow-comet', 'dancing-flash', 'rainbow-flash', 'wave', 'glowing-yoyo', 'starry-night', 'flashing', 'rainbow-wave'], f'presets: {effects}')
             color = '#336699'
@@ -398,18 +402,17 @@ async def main():
             await tab.shot('cap-ui-advanced.png')
             check('EDID' in (await tab.ev("document.querySelector('.cap-edidhead').textContent")), 'EDID view header')
             check(not tab.errors, f'settings page errors: {tab.errors}')
-            styles = await tab.ev("""(() => {
-              const label = getComputedStyle(document.querySelector('.cap-lab'));
-              const bar = getComputedStyle(document.querySelector('.cap-bar'));
-              return [label.fontFamily, label.fontSize, label.fontWeight, bar.borderRadius];
-            })()""")
-            check('Barlow' in styles[0] and styles[1:] == ['13px', '500', '7px'], f'Info label and read bar styling: {styles}')
+            styles = await tab.ev("""(() => getComputedStyle(document.querySelector('.cap-bar')).borderRadius)()""")
+            check(styles == '7px', f'read bar styling: {styles}')
+            # the drawing and its labels are on the RGB tab only (video and info show none)
             await tab.goto('rgb')
             styles = await tab.ev("""(() => {
               const tile = getComputedStyle(document.querySelector('.cap-tile'));
-              return [tile.fontFamily, tile.fontSize, tile.borderRadius];
+              const label = getComputedStyle(document.querySelector('.cap-lab'));
+              return [tile.fontFamily, tile.fontSize, tile.borderRadius, label.fontFamily, label.fontSize, label.fontWeight];
             })()""")
-            check('Barlow' in styles[0] and styles[1:] == ['11px', '5px'], f'RGB preset tile styling: {styles}')
+            check('Barlow' in styles[0] and styles[1:3] == ['11px', '5px'], f'RGB preset tile styling: {styles}')
+            check('Barlow' in styles[3] and styles[4:] == ['13px', '500'], f'drawing label styling: {styles}')
 
             # ---- other firmware: reads only ------------------------------------------------------------------------------------
             http('/api/ui/capture/fake/state', {'firmware': '1.0.9.0'})
