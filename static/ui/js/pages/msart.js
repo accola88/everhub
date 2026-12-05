@@ -187,7 +187,7 @@ export const ART_CSS = `
   /* the wider target of a narrow button (its own class: .msa-hit below is the click area of a light zone) */
   .ms-stage .msa-khit { fill: transparent; stroke: transparent; stroke-width: 5; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
   /* a lit zone: its lines (outline and what is drawn inside) in the LED colour, muted against the dark page */
-  .ms-stage .msa-glow { fill: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke-width: 10; }
+  .ms-stage .msa-glow { fill: var(--zc, color-mix(in srgb, transparent 62%, #1c1d20)); stroke: var(--zc, color-mix(in srgb, transparent 62%, #1c1d20)); stroke-width: 10; }
   .ms-stage .msa-hit { fill: transparent; stroke: transparent; stroke-width: 5; }
   .ms-stage .msa-zone { cursor: pointer; }
   .ms-stage .msa-zone:hover .msa-hit, .ms-stage .msa-zone:focus-visible .msa-hit { stroke: rgba(255,255,255,.28); }
@@ -195,5 +195,5 @@ export const ART_CSS = `
   /* the zone open in the colour card: a glow around it, its own colour stays visible */
   .ms-stage .msa-zone.sel { filter: drop-shadow(0 0 3px var(--accent)) drop-shadow(0 0 6px var(--accent)); }
   .ms-stage .msa-pad { fill: none; stroke: transparent; stroke-width: 24px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: stroke; }
-  .ms-stage .msa-logo { fill: color-mix(in srgb, var(--zc, #6b6e76) 70%, #1c1d20); font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
+  .ms-stage .msa-logo { fill: var(--zc, color-mix(in srgb, #6b6e76 70%, #1c1d20)); font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
 `;

@@ -112,10 +112,26 @@ function ensureTemps() {
 // back from the background: the readings are old, refresh them at once
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tempTimer && tempShown()) pollTemps(); });
 
+/* ---- how a lit LED is shown on a drawing ----
+   The drawings show the colour itself (no mix with the page). LEDs look brighter than their share of the full
+   brightness, so a device brightness b (0..1) is shown as 0.6 + 0.4 x b of the colour; 0 is off. An LED that is black
+   (off) is drawn unlit, never as a black part a person cannot see on the dark page. */
+export const shownLevel = (b) => (b === null || b === undefined ? 1 : b <= 0 ? 0 : 0.6 + 0.4 * Math.min(1, b));
+// [r, g, b] (0..255) -> 'rgb(...)' as shown, or null for an LED that is off (black, or brightness 0)
+export function shownRgb(rgb, b = null) {
+  const f = shownLevel(b);
+  if (!rgb || !f || !(rgb[0] > 0 || rgb[1] > 0 || rgb[2] > 0)) return null;
+  return `rgb(${rgb.slice(0, 3).map((v) => Math.round(Math.min(255, v * f))).join(',')})`;
+}
+// a colour written as #rrggbb or rgb(r, g, b) that is black
+export const isBlack = (c) => typeof c === 'string' && (/^#0{6}$/i.test(c.trim()) || /^rgba?\(\s*0\s*,\s*0\s*,\s*0\s*[,)]/.test(c.trim()));
+
 /* ---- effect loops: several may run, each stops when its container leaves the DOM ----
    With opts.ledOf(el) -> { group, index, n } the colours come from the port of the backend
    effects (fxengine.js) by LED index, exactly like the hardware. Without it, or for effects
-   the engine does not know, a position based approximation is used. */
+   the engine does not know, a position based approximation is used.
+   opts.deviceBrightness (0..1): the engine computes the full colours, the drawing shows them at shownLevel; an LED that
+   is off gets opts.off (default null = unlit; pages that set a fill attribute pass their unlit colour). */
 const loops = new Set();
 export function runEffect(container, selector, effectOf, apply, opts = {}) {
   if (!container) return;
@@ -130,9 +146,10 @@ export function runEffect(container, selector, effectOf, apply, opts = {}) {
   const engineFor = (it, fx) => {
     if (!it.led) return null;
     const k = `${it.led.group}|${fx.id}`;
-    if (!engines.has(k)) engines.set(k, createEngine({ id: fx.id, n: it.led.n, profile: fx.profile || {}, deviceBrightness: opts.deviceBrightness ?? null, isAIO: !!it.led.isAIO, hasLCD: !!it.led.hasLCD }));
+    if (!engines.has(k)) engines.set(k, createEngine({ id: fx.id, n: it.led.n, profile: fx.profile || {}, deviceBrightness: opts.deviceBrightness == null ? null : 1, isAIO: !!it.led.isAIO, hasLCD: !!it.led.hasLCD }));
     return engines.get(k);
   };
+  const off = 'off' in opts ? opts.off : null;
   const loop = { id: 0, temp: items.some((it) => /temperature/.test(effectOf(it.el)?.id || '')) }, t0 = performance.now();
   let last = 0, settled = false;
   if (loop.temp) ensureTemps();
@@ -154,7 +171,7 @@ export function runEffect(container, selector, effectOf, apply, opts = {}) {
           const k = `${it.led.group}|${fx.id}`;
           if (!frames.has(k)) frames.set(k, eng.frame(elapsed, live));
           const c = frames.get(k)[it.led.index];
-          if (c) paint(it, `rgb(${c[0]},${c[1]},${c[2]})`);
+          if (c) paint(it, shownRgb(c, opts.deviceBrightness) ?? off);
         } else { still = false; paint(it, effectColor(fx.id, it.x, it.y, time, fx.profile)); }
       });
       last = now;
@@ -167,7 +184,7 @@ export function runEffect(container, selector, effectOf, apply, opts = {}) {
   return {
     stop: () => { cancelAnimationFrame(loop.id); loops.delete(loop); },
     reset: () => {   // call after profile changes so engines pick them up
-      engines.clear(); items.forEach((it) => { it.last = null; });
+      engines.clear(); items.forEach((it) => { it.last = undefined; });   // undefined: null is a colour here (off)
       if (settled) { settled = false; last = 0; loops.add(loop); loop.id = requestAnimationFrame(frame); }
     }
   };
@@ -195,7 +212,11 @@ function gradientBar(p) {
 // use the same rule). The slider shows a tempo instead, so right means faster; the stored value is unchanged.
 const tempoOf = (speed, max) => Math.min(max, Math.max(1, max + 1 - Math.round(+speed || 1)));
 const effectRow = (label, control, note) => `<div class="field-row">${label} ${control}${note ? `<span class="fx-note">${note}</span>` : ''}</div>`;
-export function effectCard(id, p = {}, { direction = true, alternate = true, maxTemperature = 120, row = effectRow } = {}) {
+// colorLevel: the brightness is part of the colour itself (a keyboard whose brightness steps leave "static" alone, the K100):
+// the brightest channel is the level, the base colour is the colour at full level. 10 % at least.
+const levelOf = (c) => { const m = Math.max(c?.red | 0, c?.green | 0, c?.blue | 0); return m ? Math.max(10, Math.round(m / 2.55)) : 100; };
+const baseOf = (c) => { const m = Math.max(c?.red | 0, c?.green | 0, c?.blue | 0); if (!m) return c; const f = 255 / m; return { ...c, red: Math.round((c.red | 0) * f), green: Math.round((c.green | 0) * f), blue: Math.round((c.blue | 0) * f) }; };
+export function effectCard(id, p = {}, { direction = true, alternate = true, maxTemperature = 120, row = effectRow, colorLevel = false } = {}) {
   const temp = TEMP.has(id), grad = hasGradient(p);
   const speed = !NO_SPEED.has(id);
   const sMax = SPEED_3.has(id) ? 3 : 10;
@@ -209,7 +230,8 @@ export function effectCard(id, p = {}, { direction = true, alternate = true, max
     <div class="fx-head"><span class="fx-dot"></span><h3>${esc(fxName(id))}</h3></div>
     ${speed ? row(t('fx.speed'), ui.slider(1, sMax, tempoOf(p.speed, sMax), t('fx.speed'), '', 1, `data-fx-speed data-max="${sMax}"`), WEAK_SPEED.has(id) ? t('fx.speedWeak') : '') : ''}
     ${direction && (+p.rgbDirection || 0) > 0 ? `<div class="field-row">${t('fx.direction')} ${ui.seg(DIRS, String(p.rgbDirection), t('fx.direction'), 'data-fx-dir')}</div>` : ''}
-    ${single ? row(t('fx.color'), `<span class="fx-colors">${cpick(ca, 'data-fx-c="both"', t('fx.color'))}</span>`) : ''}
+    ${single ? row(t('fx.color'), `<span class="fx-colors">${cpick(colorLevel ? baseOf(ca) : ca, 'data-fx-c="both"', t('fx.color'))}</span>`) : ''}
+    ${single && colorLevel ? row(t('light.brightness'), ui.slider(10, 100, levelOf(ca), t('light.brightness'), ' %', 1, 'data-fx-level')) : ''}
     ${two && !single ? row(t('fx.colors'), `<span class="fx-colors">${cpick(ca, 'data-fx-c="start"', t('fx.color1'))}${cpick(cb, 'data-fx-c="end"', t('fx.color2'))}</span>`) : ''}
     ${random ? `<p class="small" data-fx-random>${t('fx.randomNote')}</p>` : ''}
     ${temp ? `<div class="fx-tpoints">${coldHot()}${['start', 'middle', 'end'].map((k, i) => `<label class="fx-tpoint">
@@ -273,11 +295,15 @@ export function bindEffectCard(root, serial, id, p, onChange = null, stage = nul
   };
   $('[data-fx-speed]', root)?.addEventListener('input', (e) => { p.speed = +e.target.dataset.max + 1 - +e.target.value; save(); });
   $('[data-fx-dir]', root)?.addEventListener('segchange', (e) => { p.rgbDirection = +e.detail; save(); });
+  // with a level slider (effectCard colorLevel) the picker holds the base colour and the colour sent is base x level
+  const level = $('[data-fx-level]', root);
+  const scaled = (hex) => { const c = hexToRgb(hex), f = level ? +level.value / 100 : 1; return { red: Math.round(c.red * f), green: Math.round(c.green * f), blue: Math.round(c.blue * f) }; };
   $$('[data-fx-c]', root).forEach((inp) => inp.addEventListener('input', () => {
     const keys = inp.dataset.fxC === 'both' ? ['start', 'end'] : [inp.dataset.fxC];
-    keys.forEach((k) => { p[k] = { ...(p[k] || {}), ...hexToRgb(inp.value), brightness: p[k]?.brightness || 1 }; });
+    keys.forEach((k) => { p[k] = { ...(p[k] || {}), ...scaled(inp.value), brightness: p[k]?.brightness || 1 }; });
     inp.parentElement.style.background = inp.value; save();
   }));
+  level?.addEventListener('input', () => $('[data-fx-c="both"]', root)?.dispatchEvent(new Event('input')));
   $$('[data-fx-t]', root).forEach((inp) => inp.addEventListener('change', () => {
     const temperature = Math.min(+inp.max, Math.max(+inp.min, +inp.value || 0));
     inp.value = temperature;

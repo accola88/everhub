@@ -2,6 +2,7 @@
 // Dedicated interactive drawings are registered with their own page instead.
 import { $, esc } from '../core.js';
 import { svgTransformIn } from './svg-geometry.js';
+import { isBlack } from '../effects.js';
 
 const DRAWINGS = {
   'gc553g2': 'gc553g2', 'k100': 'k100',
@@ -158,7 +159,7 @@ export function lightDrawing(dev, name, svg, zones, { box, prepare } = {}) {
     },
     paint(key, color) {
       for (const el of nodes.get(key) || []) {
-        el.style.color = color || 'transparent';
+        el.style.color = color && !isBlack(color) ? color : 'transparent';   // black = the LED is off
       }
     }
   };

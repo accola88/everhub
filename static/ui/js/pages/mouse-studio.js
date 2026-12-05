@@ -4,6 +4,7 @@
 import { $, $$, esc, ui, mount, act, toast } from '../core.js';
 import { t, tName } from '../i18n.js';
 import { get, post, rgbToHex, hexToRgb } from '../api.js';
+import { isBlack } from '../effects.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { head } from './device.js';
 import { ASSIGN_CATS, CAT_ICON, KA_ICON, inKey, inLabel, valueLabel, capOf, capOrder, capGroup, DI } from './keyboard.js';
@@ -180,7 +181,7 @@ export async function mouseLightArt(dev, d, zones, extras = []) {
   const html = `<div class="hero ms-hero ms-light"><div class="ms-stage" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${art.svg}</div>
     <span class="hint">${t('ms.zonesHint')}</span><span class="hint ms-ph">${t('dev.artPlaceholder')}</span></div><style>${CSS}</style>`;
   const els = {};
-  const paint = (key, colour) => (els[key] || []).forEach((el) => el.style.setProperty('--zc', colour));
+  const paint = (key, colour) => (els[key] || []).forEach((el) => el.style.setProperty('--zc', isBlack(colour) ? null : colour));
   const bind = (colourOf, openColour) => {
     const svg = $('[data-stage] svg');
     if (!svg) return;
@@ -215,7 +216,7 @@ function litArt(lit) {
   const html = `<div class="hero ms-hero ms-light"><div class="ms-stage" data-stage style="aspect-ratio:${vb.w} / ${vb.h}">${lit.svg}</div>
     <span class="hint">${t('ms.zonesHint')}</span>${sharedNote(lit.from)}</div><style>${CSS}${ART_CSS}</style>`;
   const els = {};
-  const paint = (key, colour) => (els[key] || []).forEach((el) => el.style.setProperty('--zc', colour));
+  const paint = (key, colour) => (els[key] || []).forEach((el) => el.style.setProperty('--zc', isBlack(colour) ? null : colour));
   const bind = (colourOf, openColour) => {
     const stage = $('[data-stage]');
     if (!stage) return;

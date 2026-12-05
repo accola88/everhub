@@ -7,7 +7,7 @@ import { t, fxName, sortFx, tName } from '../i18n.js';
 import { api, post, hexToRgb, rgbToHex } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { tbSec, DI } from './keyboard.js';
-import { runEffect, effectCard, bindEffectCard } from '../effects.js';
+import { runEffect, effectCard, bindEffectCard, shownRgb } from '../effects.js';
 import { head } from './device.js';
 import { lightAvailable } from './headset.js';
 import { startLive, stopLive, ctrlKeyMem, CSS_COMMON } from './omega-common.js';
@@ -230,7 +230,7 @@ async function renderLight({ dev, d }) {
         { deviceBrightness: level, ledOf: (el) => ({ group: 'zones', index: +el.dataset.artZone, n: count }) });
     } else {
       const { red, green, blue } = hexToRgb(fields[0]?.value || '#ffffff');
-      const color = id === 'off' ? null : `rgb(${[red, green, blue].map((c) => Math.round(c * (level ?? 1))).join(',')})`;
+      const color = id === 'off' ? null : shownRgb([red, green, blue], level);
       lightZones.forEach(([key]) => art?.paint(key, color));
     }
   };

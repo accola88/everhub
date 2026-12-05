@@ -8,7 +8,7 @@ import { store, refreshDevice, rerenderNav } from '../app.js';
 import { clusterBanner } from './shared.js';
 import { head, profileWrites } from './device.js';
 import { fxIcon } from '../fxicons.js';
-import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
+import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, shownLevel } from '../effects.js';
 import { drawKeyboard } from './kbdraw.js';
 import { keyboardArt } from './kbart.js';
 import { isStudioView, viewSwitchHtml, bindViewSwitch } from './view-style.js';
@@ -97,6 +97,11 @@ function deviceDim(dev, d, effect) {
   if (typeof p.BrightnessSlider === 'number' && has(dev, 'ChangeDeviceBrightnessValue')) return p.BrightnessSlider / 100;
   if (!stepsApply(dev, d, effect)) return null;
   return { 1: 0.3, 2: 0.6, 3: 1 }[p.Brightness] ?? null;
+}
+// "static" where the brightness steps leave it alone (K100) and no stepless slider exists: a level slider in the card
+// darkens the colour itself (the hardware brightness of the K100 is set with its dial only)
+function colorLevelOn(dev, d, effect) {
+  return effect === 'static' && !stepsApply(dev, d, effect) && deviceDim(dev, d, effect) === null;
 }
 function stepsApply(dev, d, effect) {
   if (effect === 'keyboard') return false;
@@ -365,7 +370,7 @@ async function renderLight(dev, d, kb) {
        <span class="kd-div" aria-hidden="true"></span>
        <span class="kd-paint ${canPaint ? '' : 'off'}" data-kd-paint title="${esc(t('kb.colourHint'))}">${paintCard({ title, sub, color: lastKey ? rgbToHex(keyColor(d, kb, lastKey)) : '#ffffff', brightness: true })}</span>`, 'kd-colour')
     : hwFx ? tbSec(DI.fx, esc(effects.find(([v]) => v === effect)?.[1] || effect), `<span class="kd-note">${t('kb.hwFxNote')}</span>`)
-    : tbSec(DI.fx, fxName(effect), `<div class="kd-fx" data-fxcard>${effectCard(effect, prof)}</div>`, '', `${fxName(effect)} – ${t('kb.customNote')}`);
+    : tbSec(DI.fx, fxName(effect), `<div class="kd-fx" data-fxcard>${effectCard(effect, prof, { colorLevel: colorLevelOn(dev, d, effect) })}</div>`, '', `${fxName(effect)} – ${t('kb.customNote')}`);
   // effect list as an own menu: a native select opens upwards when the dock sits low in the window
   const fxLabel = effects.find(([v]) => v === effect)?.[1] ?? fxName(effect);
   const fxMenu = `<div class="pmenu kd-pmenu kd-fxmenu">
@@ -436,7 +441,7 @@ async function renderLight(dev, d, kb) {
       </div>
       <div class="ks-set">
         <h2 class="ks-h">${esc(fxLabel)}</h2>
-        ${custom ? studioCustom : hwFx ? `<p class="kd-note">${t('kb.hwFxNote')}</p>` : `<div class="card ks-card" data-fxcard>${effectCard(effect, prof)}</div>`}
+        ${custom ? studioCustom : hwFx ? `<p class="kd-note">${t('kb.hwFxNote')}</p>` : `<div class="card ks-card" data-fxcard>${effectCard(effect, prof, { colorLevel: colorLevelOn(dev, d, effect) })}</div>`}
         ${extra.length ? `<div class="ks-extra">${extra.join('')}</div>` : ''}
       </div>
     </section>${saveBar}` : `
@@ -460,7 +465,7 @@ async function renderLight(dev, d, kb) {
 
   const host = $('[data-kbhost]');
   await mountKeyboard(host, dev, d, kb, {
-    sel: selKeys, dim: (custom && deviceDim(dev, d, effect)) || 1,
+    sel: selKeys, dim: custom && typeof deviceDim(dev, d, effect) === 'number' ? shownLevel(deviceDim(dev, d, effect)) : 1,
     onKey: (id, e) => {
       selAll = false;
       // a click on a selected key takes it out of the selection again; Ctrl / Shift add and remove single keys

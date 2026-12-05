@@ -491,10 +491,9 @@ const CSS = `
   .art-kb { position: relative; }
   svg.art { width: 100%; height: auto; display: block; overflow: hidden; }
   .lines { fill: color-mix(in srgb, var(--text, #e6e7e9) 62%, transparent); }
-  /* the lines of each key in its LED colour, a bit muted against the dark page */
-  /* as on the K100: the outer frame of a key and its legend take the LED colour, muted against the dark page; cap and
-     skirt stay as drawn */
-  .glow path { fill: color-mix(in srgb, var(--kc, transparent) 62%, #1c1d20); fill-rule: evenodd; }
+  /* as on the K100: the outer frame of a key and its legend take the LED colour (the colour itself, as the keyboard shows
+     it); a key without colour keeps the muted line of the drawing. Cap and skirt stay as drawn */
+  .glow path { fill: var(--kc, transparent); fill-rule: evenodd; }
   .k { cursor: pointer; }
   .k .hit { fill: transparent; }
   .k .ring { fill: none; stroke: transparent; stroke-width: 6; }
@@ -505,14 +504,14 @@ const CSS = `
   /* calm keys (as the old K100 drawing): the drawn keys with their corner bevels are hidden, every key is two plain rounded
      frames, the outer one in the LED colour */
   .bo, .bc { fill: none; stroke: color-mix(in srgb, var(--text, #e6e7e9) 62%, transparent); stroke-width: 2.15; stroke-linejoin: round; }
-  .k .o { fill: none; stroke: color-mix(in srgb, var(--kc, #e6e7e9) 62%, #1c1d20); stroke-width: 2.15; stroke-linejoin: round; transition: stroke-width .12s; }
+  .k .o { fill: none; stroke: var(--kc, color-mix(in srgb, #e6e7e9 62%, #1c1d20)); stroke-width: 2.15; stroke-linejoin: round; transition: stroke-width .12s; }
   .k:hover .o { stroke-width: 3.4; }
   .k.sel .o { stroke: var(--accent-hi, #6a7ef0); stroke-width: 6; }
   .k:focus-visible .o { stroke: var(--accent-hi, #6a7ef0); stroke-width: 3.4; }
   .nocolor .k .o { stroke: color-mix(in srgb, var(--text, #e6e7e9) 62%, transparent); }
   .nocolor .k.sel .o { stroke: var(--accent-hi, #6a7ef0); }
-  .k .drawn { fill: none; stroke: color-mix(in srgb, var(--kc, var(--text, #e6e7e9)) 62%, #1c1d20); stroke-width: 2.2; }
-  .lbl { width: 100%; height: 100%; display: grid; place-items: center; color: color-mix(in srgb, var(--kc, #e6e7e9) 78%, #1c1d20); font-size: 22px; font-weight: 500;
+  .k .drawn { fill: none; stroke: var(--kc, color-mix(in srgb, var(--text, #e6e7e9) 62%, #1c1d20)); stroke-width: 2.2; }
+  .lbl { width: 100%; height: 100%; display: grid; place-items: center; color: var(--kc, color-mix(in srgb, #e6e7e9 78%, #1c1d20)); font-size: 22px; font-weight: 500;
          line-height: 1.05; text-align: center; pointer-events: none; overflow: hidden; }
   /* the box of a label catches clicks itself: the LOGO word over all logo zones took the left zone's clicks */
   foreignObject { pointer-events: none; }
@@ -523,7 +522,7 @@ const CSS = `
   .lbl.word.long { font-size: 12.5px; white-space: normal; line-height: 1; padding: 0 3px; }
   .logo-lbl { font-size: 16px; letter-spacing: .25em; }
   .wheel-part { fill: transparent; }
-  .led { fill: color-mix(in srgb, var(--kc, rgba(255,255,255,.2)) 65%, #1c1d20); cursor: pointer; }
+  .led { fill: var(--kc, color-mix(in srgb, rgba(255,255,255,.2) 65%, #1c1d20)); cursor: pointer; }
   .led.sel { stroke: var(--accent-hi, #6a7ef0); stroke-width: 5; }
   .led:focus-visible { outline: none; stroke: var(--accent-hi, #6a7ef0); stroke-width: 3; }
   .nocolor .led { fill: rgba(255,255,255,.2); cursor: default; }
@@ -548,7 +547,8 @@ export async function artKeyboardHtml(art, model, { keyOf, selKeys, label, color
   if (!placed) return null;
   const [W, H] = data.size, [vx, vy, vw, vh] = data.view;
   const kid = (uid) => +String(uid).split(':')[1];
-  const kc = (uid) => { if (!colors) return ''; const k = keyOf(uid); return `--kc:${k.noColor ? 'rgba(255,255,255,.35)' : rgbToHex(k.color)}`; };
+  // a key whose LED is black (off) has no colour: it is drawn like an unlit key, not as a black one
+  const kc = (uid) => { if (!colors) return ''; const k = keyOf(uid); const hex = k.noColor ? 'rgba(255,255,255,.35)' : rgbToHex(k.color); return hex === '#000000' ? '' : `--kc:${hex}`; };
   const cls = (uid) => `${selKeys.has(kid(uid)) ? 'sel' : ''} ${changed?.(kid(uid)) ? 'changed' : ''}`;
   const title = (uid) => esc(keyOf(uid).keyName || 'LED');
   const r = (b, c = '', rx = 6) => `<rect class="${c}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${rx}"/>`;

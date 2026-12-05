@@ -7,7 +7,7 @@ import { api, get, post, rgbToHex, hexToRgb } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { clusterBanner } from './shared.js';
 import { head } from './device.js';
-import { runEffect, peripheralEffectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
+import { runEffect, peripheralEffectCard, bindEffectCard, paintCard, bindPaintCard, shownRgb } from '../effects.js';
 import { isStudioView, viewSwitchHtml, bindViewSwitch, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
 import { mouseLightingModel } from './lighting-art.js';
 import * as sb from './sabre.js';
@@ -310,7 +310,7 @@ async function renderLight(dev, d) {
     hint.hidden = custom || !zoneKeys.length;
     cols.forEach((hex, key) => {
       const { red, green, blue } = hexToRgb(hex);
-      art?.paint(key, `rgb(${[red, green, blue].map((c) => Math.round(c * level)).join(',')})`);
+      art?.paint(key, shownRgb([red, green, blue], brightness ? level : null));
     });
     if (!custom && art && zoneBox) preview = runEffect(zoneBox, '[data-zone]', () => ({ id, profile: profiles[id] || {} }), (el, c) => art.paint(el.dataset.zone, c), {
       deviceBrightness: brightness ? level : null,

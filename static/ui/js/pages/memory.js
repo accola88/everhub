@@ -243,7 +243,7 @@ async function renderLight(dev) {
   };
   const loop = mods.some((m) => !['led', 'off'].includes(fxIdOf(m)))
     ? runEffect(svg, '.ram-led', fxFor, (el, c) => el.firstElementChild.setAttribute('fill', c),
-      { ledOf: (el) => ({ group: el.dataset.m, index: +el.dataset.li, n: +el.dataset.n }), deviceBrightness: 1 }) : null;
+      { ledOf: (el) => ({ group: el.dataset.m, index: +el.dataset.li, n: +el.dataset.n }), deviceBrightness: 1, off: 'none' }) : null;
   if (!custom) bindEffectCard($('[data-fxcard]'), dev.serial, effect, rgbProfiles[effect] || (rgbProfiles[effect] = {}), () => loop?.reset());
 }
 

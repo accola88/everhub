@@ -4,6 +4,7 @@
 // function they are assigned to, so the browser cannot tell them apart.
 import { $, $$, esc, ui, mount, act, poll } from '../core.js';
 import { t } from '../i18n.js';
+import { shownRgb } from '../effects.js';
 import { api, post } from '../api.js';
 import { fxIcon } from '../fxicons.js';
 import { store, refreshDevice, refreshUiDevices, rerenderNav } from '../app.js';
@@ -406,7 +407,7 @@ async function renderLight({ dev, d, again, onStop }) {
     if (now - lastT >= (e.Type > 1 ? 33 : 100)) {
       lastT = now;
       const time = (now - t0) / 1000, b = bright();
-      const colOf = (l) => { const c = e.Leds.includes(l) ? fxColor(e, l, time) : null; return c ? hex(c.map((v) => v * b)) : null; };
+      const colOf = (l) => { const c = e.Leds.includes(l) ? fxColor(e, l, time) : null; return c ? shownRgb(c, b) : null; };
       leds.forEach((el, i) => {
         const c = b > 0 ? colOf(+el.dataset.led) : null;
         if (prev[i] === c) return;

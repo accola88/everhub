@@ -1149,8 +1149,8 @@ a.item { text-decoration: none; }
 .dial-hero { gap: 10px; padding-bottom: 26px; }
 .dial-art { width: clamp(200px, 17vw, 260px); height: auto; overflow: visible; }
 .dial-art .dial-line { fill: none; stroke: rgba(240,240,238,.55); stroke-width: 1.3; }
-.dial-art .dial-ring circle { fill: none; stroke: color-mix(in srgb, var(--kc) 62%, #1c1d20); stroke-width: 2; transition: stroke .2s; }
-.dial-art .dial-arm { fill: color-mix(in srgb, var(--kc) 78%, #1c1d20); stroke: none; transition: fill .2s; }
+.dial-art .dial-ring circle { fill: none; stroke: var(--kc); stroke-width: 2; transition: stroke .2s; }
+.dial-art .dial-arm { fill: var(--kc); stroke: none; transition: fill .2s; }
 .dial-art.nocolor .dial-arm { fill: rgba(240,240,238,.5); }
 .dial-art.nocolor .dial-ring circle { stroke: rgba(240,240,238,.55); }
 .dial-cur { font-size: 13px; color: var(--text-2); }
@@ -1741,6 +1741,8 @@ a.item { text-decoration: none; }
 .dev-symbol .ico { width: 34px; height: 34px; stroke-width: 1.3; }
 .device-preview { display: block; width: min(660px, 100%); height: auto; margin: 0 auto; }
 .device-preview-svg > svg { display: block; width: 100%; height: auto; }
+/* a pump head's front view alone (lighting-art.js frontOnly): about the size it had beside the side view */
+.device-preview-svg[data-front-only] > svg { width: auto; max-width: 100%; height: 340px; margin: 0 auto; }
 .device-preview-svg .art-light { fill: none; stroke: currentColor; stroke-width: var(--art-width); stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px currentColor); pointer-events: none; }
 .device-preview-svg .art-light-fill { fill: currentColor; stroke: none; }
 .device-preview-svg .art-light-segment { stroke-linecap: butt; }
@@ -1783,10 +1785,10 @@ a.item { text-decoration: none; }
 .acc-stage .al-stage { width: auto; height: 380px; max-width: 100%; }
 .acc-stage .al-stage > svg { max-height: none; }
 .al-lines { fill: color-mix(in srgb, var(--text) 62%, transparent); }
-.al-glow { fill: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke-width: 10; pointer-events: none; }
+.al-glow { fill: var(--zc, color-mix(in srgb, transparent 62%, #1c1d20)); stroke: var(--zc, color-mix(in srgb, transparent 62%, #1c1d20)); stroke-width: 10; pointer-events: none; }
 .al-glow.al-open { fill: none; stroke-width: 12; }
 .al-off .al-glow { display: none; }
-.al-text { fill: color-mix(in srgb, var(--zc, #6b6e76) 70%, #1c1d20); font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: bounding-box; }
+.al-text { fill: var(--zc, color-mix(in srgb, #6b6e76 70%, #1c1d20)); font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: bounding-box; }
 .al-off .al-text { fill: #6b6e76; }
 /* the click area around a letter: 24 px on screen whatever the size of the drawing */
 .al-pad { fill: none; stroke: transparent; stroke-width: 24px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: stroke; }

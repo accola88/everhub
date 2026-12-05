@@ -13,6 +13,7 @@ import { get, post } from '../api.js';
 import { store, refreshDevice } from '../app.js';
 import { head, deviceSymbol } from './device.js';
 import { fxIcon } from '../fxicons.js';
+import { shownRgb, shownLevel } from '../effects.js';
 import { captureEffectColor, isSpatialEffect, rainbowEffects } from './capture-effects.js';
 import { viewSwitchHtml, bindRgbViewSwitch } from './view-style.js';
 
@@ -107,12 +108,13 @@ function bindLightPreview(initial) {
   if (!surface) return () => {};
   const stops = $$('#rgb-vorschau-verlauf stop', stage);
   let frame;
+  // the colour as it looks on the card (shownLevel); black or 0 % = the bar unlit
   const paintColor = (channels, brightness) => {
-    const c = channels.map((value) => Math.round(value * brightness / 100)).join(',');
-    const source = channels.join(',');
-    surface.style.fill = `rgb(${c})`;
-    surface.style.stroke = `color-mix(in srgb, rgb(${source}) ${Math.sqrt(brightness / 100) * 100}%, #343941)`;
-    surface.style.filter = `drop-shadow(0 0 5px rgba(${source},${brightness * .007}))`;
+    const shown = shownRgb(channels, brightness / 100);
+    if (!shown) { ['fill', 'stroke', 'filter'].forEach((k) => surface.style.removeProperty(k)); return; }
+    surface.style.fill = shown;
+    surface.style.stroke = shown;
+    surface.style.filter = `drop-shadow(0 0 5px rgba(${channels.join(',')},${(shownLevel(brightness / 100) * 0.7).toFixed(2)}))`;
   };
   const preview = ({ mode, effect, color, brightness, speed }) => {
     cancelAnimationFrame(frame);
@@ -140,7 +142,7 @@ function bindLightPreview(initial) {
         const phase = elapsed / period % 1;
         if (gradient) stops.forEach((stop, i) => {
           const channels = captureEffectColor(effect, base, phase, i / (stops.length - 1));
-          stop.setAttribute('stop-color', `rgb(${channels.map((value) => Math.round(value * level / 100)).join(',')})`);
+          stop.setAttribute('stop-color', shownRgb(channels, level / 100) || 'rgba(0,0,0,0)');
         });
         else paintColor(captureEffectColor(effect, base, phase, 0), level);
         last = now;

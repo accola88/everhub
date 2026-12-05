@@ -432,8 +432,11 @@ async function renderLight(dev) {
         return `<div ${identifyAttrs(dev, s, false, x.id)}>${ui.set(esc(x.name), ui.select(fxOpts.some(([v]) => v === cur) ? fxOpts : [[cur, fxLabel(cur)], ...fxOpts], cur, x.name, `data-sub-fx="${x.id}"`), t('light.leds', { n: x.total }))}</div>`; }).join('')}</div>` : '';
   // rename: a LINK hub's / hub channel's own label, or the label of an RGB port (cc, ccxt, cduo; deviceType 1)
   const canRename = !src.device && !deviceWide && has(dev, src.separate ? 'UpdateRGBDeviceLabel' : 'UpdateDeviceLabel');
-  const drawing = /xd5/i.test(s.name || '') && metaOf(src, s).LCDSerial ? 'xd5-elite-lcd'
-    : drawingName(dev, s.name) || (dev.template?.toLowerCase() === 'lt100.html' ? 'lt100' : src.device || deviceWide ? drawingName(dev) : undefined);
+  // a drawing only where there is no strip of channels to choose from (a device on its own, the LT100 with its towers):
+  // on a hub the channels are chosen and coloured in the strip, a drawing of the chosen channel's device only repeated it
+  const drawing = dev.template?.toLowerCase() === 'lt100.html' ? 'lt100'
+    : src.device || deviceWide ? (/xd5/i.test(s.name || '') && metaOf(src, s).LCDSerial ? 'xd5-elite-lcd' : drawingName(dev, s.name) || drawingName(dev))
+      : undefined;
   const towers = drawing === 'lt100';
   const art = towers ? await towerLightArt(dev, rgbChans.map((c) => ({
     id: c.channelId, label: chName(c), count: leds(c) || ledData[c.channelId]?.length || 16
@@ -605,7 +608,7 @@ async function renderLight(dev) {
   const loop = runEffect($('#main .fan-strip'), '.fled', fxOf, (el, c) => {
     el.setAttribute('fill', c);
     if (el.dataset.li === '0') { const ch = el.closest('[data-ch]').dataset.ch; const sw = $(`[data-sw="${ch}"]`); if (sw) sw.style.background = c; if (+ch === s.channelId) { const chip = $('[data-chip]'); if (chip) chip.style.background = c; } }
-  }, { ledOf, deviceBrightness: 1 });
+  }, { ledOf, deviceBrightness: 1, off: 'var(--dim)' });
   // the blades in the rings turn with each fan's measured rpm (only where the light channels are the fan channels)
   stopPoll?.(); stopPoll = null;
   if (!src.separate) stopPoll = poll(async () => {

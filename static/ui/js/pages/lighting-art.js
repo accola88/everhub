@@ -72,6 +72,15 @@ export async function towerLightArt(dev, towers) {
   return drawn ? artTowerDrawing(dev, drawn, towers) : null;
 }
 
+// the pump heads have their LEDs on the front only: the lighting page shows the front view without the side view
+// (the XD5's reservoir shows its LEDs on both views and keeps them)
+function frontOnly(root) {
+  root.querySelector('#seitenansicht')?.remove();
+  const b = root.getBBox(), m = 16;
+  root.setAttribute('viewBox', `${b.x - m} ${b.y - m} ${b.width + 2 * m} ${b.height + 2 * m}`);
+  root.closest('[data-light-drawing]')?.setAttribute('data-front-only', '');
+}
+
 export async function coolingLightArt(dev, name, count) {
   const svg = await drawingSvg(name);
   return lightDrawing(dev, name, svg, Array.from({ length: count }, (_, index) => {
@@ -88,5 +97,5 @@ export async function coolingLightArt(dev, name, count) {
       shapes = [ringSegment(...RINGS[name], index, count)];
     }
     return [String(index), `LED ${index + 1}`, shapes];
-  }));
+  }), RINGS[name] ? { prepare: frontOnly } : undefined);
 }
