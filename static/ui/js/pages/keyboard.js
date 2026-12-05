@@ -649,7 +649,9 @@ async function renderLight(dev, d, kb) {
     // live preview: the backend effect computed per LED index (key colour = packetIndex / 3), like the hardware
     const ledOfKey = ledMapping(d, kb, keys);
     const ledCount = ledOfKey.n;
-    const devBright = deviceDim(dev, d, effect);
+    // "Static" where the driver leaves the brightness alone (K100): it sends the colour as it is, without the colour's own brightness
+    // stored in the profile (0.5 by default), so the preview takes it at full brightness as well
+    const devBright = effect === 'static' && !stepsApply(dev, d, effect) ? 1 : deviceDim(dev, d, effect);
     const fxLoop = runEffect(host, '[data-key]', () => ({ id: effect, profile: prof }), (el, c) => paintKey(el.getRootNode(), el.dataset.key, c), {
       ledOf: (el) => { const i = ledOfKey(byId.get(+el.dataset.key)); return i === null ? null : { group: 'kb', index: i, n: ledCount }; },
       // the stepless slider is read on every frame, so the preview follows it while it moves

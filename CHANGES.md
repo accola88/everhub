@@ -26,6 +26,9 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 - Keyboards, custom colours: the colour brightness slider starts at the brightness of the chosen key and goes up again as
   well as down. Before, it started at its last value and dimmed the key's already dimmed colour, so every further change
   made the keys darker (30 % and then 60 % gave 18 %) and 100 % did not bring the colour back.
+- CORSAIR K100 "Static": the preview shows the colour as the keyboard does. The driver sends the colour as it is, the
+  preview dimmed it by the colour's own brightness stored in the profile (0.5 by default), so it looked half as bright
+  as the keyboard and darker than "Custom".
 - Lighting previews follow the device brightness slider while it moves: cooling devices (hubs, AIOs, LT100, XC7),
   memory, headsets, mouse pads and the headset stand, keyboards with a stepless slider and the RGB cluster (before they
   kept the brightness of the page load until it was opened again).
