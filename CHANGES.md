@@ -4,7 +4,7 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased
+## 0.6.0 – 2026-12-05 (based on OpenLinkHub 0.9.6)
 
 ### New
 - Download for other distributions: every release has `everhub-<version>-linux-x86_64.tar.gz` with `SHA256SUMS`, for
