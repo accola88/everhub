@@ -406,22 +406,28 @@ function slotsHtml(current) {
 const openPicker = (input) => { try { input.showPicker(); } catch { input.click(); } };
 
 // brightness of the colour (brightness: true): the colour that goes out is the chosen one dimmed to this share, so it works with every
-// driver (a dimmer colour is a dimmer LED). The level stays for the session, the next colour keeps it.
-let paintLevel = 100;
+// driver (a dimmer colour is a dimmer LED)
 const dimHex = (hex, level) => {
   if (level >= 100) return hex;
   const n = parseInt(String(hex).slice(1), 16), f = level / 100;
   return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c * f).toString(16).padStart(2, '0')).join('');
 };
+// the colour the card starts with (the chosen key's) split into the full colour and its brightness (steps of 5 %, as the slider), so
+// the slider starts where the key stands and goes up again as well as down; black stays black at 100 %
+const splitHex = (hex) => {
+  const c = hexToRgb(hex), m = Math.max(c.red, c.green, c.blue);
+  return m ? [rgbToHex(baseOf(c)), Math.min(100, Math.max(5, Math.round(m / 2.55 / 5) * 5))] : [hex, 100];
+};
 
 // headHtml replaces the title (e.g. a menu of the zones); apply: false leaves out the main button, for pages where a pick is taken at
 // once and saved with the page's own button
 export function paintCard({ title, sub = '', headHtml = '', color = '#ffffff', scopes = null, scope = null, applyLabel, apply = true, applyAll = false, applyAllLabel, brightness = false }) {
+  const [base, level] = brightness ? splitHex(color) : [color, 100];
   return `
-    <div class="paint-head"><span class="paint-chip" style="background:${brightness ? dimHex(color, paintLevel) : color}" data-paint-chip></span>
+    <div class="paint-head"><span class="paint-chip" style="background:${brightness ? dimHex(base, level) : color}" data-paint-chip></span>
       <div>${headHtml || `<h3>${esc(title)}</h3>`}${sub ? `<span class="small">${esc(sub)}</span>` : ''}</div></div>
-    <div data-slots data-current="${color}">${slotsHtml(color)}</div>
-    ${brightness ? `<div class="paint-bright" title="${esc(t('paint.brightnessHint'))}"><span class="paint-bright-l">${t('paint.brightness')}</span>${ui.slider(5, 100, paintLevel, t('paint.brightness'), ' %', 5, 'data-paint-bright')}</div>` : ''}
+    <div data-slots data-current="${base}">${slotsHtml(base)}</div>
+    ${brightness ? `<div class="paint-bright" title="${esc(t('paint.brightnessHint'))}"><span class="paint-bright-l">${t('paint.brightness')}</span>${ui.slider(5, 100, level, t('paint.brightness'), ' %', 5, 'data-paint-bright')}</div>` : ''}
     ${scopes ? `<div class="paint-scope"><span class="group-label">${t('paint.applyTo')}</span>${ui.seg(scopes, scope, t('paint.applyTo'))}</div>` : ''}
     ${apply ? `<button type="button" class="btn primary paint-apply" data-paint-apply>${esc(applyLabel || t('paint.apply'))}</button>` : ''}
     ${applyAll ? `<button type="button" class="btn paint-apply" data-paint-apply-all>${esc(applyAllLabel || t('paint.applyAll'))}</button>` : ''}`;
@@ -433,9 +439,9 @@ export function bindPaintCard(root, onApply, onColor) {
   let current = box.dataset.current;
   let scope = $('.paint-scope .seg button[aria-pressed="true"]', root)?.dataset.v;
   const bright = $('[data-paint-bright]', root);
-  const out = () => (bright ? dimHex(current, paintLevel) : current);   // the colour that goes out
+  const out = () => (bright ? dimHex(current, +bright.value) : current);   // the colour that goes out
   const redraw = () => { box.innerHTML = slotsHtml(current); if (chip) chip.style.background = out(); wire(); onColor?.(out(), scope); };
-  bright?.addEventListener('input', () => { paintLevel = +bright.value; if (chip) chip.style.background = out(); onColor?.(out(), scope); });
+  bright?.addEventListener('input', () => { if (chip) chip.style.background = out(); onColor?.(out(), scope); });
   // one handler at a time: a dialog closed without a choice must not leave its slot waiting for the next choice
   const pick = (start, onPick) => {
     const p = $('[data-cpicker]', box); p.value = start;
