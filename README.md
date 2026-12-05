@@ -187,6 +187,17 @@ upgrades): [packaging/arch/README.md](packaging/arch/README.md).
 
 Afterwards open <http://127.0.0.1:27003>. The settings are in `/var/lib/everhub/config.json`.
 
+### Other distributions
+
+So far EverHub has a package for Arch Linux and the distributions based on it (CachyOS, EndeavourOS, Manjaro) only.
+The program itself runs on other current distributions with systemd and PipeWire as well (Ubuntu, Linux Mint, Fedora,
+Bazzite, SteamOS), but there it has to be built and set up by hand (see [Build from source](#build-from-source)). A
+ready-built download with an install script for these distributions, also for the read-only systems SteamOS and Bazzite,
+is planned for EverHub 0.6.
+
+The scripts `install.sh`, `install-user-space.sh` and `remote-install.sh` in this repository are OpenLinkHub's, kept
+unchanged: they install OpenLinkHub, not EverHub.
+
 ## Build from source
 
 Requirements: Go 1.26 or newer, a C compiler, `pkg-config`, and the development files of `libpipewire-0.3` and
