@@ -122,7 +122,7 @@ export function artKeys(data, art, ka, label) {
   // invisible target around them, on top of their (large) neighbours
   const scale = lay.vb.maxW / lay.vb.w;
   const hit = (list) => list.filter((it) => STRIPS.has(it.slot) && Math.min(it.part.box[2], it.part.box[3]) * scale < 8)
-    .map((it) => `<path class="msa-hit" data-mkey="${it.key}" d="${it.part.d}"/>`).join('');
+    .map((it) => `<path class="msa-khit" data-mkey="${it.key}" d="${it.part.d}"/>`).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${lay.vb.x} ${lay.vb.y} ${lay.vb.w} ${lay.vb.h}" aria-hidden="true">
     <defs>${L.defs}</defs>
     <g clip-path="url(#${uid}-top)">${L.rect}</g>${top.map(face).join('')}${hit(top)}
@@ -184,13 +184,16 @@ export const ART_CSS = `
   .ms-stage .msa-arrow { stroke: color-mix(in srgb, var(--text, #e6e7e9) 62%, transparent); stroke-width: 3; }
   .ms-stage .msa-face.changed { stroke: var(--accent); stroke-opacity: .6; }
   .ms-stage .msa-face.sel { stroke: var(--accent); stroke-opacity: 1; fill: var(--accent-soft); }
-  .ms-stage .msa-hit { fill: none; stroke: transparent; stroke-width: 12px; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+  /* the wider target of a narrow button (its own class: .msa-hit below is the click area of a light zone) */
+  .ms-stage .msa-khit { fill: transparent; stroke: transparent; stroke-width: 5; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
   /* a lit zone: its lines (outline and what is drawn inside) in the LED colour, muted against the dark page */
   .ms-stage .msa-glow { fill: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke: color-mix(in srgb, var(--zc, transparent) 62%, #1c1d20); stroke-width: 10; }
   .ms-stage .msa-hit { fill: transparent; stroke: transparent; stroke-width: 5; }
   .ms-stage .msa-zone { cursor: pointer; }
   .ms-stage .msa-zone:hover .msa-hit, .ms-stage .msa-zone:focus-visible .msa-hit { stroke: rgba(255,255,255,.28); }
   .ms-stage .msa-zone:focus-visible { outline: none; }
+  /* the zone open in the colour card: a glow around it, its own colour stays visible */
+  .ms-stage .msa-zone.sel { filter: drop-shadow(0 0 3px var(--accent)) drop-shadow(0 0 6px var(--accent)); }
   .ms-stage .msa-pad { fill: none; stroke: transparent; stroke-width: 24px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: stroke; }
   .ms-stage .msa-logo { fill: color-mix(in srgb, var(--zc, #6b6e76) 70%, #1c1d20); font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
 `;

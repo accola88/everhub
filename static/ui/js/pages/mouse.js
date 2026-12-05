@@ -7,7 +7,7 @@ import { api, get, post, rgbToHex, hexToRgb } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { clusterBanner } from './shared.js';
 import { head } from './device.js';
-import { runEffect, peripheralEffectCard, bindEffectCard } from '../effects.js';
+import { runEffect, peripheralEffectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
 import { isStudioView, viewSwitchHtml, bindViewSwitch, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
 import { mouseLightingModel } from './lighting-art.js';
 import * as sb from './sabre.js';
@@ -44,7 +44,10 @@ export function mouseSections(dev, d) {
   return s;
 }
 const zonesSave = (dev) => has(dev, 'SaveMouseZoneColors') || has(dev, 'SaveMouseZoneColorsSniper');
-const lightAvailable = (dev, d) => (has(dev, 'UpdateRgbProfile') && Array.isArray(d.RGBModes) && d.RGBModes.length) || (zonesSave(dev) && Object.keys(prof(d).ZoneColors || {}).length);
+// mice without any RGB LED whose driver still lists a lighting zone: the SABRE V3 PRO has only a status LED (upstream's
+// wireless driver shares its zone list with another model)
+const NO_RGB = new Set(['sabrev3proW.html']);   // the cable variant (WU) uses the same template
+const lightAvailable = (dev, d) => !NO_RGB.has(d.Template || dev.template) && ((has(dev, 'UpdateRgbProfile') && Array.isArray(d.RGBModes) && d.RGBModes.length) || (zonesSave(dev) && Object.keys(prof(d).ZoneColors || {}).length));
 
 /* ------------------------------------------------------------------ DPI ------------------------------------------------------------------ */
 let dpiSel = null;
@@ -239,6 +242,7 @@ export async function renderAssign(dev, d, opts) {
 }
 
 /* ---------------------------------------------------------------- lighting ---------------------------------------------------------------- */
+const shownZones = new Map();   // serial -> key of the zone open in the colour card (stays while the page is drawn again)
 async function renderLight(dev, d) {
   const route = location.hash;
   const p = prof(d);
@@ -254,6 +258,19 @@ async function renderLight(dev, d) {
   const art = canFx || canZones || extraCols.length
     ? await import('./mouse-studio.js').then((m) => m.mouseLightArt(dev, d, zones, extraCols.map(([k]) => k))).catch(() => null) : null;
   if (location.hash !== route) return;
+  // the colours the card edits: the lit zones, then the DPI / sniper colour where the mouse has one; saved with the page's button
+  const zoneKeys = canZones ? zones.map(([k]) => k) : [];
+  const items = [...(canZones ? zones : []).map(([k, z]) => [k, tName('zone', z.Name || `#${k}`), rgbToHex(z.Color)]),
+    ...extraCols.map(([k, label]) => [k, label, rgbToHex(p[k])])];
+  const cols = new Map(items.map(([k, , c]) => [k, c])), saved = new Map(cols);
+  let zone = cols.has(shownZones.get(dev.serial)) ? shownZones.get(dev.serial) : items[0]?.[0];
+  const paintHtml = () => paintCard({
+    // one colour only: its name, no menu
+    title: items.find(([k]) => k === zone)?.[1] || '',
+    headHtml: items.length > 1 ? ui.select(items.map(([k, name]) => [k, name]), zone, t('mouse.zone'), 'data-mzone') : '',
+    color: cols.get(zone), apply: false, applyAll: zoneKeys.length > 1, applyAllLabel: t('mouse.allZones')
+  });
+  const advanced = canFx && has(dev, 'UpdateRgbProfileData') ? viewDetails(t('light.advanced'), '<div class="view-effect-form" data-mfx-settings></div>') : '';
   mount(`ms-${dev.serial}-light`, `
     ${head(dev, viewSwitchHtml())}${clusterBanner(dev)}
     ${art?.html || ''}
@@ -263,30 +280,18 @@ async function renderLight(dev, d) {
         ${canFx ? viewPicker(fxOpts, effect, t('light.effect'), 'data-mfx') : ''}
         ${bright ? ui.set(t('light.brightness'), ui.slider(0, 100, p.BrightnessSlider, t('light.brightness'), ' %', 1, 'data-mbright')) : ''}
       </div>` : ''}
-      ${canZones || extraCols.length ? `<h2 class="section-title">${t('mouse.zones')}</h2>
-      <div class="rows" data-zones>
-        ${zones.map(([k, z]) => `<div class="lrow" data-zone="${k}" style="cursor:default">
-          <span class="cpick" style="background:${rgbToHex(z.Color)}"><input type="color" value="${rgbToHex(z.Color)}" data-zcol="${k}" aria-label="${esc(tName('zone', z.Name || k))}"></span>
-          <span class="name">${esc(tName('zone', z.Name || `#${k}`))}</span><span class="end"></span></div>`).join('')}
-        ${extraCols.map(([k, label]) => `<div class="lrow" style="cursor:default">
-          <span class="cpick" style="background:${rgbToHex(p[k])}"><input type="color" value="${rgbToHex(p[k])}" data-xcol="${k}" aria-label="${esc(label)}"></span>
-          <span class="name">${esc(label)}</span><span class="end"></span></div>`).join('')}
-      </div>` : ''}
-      <div class="actions"><button type="button" class="btn primary" data-zsave disabled>${t('light.save')}</button></div>
+      ${zoneKeys.length ? `<div data-zones hidden>${zoneKeys.map((k) => `<span data-zone="${k}"></span>`).join('')}</div>` : ''}
     </section>
-    ${ui.side('<h3 data-mfx-title></h3><p class="small" data-mfx-hint></p>' +
-      (canFx && has(dev, 'UpdateRgbProfileData') ? viewDetails(t('light.advanced'), '<div class="view-effect-form" data-mfx-settings></div>') : ''))}`);
+    ${ui.side(`${items.length ? `<div class="ms-paint" data-mpaint>${paintHtml()}</div>` : ''}
+      <p class="small ms-paint-note" data-mfx-hint hidden>${t('mouse.fxHint')}</p>
+      ${advanced}
+      <div class="actions"><button type="button" class="btn primary" data-zsave disabled>${t('light.save')}</button></div>`)}`);
   bindRgbViewSwitch();
-  // the drawing's zones show the colour of their field; a click on a zone opens that field's colour picker
-  const field = (key) => $(`#main [data-zcol="${key}"], #main [data-xcol="${key}"]`);
-  art?.bind((key) => field(key)?.value, (key) => { const f = field(key); if (f) { try { f.showPicker(); } catch { f.click(); } } });
   const selector = $('[data-mfx]'), brightness = $('[data-mbright]'), save = $('[data-zsave]');
-  const zoneBox = $('[data-zones]'), colorFields = $$('[data-zcol], [data-xcol]');
-  const title = $('[data-mfx-title]'), hint = $('[data-mfx-hint]'), fxCard = $('[data-mfx-settings]');
-  const savedColors = new Map(colorFields.map((i) => [i, i.value]));
+  const zoneBox = $('[data-zones]'), paintBox = $('[data-mpaint]'), hint = $('[data-mfx-hint]'), fxCard = $('[data-mfx-settings]');
   const staged = new Map();
   let savedEffect = selector?.value, savedBrightness = brightness?.value, preview;
-  const zonesDirty = () => colorFields.some((i) => i.value !== savedColors.get(i));
+  const zonesDirty = () => [...cols].some(([k, c]) => c !== saved.get(k));
   const updateSave = () => { save.disabled = !staged.size && !zonesDirty() && selector?.value === savedEffect && brightness?.value === savedBrightness; };
 
   const driverZoneOrder = mouseLightingModel(dev);
@@ -300,26 +305,45 @@ async function renderLight(dev, d) {
   const paintPreview = () => {
     preview?.stop();
     const id = selector?.value || effect, custom = !canFx || id === 'mouse';
-    const level = brightness ? +brightness.value / 100 : null;
-    title.textContent = fxOpts.find(([v]) => v === id)?.[1] || t('mouse.custom');
-    hint.textContent = t(custom ? 'mouse.zonesHint' : 'mouse.fxHint');
-    for (const i of colorFields) {
-      i.parentElement.style.background = i.value;
-      const { red, green, blue } = hexToRgb(i.value);
-      art?.paint(i.dataset.zcol ?? i.dataset.xcol, `rgb(${[red, green, blue].map((c) => Math.round(c * (level ?? 1))).join(',')})`);
-    }
-    if (!custom && zones.length) preview = runEffect(zoneBox, '[data-zone] .cpick', () => ({ id, profile: profiles[id] || {} }), (el, c) => {
-      el.style.background = c;
-      art?.paint(el.closest('[data-zone]').dataset.zone, c);
-    }, {
-      deviceBrightness: level,
+    const level = brightness ? +brightness.value / 100 : 1;
+    // the zone colours count with "Own colours" only: with another effect the card says so
+    hint.hidden = custom || !zoneKeys.length;
+    cols.forEach((hex, key) => {
+      const { red, green, blue } = hexToRgb(hex);
+      art?.paint(key, `rgb(${[red, green, blue].map((c) => Math.round(c * level)).join(',')})`);
+    });
+    if (!custom && art && zoneBox) preview = runEffect(zoneBox, '[data-zone]', () => ({ id, profile: profiles[id] || {} }), (el, c) => art.paint(el.dataset.zone, c), {
+      deviceBrightness: brightness ? level : null,
       ledOf: (el) => {
-        const index = byKey.get(el.closest('[data-zone]').dataset.zone);
+        const index = byKey.get(el.dataset.zone);
         return index < n ? { group: 'mouse', index, n } : null;
       }
     });
   };
   const edit = () => { updateSave(); paintPreview(); };
+  // the card shows one zone: a pick from the colours takes effect at once (saved with the button), "to all zones" gives every zone this colour
+  const bindPaint = () => {
+    if (!paintBox) return;
+    bindPaintCard(paintBox, (color, scope) => {
+      if (scope !== 'all') return;
+      zoneKeys.forEach((k) => cols.set(k, color));
+      edit();
+    }, (color) => { cols.set(zone, color); edit(); });
+    $('[data-mzone]', paintBox)?.addEventListener('change', (e) => showZone(e.target.value, true));
+  };
+  const showZone = (key, focus = false) => {
+    if (!paintBox || !cols.has(key)) return;
+    zone = key;
+    shownZones.set(dev.serial, key);
+    paintBox.innerHTML = paintHtml();
+    bindPaint();
+    art?.select?.(key);
+    if (focus) $('[data-mzone]', paintBox)?.focus();
+  };
+  // the drawing's zones show their colour; a click on a zone opens it in the card
+  art?.bind((key) => cols.get(key), (key) => showZone(key));
+  if (paintBox) art?.select?.(zone);
+  bindPaint();
   const renderFx = () => {
     if (!fxCard) return;
     const id = selector.value, profile = profiles[id];
@@ -335,25 +359,22 @@ async function renderLight(dev, d) {
   };
   selector?.addEventListener('change', () => { renderFx(); edit(); });
   brightness?.addEventListener('input', edit);
-  colorFields.forEach((i) => i.addEventListener('input', edit));
   renderFx();
   paintPreview();
 
   const saveZones = async () => {
     // as the classic page: all zone colours, plus the DPI / sniper colour where the mouse has one
-    const colorZones = Object.fromEntries(colorFields.filter((i) => 'zcol' in i.dataset).map((i) => [i.dataset.zcol, rgb3(i.value)]));
-    const body = { deviceId: dev.serial, colorZones };
-    const dpi = colorFields.find((i) => i.dataset.xcol === 'DPIColor'), sniper = colorFields.find((i) => i.dataset.xcol === 'SniperColor');
-    if (dpi) body.colorDpi = rgb3(dpi.value);
-    if (sniper) { body.colorSniper = rgb3(sniper.value); body.isSniper = true; }
+    const body = { deviceId: dev.serial, colorZones: Object.fromEntries(zoneKeys.map((k) => [k, rgb3(cols.get(k))])) };
+    if (cols.has('DPIColor')) body.colorDpi = rgb3(cols.get('DPIColor'));
+    if (cols.has('SniperColor')) { body.colorSniper = rgb3(cols.get('SniperColor')); body.isSniper = true; }
     if (!await act(post('/api/mouse/zoneColors', body))) return false;
-    colorFields.forEach((i) => savedColors.set(i, i.value));
+    cols.forEach((c, k) => saved.set(k, c));
     return true;
   };
   save.addEventListener('click', async () => {
-    const fields = [selector, brightness, ...colorFields].filter(Boolean);
+    const fields = [selector, brightness].filter(Boolean), boxes = [paintBox, fxCard].filter(Boolean);
     [save, ...fields].forEach((i) => { i.disabled = true; });
-    if (fxCard) fxCard.inert = true;
+    boxes.forEach((b) => { b.inert = true; });
     try {
       for (const [id, body] of staged) {
         if (!await act(api.putColorProfile(body))) return;
@@ -371,7 +392,7 @@ async function renderLight(dev, d) {
       await refreshDevice(dev.serial);
       rerenderNav();
     } finally {
-      if (fxCard) fxCard.inert = false;
+      boxes.forEach((b) => { b.inert = false; });
       fields.forEach((i) => { i.disabled = false; });
       updateSave();
     }

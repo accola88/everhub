@@ -26,16 +26,35 @@ export const curveSvg = (pts, edit) => `<svg class="om-curve" viewBox="-8 -8 ${C
   ${edit ? pts.map(([x, y], i) => `<circle class="om-c-pt ${i && i < pts.length - 1 ? 'mv' : ''}" data-cpt="${i}" cx="${(x / 100) * CURVE_SIZE}" cy="${CURVE_SIZE - (y / 100) * CURVE_SIZE}" r="5"/>`).join('') : ''}
 </svg>`;
 
-// stick: full travel circle, inner deadzone disc, outer deadzone band, anti-deadzone ring, live dot
-export const stickViz = (side, sensor = true) => `<svg class="om-sv" viewBox="-104 -104 208 208" aria-hidden="true">
+// the stick's output shape (OMEGA "Form": 0 circle, 1 squircle, 2 square) as the exponent of |x|^n + |y|^n = 1
+const SHAPE_N = { 0: 2, 1: 4, 2: Infinity };
+// how far the output reaches in the direction of (x, y), 1 = the radius of the circle
+export const shapeEdge = (shape, x, y) => {
+  const n = SHAPE_N[shape] ?? 2, a = Math.atan2(y, x), c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  return n === Infinity ? 1 / Math.max(c, s) : 1 / (c ** n + s ** n) ** (1 / n);
+};
+// the outline of a shape with radius r (as an svg element: a circle stays a circle)
+const shapeEl = (shape, r, attrs) => {
+  if (!SHAPE_N[shape] || SHAPE_N[shape] === 2) return `<circle r="${r}" ${attrs}/>`;
+  return `<path d="${shapeD(shape, r)}" ${attrs}/>`;
+};
+const shapeD = (shape, r) => {
+  if (SHAPE_N[shape] === Infinity) return `M${-r} ${-r}H${r}V${r}H${-r}Z`;
+  return `${Array.from({ length: 96 }, (_, i) => { const a = (i / 96) * 2 * Math.PI, k = r * shapeEdge(shape, Math.cos(a), Math.sin(a)); return `${i ? 'L' : 'M'}${(k * Math.cos(a)).toFixed(2)} ${(k * Math.sin(a)).toFixed(2)}`; }).join('')}Z`;
+};
+// sets the size of an outline drawn by shapeEl
+const sizeShape = (el, shape, r) => { if (el.tagName === 'circle') el.setAttribute('r', r); else el.setAttribute('d', shapeD(shape, r)); };
+
+// stick: full travel outline (the stick's shape), inner deadzone disc, outer deadzone band, anti-deadzone ring, live dot
+export const stickViz = (side, sensor = true, shape = 0) => `<svg class="om-sv" viewBox="-104 -104 208 208" aria-hidden="true" data-shape="${shape}">
   <defs><radialGradient id="om-sv-bg-${side}"><stop offset="0" stop-color="rgba(106,126,240,.10)"/><stop offset="1" stop-color="rgba(106,126,240,.015)"/></radialGradient></defs>
-  <circle r="${STICK_RADIUS}" fill="url(#om-sv-bg-${side})"/>
+  ${shapeEl(shape, STICK_RADIUS, `fill="url(#om-sv-bg-${side})"`)}
   ${[0.25, 0.5, 0.75].map((f) => `<circle r="${STICK_RADIUS * f}" class="om-sv-grid"/>`).join('')}
   <line x1="-${STICK_RADIUS}" x2="${STICK_RADIUS}" class="om-sv-axis"/><line y1="-${STICK_RADIUS}" y2="${STICK_RADIUS}" class="om-sv-axis"/>
-  <circle r="${STICK_RADIUS}" class="om-sv-out" data-zout/>
+  ${shapeEl(shape, STICK_RADIUS, 'class="om-sv-out" data-zout')}
   <circle r="0" class="om-sv-in" data-zin/>
   ${sensor ? '<circle r="0" class="om-sv-anti" data-anti/>' : ''}
-  <circle r="${STICK_RADIUS}" class="om-sv-ring"/>
+  ${shapeEl(shape, STICK_RADIUS, 'class="om-sv-ring"')}
   <line class="om-sv-vec" data-vec="${side}" x2="0" y2="0"/>
   ${sensor ? `<circle r="6" class="om-sv-phys" data-pdot="${side}" style="display:none"/>` : ''}
   <circle r="4" class="om-sv-dot" data-dot="${side}"/>
@@ -68,7 +87,7 @@ export async function renderSticks({ dev, d, again }) {
     const sel = (opts, v, label, attr) => `<div class="om-row om-row2"><div class="om-row-l">${esc(label)}</div>${ui.select(Object.entries(opts), v, label, attr)}</div>`;
     const tog = (v, label, attr, sub = '') => `<div class="om-row om-row2"><div class="om-row-l">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</div>${ui.toggle(!!v, label, attr)}</div>`;
     const body = {
-      dz: `<h4 class="om-sub">${t('om.stick')}</h4>${stickViz(side)}
+      dz: `<h4 class="om-sub">${t('om.stick')}</h4>${stickViz(side, true, at(d.StickSettings, p, side)?.Shape ?? 0)}
         <div class="om-sread" aria-live="off">
           <span class="om-sr-k"><i class="om-key-ring"></i>${t('om.st.sensor')}</span><span>X <b data-px="${side}">–</b></span><span>Y <b data-py="${side}">–</b></span><span><b data-pr="${side}">–</b></span>
           <span class="om-sr-k"><i class="om-key-dot"></i>${t('om.st.output')}</span><span>X <b data-ox="${side}">0</b></span><span>Y <b data-oy="${side}">0</b></span><span><b data-or="${side}">0 %</b></span>
@@ -113,7 +132,7 @@ export async function renderSticks({ dev, d, again }) {
       $('[data-zin]', sv).setAttribute('r', (STICK_RADIUS * s.MinDeadzone) / 100);
       $('[data-anti]', sv).setAttribute('r', (STICK_RADIUS * s.AntiDeadzone) / 100);
       const w = (STICK_RADIUS * s.MaxDeadzone) / 100;
-      $('[data-zout]', sv).setAttribute('r', STICK_RADIUS - w / 2); $('[data-zout]', sv).style.strokeWidth = `${w}px`;
+      sizeShape($('[data-zout]', sv), +sv.dataset.shape, STICK_RADIUS - w / 2); $('[data-zout]', sv).style.strokeWidth = `${w}px`;
       const tb = $('.om-tb', pn);
       $('[data-tin]', tb).style.width = `${tr.MinDeadzone}%`;
       $('[data-tout]', tb).style.width = `${tr.MaxDeadzone}%`;
@@ -173,6 +192,14 @@ export async function renderSticks({ dev, d, again }) {
   // moving: one every 16 ms): the drawing shows each value as it comes. A glide between values (SMOOTH_MS > 0) only
   // added lag, so it is off; the helper stays for a slower source.
   const SMOOTH_MS = 0, sm = [{}, {}];
+  // the output dot stays inside the stick's shape (the controller's numbers below show the values as they are; on the
+  // diagonals of a stick with outer deadzone they add up to more than the full travel)
+  const shapes = [0, 1].map((side) => +($(`.om-pnl[data-side="${side}"] .om-sv`)?.dataset.shape || 0));
+  const inShape = (side, v) => {
+    if (!v) return v;
+    const r = Math.hypot(v[0], v[1]), edge = shapeEdge(shapes[side], v[0], v[1]);
+    return r > edge ? [(v[0] * edge) / r, (v[1] * edge) / r] : v;
+  };
   let lastFrame = performance.now();
   const glide = (st, key, v, k) => {
     if (v === null || v === undefined) { st[key] = null; return v; }
@@ -197,7 +224,7 @@ export async function renderSticks({ dev, d, again }) {
           tOut = gp ? gp.buttons[6 + side]?.value || 0 : 0;
         }
         const live = !!(raw || gp);
-        const st = sm[side], gOut = glide(st, 'out', out, k), gSens = glide(st, 'sens', sens, k), gT = glide(st, 't', tOut, k), gTs = glide(st, 'ts', tSens, k);
+        const st = sm[side], gOut = glide(st, 'out', inShape(side, out), k), gSens = glide(st, 'sens', sens, k), gT = glide(st, 't', tOut, k), gTs = glide(st, 'ts', tSens, k);
         pos($(`[data-dot="${side}"]`), gOut[0], gOut[1]); $(`[data-dot="${side}"]`)?.classList.toggle('on', live);
         pos($(`[data-vec="${side}"]`), gOut[0], gOut[1], 'x2', 'y2');
         const ring = $(`[data-pdot="${side}"]`);

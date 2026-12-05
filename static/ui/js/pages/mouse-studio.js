@@ -163,7 +163,7 @@ export async function mouseHero(dev, d, sel) {
 // The mouse with its lighting zones, using the model drawing when available.
 // (zones = [[index, zone]], extras = keys of the extra colours "DPIColor" / "SniperColor"). null when nothing can be drawn. After mounting,
 // bind(openColour) colours the zones with the colours of the page's colour fields; paint(key, colour) follows a colour (also the preview of
-// an effect); a click on a zone calls openColour(key).
+// an effect); a click on a zone calls openColour(key); select(key) marks the zone that is open in the colour card.
 export async function mouseLightArt(dev, d, zones, extras = []) {
   if (sb.isSabre(dev, d)) return null;
   const list = [...zones.map(([k, z]) => [k, z.Name || '']), ...extras.map((k) => [k, k === 'DPIColor' ? 'DPI' : 'Sniper'])];
@@ -205,7 +205,8 @@ export async function mouseLightArt(dev, d, zones, extras = []) {
       if (c) paint(key, c);
     });
   };
-  return { html, bind, paint };
+  const select = (key) => Object.entries(els).forEach(([k, list]) => list.forEach((el) => el.classList.toggle('sel', k === String(key))));
+  return { html, bind, paint, select };
 }
 
 // the zones on the user's drawing: bind(colourOf, openColour) colours them and opens a zone's colour on a click
@@ -232,7 +233,8 @@ function litArt(lit) {
       if (c) paint(key, c);
     });
   };
-  return { html, bind, paint };
+  const select = (key) => Object.entries(els).forEach(([k, list]) => list.forEach((el) => el.classList.toggle('sel', k === String(key))));
+  return { html, bind, paint, select };
 }
 
 export async function renderStudio(dev, d, again) {
@@ -406,6 +408,7 @@ const CSS = `
   .ms-stage .area { stroke: var(--zc, #f1f2ef); fill: var(--zc, transparent); fill-opacity: .6; }
   .ms-stage .strip.ms-zone:hover { stroke-width: 15; }
   .ms-stage .area.ms-zone:hover { fill-opacity: .85; }
+  .ms-stage .ms-zone.sel { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 4px var(--accent)); }
   .ms-light .ms-stage { width: min(100%, 560px); }
   @media (max-width: 650px) {
     .ms-bottom { grid-template-columns: minmax(0, 1fr); gap: 12px; }
