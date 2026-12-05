@@ -130,7 +130,8 @@ export const isBlack = (c) => typeof c === 'string' && (/^#0{6}$/i.test(c.trim()
    With opts.ledOf(el) -> { group, index, n } the colours come from the port of the backend
    effects (fxengine.js) by LED index, exactly like the hardware. Without it, or for effects
    the engine does not know, a position based approximation is used.
-   opts.deviceBrightness (0..1): the engine computes the full colours, the drawing shows them at shownLevel; an LED that
+   opts.deviceBrightness (0..1, or a function giving it, read on every frame so a brightness slider can be followed while it
+   moves; call reset() then): the engine computes the full colours, the drawing shows them at shownLevel; an LED that
    is off gets opts.off (default null = unlit; pages that set a fill attribute pass their unlit colour). */
 const loops = new Set();
 export function runEffect(container, selector, effectOf, apply, opts = {}) {
@@ -146,10 +147,11 @@ export function runEffect(container, selector, effectOf, apply, opts = {}) {
   const engineFor = (it, fx) => {
     if (!it.led) return null;
     const k = `${it.led.group}|${fx.id}`;
-    if (!engines.has(k)) engines.set(k, createEngine({ id: fx.id, n: it.led.n, profile: fx.profile || {}, deviceBrightness: opts.deviceBrightness == null ? null : 1, isAIO: !!it.led.isAIO, hasLCD: !!it.led.hasLCD }));
+    if (!engines.has(k)) engines.set(k, createEngine({ id: fx.id, n: it.led.n, profile: fx.profile || {}, deviceBrightness: devB() == null ? null : 1, isAIO: !!it.led.isAIO, hasLCD: !!it.led.hasLCD }));
     return engines.get(k);
   };
   const off = 'off' in opts ? opts.off : null;
+  const devB = () => (typeof opts.deviceBrightness === 'function' ? opts.deviceBrightness() : opts.deviceBrightness);
   const loop = { id: 0, temp: items.some((it) => /temperature/.test(effectOf(it.el)?.id || '')) }, t0 = performance.now();
   let last = 0, settled = false;
   if (loop.temp) ensureTemps();
@@ -171,7 +173,7 @@ export function runEffect(container, selector, effectOf, apply, opts = {}) {
           const k = `${it.led.group}|${fx.id}`;
           if (!frames.has(k)) frames.set(k, eng.frame(elapsed, live));
           const c = frames.get(k)[it.led.index];
-          if (c) paint(it, shownRgb(c, opts.deviceBrightness) ?? off);
+          if (c) paint(it, shownRgb(c, devB()) ?? off);
         } else { still = false; paint(it, effectColor(fx.id, it.x, it.y, time, fx.profile)); }
       });
       last = now;

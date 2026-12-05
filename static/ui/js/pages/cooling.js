@@ -6,7 +6,7 @@ import { store, refreshDevice, rerenderNav, go } from '../app.js';
 import { channelsOf, chName, fanSvg, updateSpin, isPump, orderedGroups, fanBoard, bindFanBoard, isArranging, setArranging, clusterBanner, inlineRename } from './shared.js';
 import { head } from './device.js';
 import { identifyAttrs, identifySwitch, bindIdentify } from './identify.js';
-import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, live } from '../effects.js';
+import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, live, shownRgb } from '../effects.js';
 import { tabsFor, overridePanel, timewarpPanel, probePanel, tabsHtml, bindTabs, advState } from './rgbextra.js';
 import { loadCurves, profileOptions, profLabel, summaryCard, updateSummaryLive, miniCurve, renderCurveEditor, refreshLive, curveSensors, liveMissing } from './curves.js';
 import { drawingName } from './device-art.js';
@@ -541,7 +541,10 @@ async function renderLight(dev) {
   };
   const selectedColors = ringCols(s);
   const adv = $('[data-adv]'), perLed = $('[data-perled]', adv || undefined);
-  const baseColor = (index) => sFx === 'off' || sFx === '' ? null : selectedColors?.[index] || staticCol;
+  // the device brightness as the drawings show it, read from the slider so the preview follows it while it moves
+  const level = () => (brightnessField ? +brightnessField.value / 100 : typeof brightness === 'number' ? brightness / 100 : null);
+  const shownHex = (hex) => { if (!hex) return null; const c = hexToRgb(hex); return shownRgb([c.red, c.green, c.blue], level()); };
+  const baseColor = (index) => sFx === 'off' || sFx === '' ? null : shownHex(selectedColors?.[index] || staticCol);
   let draftColor;
   const syncSelected = (indices = ledSel) => {
     art?.select(indices);
@@ -549,7 +552,7 @@ async function renderLight(dev) {
   };
   const syncPreview = () => {
     for (let i = 0; i < n; i++) {
-      const color = ledSel.has(i) && draftColor ? draftColor : baseColor(i);
+      const color = ledSel.has(i) && draftColor ? shownHex(draftColor) : baseColor(i);
       art?.paint(String(i), color);
       const sample = perLed?.querySelector(`[data-pled="${i}"]`);
       if (sample) sample.setAttribute('fill', ledSel.has(i) && draftColor ? draftColor : ledCols[i] || '#ffffff');
@@ -571,7 +574,7 @@ async function renderLight(dev) {
   const towerParts = (key) => key.split(':');
   const towerColor = (key) => {
     const [id, index] = towerParts(key), { colors, fx } = towerState.get(id);
-    return fx === 'off' ? null : colors?.[+index] || staticCol;
+    return fx === 'off' ? null : shownHex(colors?.[+index] || staticCol);
   };
   art?.bind(towers ? towerColor : baseColor, perLed ? (index, event) => {
     adv.closest('details').open = true;
@@ -603,12 +606,26 @@ async function renderLight(dev) {
         }
         return { group: 'device-art', index: +el.dataset.artZone, n, ...flagsByChannel.get(String(s.channelId)) };
       },
-      deviceBrightness: typeof brightness === 'number' ? brightness / 100 : null
+      deviceBrightness: level
     }) : null;
   const loop = runEffect($('#main .fan-strip'), '.fled', fxOf, (el, c) => {
     el.setAttribute('fill', c);
     if (el.dataset.li === '0') { const ch = el.closest('[data-ch]').dataset.ch; const sw = $(`[data-sw="${ch}"]`); if (sw) sw.style.background = c; if (+ch === s.channelId) { const chip = $('[data-chip]'); if (chip) chip.style.background = c; } }
-  }, { ledOf, deviceBrightness: 1, off: 'var(--dim)' });
+  }, { ledOf, deviceBrightness: () => level() ?? 1, off: 'var(--dim)' });
+  // the rings of the channels without a running effect (static, per LED) and the drawing's still colours at the shown
+  // brightness; again whenever the slider moves
+  const paintStill = () => {
+    strip.forEach((c) => {
+      if (animated(effOf(c))) return;
+      const cols = ringCols(c);
+      $$(`#main .fan-tile[data-ch="${c.channelId}"] .fled`).forEach((el, i) => el.setAttribute('fill', shownHex(cols?.[i]) || 'var(--dim)'));
+    });
+    if (!art) return;
+    if (towers) towerState.forEach((st, id) => { if (!animated(st.fx)) for (let i = 0; i < st.count; i++) art.paint(`${id}:${i}`, towerColor(`${id}:${i}`)); });
+    else if (!animated(sFx)) syncPreview();
+  };
+  paintStill();
+  brightnessField?.addEventListener('input', () => { paintStill(); loop?.reset(); artLoop?.reset(); });
   // the blades in the rings turn with each fan's measured rpm (only where the light channels are the fan channels)
   stopPoll?.(); stopPoll = null;
   if (!src.separate) stopPoll = poll(async () => {

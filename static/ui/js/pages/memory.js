@@ -6,7 +6,7 @@ import { api, rgbToHex, hexToRgb } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { channelsOf, chName, clusterBanner } from './shared.js';
 import { head } from './device.js';
-import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
+import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, shownRgb } from '../effects.js';
 import { has, overridePanel } from './rgbextra.js';
 import { drawingName, drawingSvg } from './device-art.js';
 import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, isStudioView } from './view-style.js';
@@ -241,9 +241,20 @@ async function renderLight(dev) {
     const id = fxIdOf(mods[+el.dataset.m]);
     return id === 'led' || id === 'off' ? null : { id, profile: rgbProfiles[id] || (rgbProfiles[id] = {}) };
   };
+  // the device brightness as the drawing shows it, read from the slider so the drawing follows it while it moves
+  const level = () => (brightnessField ? +brightnessField.value / 100 : typeof brightness === 'number' ? brightness / 100 : null);
   const loop = mods.some((m) => !['led', 'off'].includes(fxIdOf(m)))
     ? runEffect(svg, '.ram-led', fxFor, (el, c) => el.firstElementChild.setAttribute('fill', c),
-      { ledOf: (el) => ({ group: el.dataset.m, index: +el.dataset.li, n: +el.dataset.n }), deviceBrightness: 1, off: 'none' }) : null;
+      { ledOf: (el) => ({ group: el.dataset.m, index: +el.dataset.li, n: +el.dataset.n }), deviceBrightness: () => level() ?? 1, off: 'none' }) : null;
+  // the modules with colours per LED at the shown brightness, again whenever the slider moves
+  const paintStill = () => $$('.ram-led', svg).forEach((g) => {
+    const mi = +g.dataset.m, li = +g.dataset.li;
+    if (fxIdOf(mods[mi]) !== 'led' || !cols[mi]?.[li]) return;
+    const c = hexToRgb(cols[mi][li]);
+    g.firstElementChild.setAttribute('fill', shownRgb([c.red, c.green, c.blue], level()) || 'none');
+  });
+  paintStill();
+  brightnessField?.addEventListener('input', () => { paintStill(); loop?.reset(); });
   if (!custom) bindEffectCard($('[data-fxcard]'), dev.serial, effect, rgbProfiles[effect] || (rgbProfiles[effect] = {}), () => loop?.reset());
 }
 

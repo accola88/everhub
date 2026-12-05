@@ -7,7 +7,7 @@ import { api, post, rgbToHex, hexToRgb } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { clusterBanner } from './shared.js';
 import { head } from './device.js';
-import { paintCard, bindPaintCard, runEffect, peripheralEffectCard, bindSavedEffectCard } from '../effects.js';
+import { paintCard, bindPaintCard, runEffect, peripheralEffectCard, bindSavedEffectCard, shownRgb } from '../effects.js';
 import { has, renderEq } from './headset.js';
 import { accessoryLightArt } from './lighting-art.js';
 import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
@@ -121,15 +121,26 @@ async function renderLight(dev, d, focusArea = false) {
     art?.paint(key, color);
     zoneButtons.get(key)?.style.setProperty('--ac', color);
   };
-  art?.bind(colorOf, (key, event) => pick(key, event.type === 'keydown'));
+  // the device brightness as the drawing shows it, read from the slider so the drawing follows it while it moves
+  const level = () => (brightnessField ? +brightnessField.value / 100 : bright ? brightness / 100 : null);
+  const shownHex = (hex) => { if (!hex) return null; const c = hexToRgb(hex); return shownRgb([c.red, c.green, c.blue], level()); };
+  art?.bind((key) => shownHex(colorOf(key)), (key, event) => pick(key, event.type === 'keydown'));
   art?.select(new Set([+sel?.z]));
   if (focusArea) zoneButtons.get(sel?.z)?.focus({ preventScroll: true });
   // OpenLinkHub's effect length can be greater than the number of zones it copies to the device.
   const n = Number(d.LEDChannels) || all.length;
   const preview = previewEffect && profiles[fx] ? runEffect($('[data-acc-zones]'), '.acc-area', () => ({ id: fx, profile: profiles[fx] }),
     (el, color) => paintZone(el.dataset.area, color),
-    { deviceBrightness: bright ? brightness / 100 : null,
+    { deviceBrightness: level,
       ledOf: (el) => ({ group: 'accessory', index: byArea.get(el.dataset.area).index, n }) }) : null;
+  // without a running effect: the drawing and the zone buttons in the zones' colours at the shown brightness
+  const paintStill = () => all.forEach(({ z }) => {
+    const c = shownHex(colorOf(z));
+    art?.paint(z, c);
+    if (c) zoneButtons.get(z)?.style.setProperty('--ac', c);
+  });
+  if (!preview) paintStill();
+  brightnessField?.addEventListener('input', () => { if (preview) preview.reset(); else paintStill(); });
   bindSavedEffectCard($('[data-acc-fx-settings]'), dev.serial, fx, profiles[fx], () => preview?.reset());
   zoneButtons.forEach((button, key) => button.addEventListener('click', (event) => pick(key, event.detail === 0)));
   $('[data-afx]')?.addEventListener('change', async (e) => { if (await act(api.setColor(dev.serial, 0, e.target.value))) await after(); });
@@ -138,7 +149,7 @@ async function renderLight(dev, d, focusArea = false) {
   const previewPaint = (color, scope) => {
     preview?.stop();
     all.filter((area) => scope === '2' || (scope === '1' ? area.r === sel.r : area.z === sel.z))
-      .forEach(({ z }) => paintZone(z, color));
+      .forEach(({ z }) => { art?.paint(z, shownHex(color)); zoneButtons.get(z)?.style.setProperty('--ac', color); });
   };
   if (sel) bindPaintCard($('#main .side'), async (color, scope) => {
     const c = hexToRgb(color);

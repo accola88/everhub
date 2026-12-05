@@ -23,6 +23,11 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 ### Fixed
 - Keyboards, custom colours: the chosen keys show the colour brightness while its slider moves (before, the drawing
   changed only after the slider was let go).
+- Lighting previews follow the device brightness slider while it moves: cooling devices (hubs, AIOs, LT100, XC7),
+  memory, headsets, mouse pads and the headset stand, keyboards with a stepless slider and the RGB cluster (before they
+  kept the brightness of the page load until it was opened again).
+- Keyboard drawings: the light of the logo, the dial, round and side keys and keys that share a cap follows the effect
+  preview and the colour card (it kept the colour of the page load).
 
 ## 0.6.0 – 2026-12-05 (based on OpenLinkHub 0.9.6)
 

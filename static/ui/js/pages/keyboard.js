@@ -89,6 +89,10 @@ function keyColor(d, kb, k) {
 }
 const has = (dev, m) => (dev.methods || []).includes(m);
 const dimColor = (c, f) => (f >= 1 || !c ? c : { ...c, red: Math.round(c.red * f), green: Math.round(c.green * f), blue: Math.round(c.blue * f) });
+// a key's colour on the drawing: its key and the glow paths of the same key (round and side keys, the dial, the logo, keys
+// sharing a cap); a black colour or none = drawn without colour
+const paintKey = (root, id, c) => root.querySelectorAll(`[data-key="${id}"], [data-glow="${id}"]`)
+  .forEach((el) => el.style.setProperty('--kc', !c || isBlack(c) ? null : c));
 /* What the device brightness acts on, as the drivers do it: a stepless slider (ChangeDeviceBrightnessValue) dims everything;
    brightness steps (ChangeDeviceBrightness, 1 = 30 %, 2 = 60 %, 3 = 100 %) dim the running effect and the static colour, the K100
    only the effects; per-key colours ("keyboard") are sent as they are. Returns the factor for the effect / colours, or null. */
@@ -615,7 +619,7 @@ async function renderLight(dev, d, kb) {
       $$('[data-key]', root).forEach((el) => {
         if (!every && !selKeys.has(+el.dataset.key)) return;
         if (!el.style.getPropertyValue('--kc') && every) return;   // a key without colour (no LED) stays as it is
-        el.style.setProperty('--kc', isBlack(color) ? null : color);
+        paintKey(root, el.dataset.key, color);
       });
     });
     // a click on a colour colours the selection; a double click (within ~¼ s) edits the colour instead
@@ -631,15 +635,27 @@ async function renderLight(dev, d, kb) {
       // the colour's brightness: on release it goes to the selection (without a selection it waits for the next colour)
       if (e.target.matches('[data-paint-bright]') && canPaint) apply();
     });
+    // the stepless brightness slider: the key colours follow it at once (the value is sent to the device as before)
+    $('[data-kbright]')?.addEventListener('input', (e) => {
+      const root = $('[data-kbhost]')?.shadowRoot; if (!root) return;
+      const f = shownLevel(+e.target.value / 100);
+      rowsOf(kb).forEach(([, r]) => keysOf(r).forEach(([id, k]) => {
+        if (k.noColor) return;
+        const c = dimColor(keyColor(d, kb, k), f);
+        paintKey(root, id, c ? rgbToHex(c) : null);
+      }));
+    });
   } else if (!hwFx) {
     // live preview: the backend effect computed per LED index (key colour = packetIndex / 3), like the hardware
     const ledOfKey = ledMapping(d, kb, keys);
     const ledCount = ledOfKey.n;
     const devBright = deviceDim(dev, d, effect);
-    const fxLoop = runEffect(host, '[data-key]', () => ({ id: effect, profile: prof }), (el, c) => el.style.setProperty('--kc', c), {
+    const fxLoop = runEffect(host, '[data-key]', () => ({ id: effect, profile: prof }), (el, c) => paintKey(el.getRootNode(), el.dataset.key, c), {
       ledOf: (el) => { const i = ledOfKey(byId.get(+el.dataset.key)); return i === null ? null : { group: 'kb', index: i, n: ledCount }; },
-      deviceBrightness: devBright
+      // the stepless slider is read on every frame, so the preview follows it while it moves
+      deviceBrightness: () => { const f = $('[data-kbright]'); return f ? +f.value / 100 : devBright; }
     });
+    $('[data-kbright]')?.addEventListener('input', () => fxLoop?.reset());
     bindEffectCard($('[data-fxcard]'), dev.serial, effect, prof, () => fxLoop?.reset(), (body) => {
       draft.settings.set(effect, { profile: prof, body });
       trackDraft();

@@ -93,6 +93,9 @@ export async function render() {
   // very many LEDs: no gaps between them, otherwise the band turns into stripes
   host?.classList.toggle('dense', $$('.cl-part', host || document).some((pt) => pt.clientWidth / Math.max(1, pt.childElementCount) < 4.5));
   const loop = host ? runEffect(host, '.cl-led', () => (effect === 'off' ? null : { id: effect, profile: prof }), (el, c) => { el.style.background = c; },
-    { ledOf: (el) => ({ group: ID, index: +el.dataset.i, n: total }), deviceBrightness: 1 }) : null;
+    { ledOf: (el) => ({ group: ID, index: +el.dataset.i, n: total }),
+      // the cluster's brightness as the band shows it, read from the slider so the band follows it while it moves
+      deviceBrightness: () => { const f = $('[data-clbright]'); return f ? +f.value / 100 : 1; } }) : null;
+  $('[data-clbright]')?.addEventListener('input', () => loop?.reset());
   bindEffectCard($('[data-fxcard]'), ID, effect, prof, () => loop?.reset());
 }

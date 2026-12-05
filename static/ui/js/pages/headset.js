@@ -7,7 +7,7 @@ import { t, fxName, tName, sortFx } from '../i18n.js';
 import { api, post, rgbToHex, hexToRgb } from '../api.js';
 import { store, refreshDevice, rerenderNav } from '../app.js';
 import { head } from './device.js';
-import { runEffect, peripheralEffectCard, bindSavedEffectCard } from '../effects.js';
+import { runEffect, peripheralEffectCard, bindSavedEffectCard, shownRgb } from '../effects.js';
 import { renderAssign } from './mouse.js';
 import { peripheralLightArt } from './lighting-art.js';
 import { deviceArtOf, artButtonsDrawing } from './artlight.js';
@@ -96,17 +96,21 @@ export async function renderZoneLight(dev, d, { zonesMethod, zonesUrl }) {
   bindRgbViewSwitch();
   const field = (key) => $(`#main [data-zcol="${CSS.escape(key)}"]`);
   const staticColor = effect === 'static' && profiles.static?.start;
-  art?.bind((key) => {
+  // the device brightness as the drawing shows it, read from the slider so the drawing follows it while it moves
+  const level = () => { const f = $('[data-zbright]'); return f ? +f.value / 100 : bright ? brightness / 100 : null; };
+  const shownHex = (hex) => { if (!hex) return null; const c = hexToRgb(hex); return shownRgb([c.red, c.green, c.blue], level()); };
+  const colorOf = (key) => {
     if (effect === 'off') return null;
-    if (staticColor) return rgbToHex(staticColor);
-    return field(key)?.value ?? rgbToHex(p.ZoneColors?.[key]?.Color);
-  }, canZones ? (key) => {
+    if (staticColor) return shownHex(rgbToHex(staticColor));
+    return shownHex(field(key)?.value ?? rgbToHex(p.ZoneColors?.[key]?.Color));
+  };
+  art?.bind(colorOf, canZones ? (key) => {
     const input = field(key);
     if (input) { try { input.showPicker(); } catch { input.click(); } }
   } : null);
   $$('#main [data-zcol]').forEach((i) => i.addEventListener('input', () => {
     i.parentElement.style.background = i.value;
-    art?.paint(i.dataset.zcol, i.value);
+    art?.paint(i.dataset.zcol, shownHex(i.value));
   }));
   const rerender = () => renderZoneLight(dev, store.data[dev.serial], { zonesMethod, zonesUrl });
   const brightnessField = $('[data-zbright]');
@@ -127,13 +131,17 @@ export async function renderZoneLight(dev, d, { zonesMethod, zonesUrl }) {
       el.style.background = c;
       art?.paint(el.closest('[data-zone]').dataset.zone, c);
     },
-      { deviceBrightness: bright ? brightness / 100 : null, unlit: 'transparent',
+      { deviceBrightness: level, unlit: 'transparent',
         ledOf: (el) => {
           const index = indices.get(el.closest('[data-zone]').dataset.zone);
           return index < n ? { group: 'zones', index, n } : null;
         } });
   }
   bindSavedEffectCard($('[data-zfx-settings]'), dev.serial, effect, profiles[effect], () => preview?.reset());
+  // the brightness slider: the drawing follows it at once (the value is sent to the device as before)
+  $('[data-zbright]')?.addEventListener('input', () => {
+    if (preview) preview.reset(); else zones.forEach(([key]) => art?.paint(key, colorOf(key)));
+  });
 }
 
 /* ------------------------------------------------------- equalizer (headsets, ST100) ------------------------------------------------------- */

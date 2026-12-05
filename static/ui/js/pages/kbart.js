@@ -625,13 +625,13 @@ export async function artKeyboardHtml(art, model, { keyOf, selKeys, label, color
     if (p.poly) {
       // a shape of its own (side key, part of a control ring): all its lines take the colour
       const d = `M${p.poly.map((q) => q.join(' ')).join('L')}Z`;
-      glow += `<path style="${kc(uid)}" d="${d}"/>`;
+      glow += `<path data-glow="${kid(uid)}" style="${kc(uid)}" d="${d}"/>`;
       keys += key(uid, `<path class="hit" d="${d}"/><path class="ring" d="${d}"/>`);
       return;
     }
     if (p.round) {
       // round button: the edge of the circle takes the colour
-      glow += `<path style="${kc(uid)}" d="${circle(p.cap, 3)}${circle(p.cap, -3)}"/>`;
+      glow += `<path data-glow="${kid(uid)}" style="${kc(uid)}" d="${circle(p.cap, 3)}${circle(p.cap, -3)}"/>`;
       keys += key(uid, `<path class="hit" d="${circle(p.cap, 2)}"/><path class="ring" d="${circle(p.cap, 1)}"/>${lbl(p.cap, text)}`);
       return;
     }
@@ -665,7 +665,7 @@ export async function artKeyboardHtml(art, model, { keyOf, selKeys, label, color
       keys += key(uid, `${r(p.o, 'hit', 0)}${p.drawn ? `<path class="bc" d="${rr(p.cap, rC)}"/>` : ''}<path class="o" d="${frame}"/>${lbl(labelBox, text)}`);
       return;
     }
-    glow += `<path style="${kc(uid)}" d="${ring(frames)}"/>`;
+    glow += `<path data-glow="${kid(uid)}" style="${kc(uid)}" d="${ring(frames)}"/>`;
     // hover and selection outline the key's outer frame (the whole key), not its cap face
     const shape = `<path class="ring" d="${outline(frames)}"/>`;
     const labelBox = p.d ? { x: p.cap.x + p.cap.w * 0.25, y: p.cap.y, w: p.cap.w * 0.75, h: p.cap.h / 2 } : p.main || p.cap;
@@ -678,14 +678,14 @@ export async function artKeyboardHtml(art, model, { keyOf, selKeys, label, color
     const { ids, cap } = placed.top.logo, part = cap.w / ids.length;
     ids.forEach((uid, i) => {
       const b = { x: cap.x + i * part, y: cap.y, w: part, h: cap.h };
-      glow += `<path style="${kc(uid)}" d="${ring([grow(b, 3)])}"/>`;
+      glow += `<path data-glow="${kid(uid)}" style="${kc(uid)}" d="${ring([grow(b, 3)])}"/>`;
       keys += key(uid, `${r(b, 'hit', 0)}${r(b, 'ring')}${i === Math.floor((ids.length - 1) / 2) ? lbl({ x: cap.x, y: cap.y, w: cap.w, h: cap.h }, 'LOGO', 'logo-lbl') : ''}`);
     });
   }
   if (placed.top.dial) {
     // the dial: its outer edge takes the colour
     const c = placed.top.dialCap, uid = placed.top.dial;
-    glow += `<path style="${kc(uid)}" d="${circle(c, 4)}${circle(c, -4)}"/>`;
+    glow += `<path data-glow="${kid(uid)}" style="${kc(uid)}" d="${circle(c, 4)}${circle(c, -4)}"/>`;
     keys += key(uid, `<path class="hit" d="${circle(c, 2)}"/><path class="ring" d="${circle(c, 1)}"/>`);
   }
   if (placed.top.wheel.length) {
@@ -696,7 +696,7 @@ export async function artKeyboardHtml(art, model, { keyOf, selKeys, label, color
     const order = placed.top.wheel.some(down) ? [...placed.top.wheel].sort((a, b) => (down(a) ? -1 : 1) - (down(b) ? -1 : 1)) : [...placed.top.wheel].reverse();
     order.forEach((uid, i) => {
       const b = { x: x + i * part, y, w: part, h };
-      glow += `<path style="${kc(uid)}" d="${ring([grow(b, 3)])}"/>`;
+      glow += `<path data-glow="${kid(uid)}" style="${kc(uid)}" d="${ring([grow(b, 3)])}"/>`;
       keys += key(uid, `${r(b, 'wheel-part', 0)}${r(b, 'ring', 4)}`);
     });
   }
