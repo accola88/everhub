@@ -247,12 +247,16 @@ type transport struct {
 	swept    map[byte]time.Time // when every session of a target was last ended after "no free session"
 	sources  map[byte]byte      // source id that works per target
 	lastOK   map[byte]time.Time // last answer per target (keep-alive only after 60 s of silence)
-	notify   func(f *frame)
-	closed   chan struct{}
-	done     chan struct{} // closed when the reader goroutine has ended
-	once     sync.Once
-	started  atomic.Bool
-	debug    bool
+	// targets reached through the receiver: it forwards commands only from the USB host id, so a session is asked for
+	// from that id alone (the BLE host id would only add a second wait for a controller that is asleep). Set before
+	// start, read-only afterwards.
+	viaReceiver map[byte]bool
+	notify      func(f *frame)
+	closed      chan struct{}
+	done        chan struct{} // closed when the reader goroutine has ended
+	once        sync.Once
+	started     atomic.Bool
+	debug       bool
 }
 
 // newTransport prepares the transport; start launches the reader. The two steps are separate so the owner can store
@@ -269,6 +273,13 @@ func newTransport(dev hidIO, notify func(f *frame)) *transport {
 		closed:   make(chan struct{}),
 		done:     make(chan struct{}),
 	}
+}
+
+// newReceiverTransport prepares the transport of a receiver: the receiver itself and the controller behind it
+func newReceiverTransport(dev hidIO, notify func(f *frame)) *transport {
+	t := newTransport(dev, notify)
+	t.viaReceiver = map[byte]bool{addrGamepad: true}
+	return t
 }
 
 // start launches the reader (once)
@@ -501,12 +512,16 @@ func (t *transport) current(target byte) (byte, bool) {
 	return s, ok
 }
 
-// openSession requests a session: the USB host id first, the BLE host id as fallback; the one that answers is kept
-// for the target
+// openSession requests a session: the USB host id first, the BLE host id as fallback (not for a target behind the
+// receiver, see viaReceiver); the one that answers is kept for the target
 func (t *transport) openSession(target byte) (*reply, error) {
 	var r *reply
 	var err error
-	for _, source := range []byte{addrHost, addrHostBle} {
+	sources := []byte{addrHost, addrHostBle}
+	if t.viaReceiver[target] {
+		sources = sources[:1]
+	}
+	for _, source := range sources {
 		r, err = t.exchangeFrom(target, source, 0, cmdOpenSession, append([]byte{byte(cmdOpenSession), 0}, sessionToken...))
 		if err == nil {
 			t.sessMu.Lock()
