@@ -37,7 +37,7 @@ with few or no conflicts.
     docs/modern-ui/devtools/upstream_check.sh        # trial merge in a temporary worktree, lists conflicts, runs tests
     git fetch upstream --tags
     git merge upstream/main                          # on main
-    # resolve the conflicts (see the list below): README.md stays EverHub's, upstream's new README goes to docs/upstream-README.md
+    # resolve the conflicts (see the list below): README.md and CONTRIBUTING.md stay EverHub's, upstream's new versions go to docs/upstream-README.md and docs/upstream-CONTRIBUTING.md
     # (git show upstream/main:README.md > docs/upstream-README.md), then: go build ./..., go vet ./src/..., go test -race ./src/...,
     # docs/modern-ui/devtools/scan_all.py against the dev server with all fake devices
     # a new upstream release: tag it as upstream does ("0.9.6"); the package finds the release EverHub is based on from the tags
@@ -72,6 +72,7 @@ Checks that exist for this (all of them found something or proved nothing was ne
 | `src/config/config.go` | `setSystemService` also counts homes in `/var/home/` (Fedora Atomic: Bazzite, Silverblue) as a person's, so the user service of `packaging/linux` keeps virtual audio and media control |
 | `.github/workflows/docker-publish.yml` | the job runs in upstream's repository only (`if: github.repository == …`): its image is OpenLinkHub's Dockerfile (old interface, no version), which pushed an image for every `everhub-*` tag before |
 | `README.md` | the EverHub README. Upstream's README is kept unchanged as `docs/upstream-README.md` (credit and history); on a merge conflict keep ours and refresh that copy |
+| `CONTRIBUTING.md` | EverHub's contribution guide. Upstream's is kept unchanged as `docs/upstream-CONTRIBUTING.md`; on a merge conflict keep ours and refresh that copy (`git show upstream/main:CONTRIBUTING.md > docs/upstream-CONTRIBUTING.md`) |
 | `.gitignore` | development tool output |
 
 `database/language/*.json` are exactly upstream's files (`git diff upstream/main -- database/language` is empty).

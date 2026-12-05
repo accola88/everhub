@@ -1,33 +1,43 @@
-# Contributing to OpenLinkHub
+# Contributing to EverHub
 
-OpenLinkHub focuses on **Corsair hardware support for Linux**. Features for controlling other manufacturers' devices are outside the project's scope.
+EverHub is based on [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) and adds a new web interface, drivers
+of its own and packages. It is about Corsair and SCUF hardware and the AVerMedia Live Gamer Ultra 2.1 on Linux.
+OpenLinkHub's own guide is kept unchanged in [docs/upstream-CONTRIBUTING.md](docs/upstream-CONTRIBUTING.md).
+
+## Where a change belongs
+
+- **OpenLinkHub's drivers and devices** (everything in OpenLinkHub's
+  [list of supported devices](docs/supported-devices.md)): fixes and new devices are best sent to OpenLinkHub itself.
+  EverHub takes over every OpenLinkHub release.
+- **EverHub's own parts**, here:
+  - the web interface (`static/ui`)
+  - the drivers of the CORSAIR SABRE v3 PRO ergo, the SCUF OMEGA and the AVerMedia Live Gamer Ultra 2.1
+  - the packages (`packaging/arch`, `packaging/linux`)
+- [docs/FORK.md](docs/FORK.md) lists the OpenLinkHub files EverHub changes and how merges are kept simple.
+
+## Issues
+
+Please include:
+
+- the device (name, USB id from `lsusb`), the EverHub version (Settings → About EverHub), the distribution and how
+  EverHub is installed (Arch package or the download)
+- the log: `journalctl -u everhub` (Arch package) or `journalctl --user -u everhub` (download)
+- what you did, what you expected and what happened; for the interface a screenshot
 
 ## Pull requests
-- Search existing issues and pull requests to avoid duplicating work.
-- For substantial features, architectural changes, or new dependencies, open an issue and discuss the approach before implementing it.
-- **Keep changes small and focused.** Fix the problem without unrelated refactoring.
-- Prefer existing code and architecture over new abstractions, dependencies, or persistent state.
-- Explain **what** the change fixes and **why** it is needed.
-- Test your changes, preferably on real hardware when device behavior is involved. Include what you tested.
-- Avoid excessive comments. Document non-obvious decisions, not every line of code.
-- Do not bundle unrelated refactoring, formatting, or cleanups with a bug fix.
-- Reuse existing functionality instead of duplicating it.
-- Each device implementation lives in its own driver. 
 
-## New Device Implementations
+- Search existing issues and pull requests first. For a larger feature, open an issue and discuss it before writing it.
+- **Keep changes small and focused.** No unrelated refactoring, formatting or cleanups with a fix.
+- Use the existing code and structure instead of new abstractions, dependencies or stored state. Add new code in new
+  files rather than large edits of OpenLinkHub's files (see docs/FORK.md).
+- Explain **what** the change fixes and **why**.
+- Test it, on real hardware when device behaviour is involved, and say what you tested.
+- Comment what is not obvious, not every line.
+- Every device keeps its own driver; shared helpers are fine, device logic stays in its driver.
+- New interface texts go into `static/ui/lang/en.json` and `de.json`; the other languages follow.
 
-Each device has its own dedicated driver. Do not reuse or merge drivers across different devices, even if their protocols appear similar. Shared utilities are fine, but device-specific logic must remain independent.
+Unclear, out-of-scope or untested pull requests may be closed without a line-by-line review.
 
-If your implementation requires a universal driver framework, you've probably overthought it.
+## Licence
 
-## AI-assisted contributions
-AI-assisted code is welcome, but **you are responsible for understanding, reviewing, and testing every change you submit**. Do not submit large AI-generated patches without checking whether a simpler solution exists.
-
-If you use AI to help create a change:
-- Read, understand, and critically review the entire diff before submitting it.
-- Verify that the solution matches the actual problem and existing codebase.
-- Remove unnecessary abstractions, excessive comments, unrelated modifications, and generated boilerplate.
-- Test the behavior yourself; do not claim tests were performed if they were not.
-- Be prepared to explain the purpose of each change and why a simpler approach would not work.
-
-**Unnecessarily complex, out-of-scope, or unreviewed PRs may be closed without a line-by-line review**, regardless of how the code was written.
+EverHub is licensed under the GPL-3.0, like OpenLinkHub. Contributions are accepted under the same licence.
