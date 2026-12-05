@@ -21,9 +21,11 @@ assert.equal(ctx.cropped.at(-1).x, 90);
 assert.equal(ctx.cropped.at(-1).y, 80);
 assert.equal(ctx.points[0].x, 0);
 assert.equal(ctx.points.at(-1).x, 200);
-assert.match(ctx.svg, /M42 181\.1/); // 35 % at the left boundary
-assert.doesNotMatch(ctx.svg, /data-pt="(?:0|3)"/);
-assert.match(ctx.svg, /data-pt="1"/); // original point indices survive cropping
+assert.match(ctx.svg, /data-lo="0"/);
+assert.match(ctx.svg, />0°</);
+assert.match(ctx.svg, /data-pt="0"><circle class="hit" cx="42"/); // 0 °C point is visible and draggable
+assert.doesNotMatch(ctx.svg, /data-pt="3"/); // the 200 °C tail is still cropped
+assert.match(ctx.svg, /data-pt="1"/);
 assert.match(ctx.svg, /data-pt="2"/);
 assert.match(ctx.svg, /stroke="var\(--hot\)" stroke-width="3"/);
 assert.match(ctx.mini, /M0 14/); // 35 % in the miniature, too

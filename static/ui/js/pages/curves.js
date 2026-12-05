@@ -141,8 +141,9 @@ const r1 = (v) => Math.round(v * 10) / 10;
 /* ================================================================ chart */
 const SIZES = { big: { w: 640, h: 300, l: 42, r: 16, t: 16, b: 30, fs: 11, dot: 4.5 }, small: { w: 300, h: 200, l: 30, r: 10, t: 8, b: 22, fs: 10, dot: 3.6 } };
 const sensorId = (sensor) => typeof sensor === 'object' ? sensor?.sensor : sensor;
-function axisOf(sensor, xs) {
-  const lo = 20; let hi = sensor === 2 ? 60 : 100;
+function axisOf(sensor, xs, editPoints) {
+  const lo = editPoints ? 0 : 20;
+  let hi = sensor === 2 ? 60 : 100;
   const inner = xs.filter((x) => x <= 100);
   if (sensor === 2 && inner.length && Math.max(...inner) > hi) hi = Math.min(100, Math.ceil(Math.max(...inner) / 10) * 10);
   return [lo, hi];
@@ -154,7 +155,8 @@ function geom(V, lo, hi) {
 // o: { size, pts | steps, sensor, cur, val, sel, editable, protect }
 function chartSvg(o) {
   const V = SIZES[o.size || 'small'];
-  const [lo, hi] = axisOf(sensorId(o.sensor), o.pts?.length ? o.pts.map((p) => p.x) : (o.steps || []).map((s) => s.max));
+  const xs = o.pts?.length ? o.pts.map((p) => p.x) : (o.steps || []).map((s) => s.max);
+  const [lo, hi] = axisOf(sensorId(o.sensor), xs, o.editable && !o.flat);
   const { W, H, X, Y } = geom(V, lo, hi);
   const tick = o.sensor === 2 ? 10 : 20;
   const small = (o.size || 'small') === 'small';
@@ -558,7 +560,8 @@ function bindEditor(dev, s, fans, assign) {
   $('[data-padd]', root)?.addEventListener('click', () => {
     // between the selected point and the next one, on the line
     const i = Math.min(ed.sel, ed.pts.length - 2), a = ed.pts[i], b = ed.pts[i + 1];
-    const x = Math.round((Math.max(a.x, 20) + Math.min(b.x, 100)) / 2);
+    const { lo, hi } = $('[data-cv-svg]', root).dataset;
+    const x = Math.round((Math.max(a.x, +lo) + Math.min(b.x, +hi)) / 2);
     if (x <= a.x || x >= b.x) return;
     toNew(); ed.pts.splice(i + 1, 0, { x, y: Math.round(interp(ed.pts, x)) }); ed.sel = i + 1; redraw();
   });
