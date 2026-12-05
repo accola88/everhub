@@ -9,9 +9,10 @@ import { head } from './device.js';
 import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard } from '../effects.js';
 import { has, overridePanel } from './rgbextra.js';
 import { drawingName, drawingSvg } from './device-art.js';
-import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails, isStudioView } from './view-style.js';
+import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, isStudioView } from './view-style.js';
 
-const selLeds = new Set(['0:0']);
+// the selected LEDs ("module:led"); nothing selected = the effect goes to all modules
+const selLeds = new Set();
 let rgbProfiles = null;
 let painting = null;
 let fill = 'solid';
@@ -112,20 +113,27 @@ async function renderLight(dev) {
   // the side card (effect settings, painting, colour by temperature) belongs to the module of the first selected LED
   const refMi = mods[first[0]] ? first[0] : 0, ref = mods[refMi];
   const effect = fxIdOf(ref), custom = effect === 'led';
-  const allFx = mods.every((m) => fxIdOf(m) === fxIdOf(mods[0])) ? fxIdOf(mods[0]) : '';   // '' = the modules differ
   const modes = Object.keys(rgbProfiles).filter((m) => m !== 'led').sort((a, b) => fxName(a).localeCompare(fxName(b)));
   const fxOpts = sortFx([['led', t('light.perLed')], ...modes.map((m) => [m, fxName(m)])], ['led']);
   const fxSel = (cur) => (fxOpts.some(([v]) => v === cur) ? fxOpts : [[cur, fxName(cur)], ...fxOpts]);
   const rgbMods = mods.map((m, mi) => [m, mi]).filter(([m]) => (m.ledChannels ?? 1) > 0);   // like the classic page: modules with LEDs
+  // the modules the effect goes to: those with a selected LED; nothing selected (or a LED in every module) = all modules
+  const selMods = [...new Set([...selLeds].map((id) => +id.split(':')[0]))].filter((mi) => rgbMods.some(([, i]) => i === mi)).sort((a, b) => a - b);
+  const target = selMods.length && selMods.length < rgbMods.length ? selMods : null;
+  const targetMods = target ? target.map((mi) => mods[mi]) : rgbMods.map(([m]) => m);
+  const targetFx = targetMods.every((m) => fxIdOf(m) === fxIdOf(targetMods[0])) ? fxIdOf(targetMods[0]) : '';   // '' = they differ
+  const scopeBar = `<span class="seg" role="group" aria-label="${esc(t('mem.effectFor'))}" data-mscope>${[['all', t('light.all'), ''], ...rgbMods.map(([m, mi]) => [String(mi), String(mi + 1), chName(m)])]
+    .map(([v, label, title]) => `<button type="button" data-v="${v}" aria-pressed="${v === 'all' ? !target : Boolean(target?.includes(+v))}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`).join('')}</span>`;
   const brightness = data.DeviceProfile?.BrightnessSlider;
   const nSel = selLeds.size;
   const selTitle = nSel ? (nSel === 1 ? t('mem.selected1') : t('mem.selected', { n: nSel })) : t('mem.noneSelected');
-  // colour by temperature: of the module in the side card, or of all modules (the shown values are the module's own)
-  const ovAll = ovScope === 'all' && mods.length > 1;
+  // colour by temperature: of the module in the side card, or of all modules (the shown values are the module's own);
+  // nothing selected: all modules, like the effect
+  const ovAll = (ovScope === 'all' || !selLeds.size) && mods.length > 1;
   const ov = ref && has(dev, 'ProcessGetRgbOverride')
     ? await overridePanel(dev.serial, ovAll ? [ref.channelId, ...mods.filter((m) => m !== ref).map((m) => m.channelId)] : [ref.channelId], effect) : null;
   const ovHtml = ov ? `<details class="adv view-details" ${ovOpen ? 'open' : ''} data-view-details data-ovbox><summary>${t('mem.byTemp')}</summary><div>
-    ${mods.length > 1 ? `<div class="field-row">${t('mem.ovFor')} ${ui.seg([['this', t('mem.module', { n: refMi + 1 })], ['all', t('mem.allModules')]], ovAll ? 'all' : 'this', t('mem.ovFor'), 'data-ovscope')}</div>` : ''}
+    ${mods.length > 1 && selLeds.size ? `<div class="field-row">${t('mem.ovFor')} ${ui.seg([['this', t('mem.thisModule')], ['all', t('light.all')]], ovAll ? 'all' : 'this', t('mem.ovFor'), 'data-ovscope')}</div>` : ''}
     ${ov.html}</div></details>` : '';
   if (location.hash !== route) return;
   mount(`mem-${dev.serial}`, `
@@ -134,14 +142,13 @@ async function renderLight(dev) {
       <div class="ram-tools"><button type="button" data-msel="all" aria-label="${esc(t('mem.allLeds'))}" title="${esc(t('mem.allLeds'))}" aria-pressed="${selLeds.size > 0 && cols.every((c, mi) => c.every((_, li) => selLeds.has(`${mi}:${li}`)))}">${RAM_ICON.all}</button><button type="button" data-msel="none" aria-label="${esc(t('mem.clear'))}" title="${esc(t('mem.clear'))}">${RAM_ICON.none}</button></div>
       <span class="hint">${t('mem.hint')}</span></div>
     <section class="rgb-controls">
-      <h2 class="section-title">${t('mem.allModules')}</h2>
       <div class="set-list">
-        ${viewPicker(allFx ? fxSel(allFx) : [['', t('light.mixed')], ...fxOpts], allFx, t('light.effect'), 'data-mfx', { hint: t(allFx === 'led' ? 'mem.customHint' : 'mem.effectHint') })}
         ${typeof brightness === 'number' ? ui.set(t('light.brightness'), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, 'data-bright')) : ''}
+        ${rgbMods.length > 1 ? ui.set(esc(t('mem.effectFor')), scopeBar) : ''}
+        ${viewPicker(targetFx ? fxSel(targetFx) : [['', t('light.mixed')], ...fxOpts], targetFx, t('light.effect'), 'data-mfx', { hint: t(targetFx === 'led' ? 'mem.customHint' : 'mem.effectHint') })}
       </div>
-      ${rgbMods.length > 1 ? viewDetails(t('mem.perModule'), `<div class="set-list">${rgbMods.map(([m, mi]) => ui.set(esc(chName(m)), ui.select(fxSel(fxIdOf(m)), fxIdOf(m), `${chName(m)} – ${t('light.effect')}`, `data-mfx-mod="${m.channelId}"`), esc(t('mem.module', { n: mi + 1 })))).join('')}</div>`) : ''}
     </section>
-    ${ui.side(`${mods.length > 1 ? `<p class="small" data-ref>${esc(t('mem.module', { n: refMi + 1 }))} · ${esc(chName(ref))}</p>` : ''}${custom ? `
+    ${ui.side(`${mods.length > 1 && selLeds.size ? `<p class="small" data-ref>${esc(chName(ref))}</p>` : ''}${custom ? `
       <div class="field-row">${t('mem.fill')} ${ui.seg([['solid', t('mem.solid')], ['grad', t('mem.gradient')]], fill, t('mem.fill'), 'data-fill')}</div>
       ${fill === 'solid'
         ? paintCard({ title: selTitle, sub: t('mem.perLed'), color: cols[first[0]]?.[first[1]] || '#ffffff', applyLabel: t('mem.applySel') })
@@ -184,17 +191,23 @@ async function renderLight(dev) {
     else ids.forEach((id) => (full ? selLeds.delete(id) : selLeds.add(id)));
     rerender();
   }));
-  // effect for all modules ("–" = the modules differ, nothing to apply) or for one module
-  $('[data-mfx]').addEventListener('change', async (e) => {
-    if (e.target.value && await act(api.setColor(dev.serial, -1, e.target.value))) await after();
+  // "Effect for": all modules, or one module (its LEDs are selected in the drawing as well)
+  $('[data-mscope]')?.addEventListener('segchange', (e) => {
+    selLeds.clear();
+    if (e.detail !== 'all') cols[+e.detail].forEach((_, li) => selLeds.add(`${e.detail}:${li}`));
+    rerender();
   });
-  $$('[data-mfx-mod]').forEach((sel) => sel.addEventListener('change', async (e) => {
-    const mi = mods.findIndex((m) => String(m.channelId) === sel.dataset.mfxMod);
-    if (!await act(api.setColor(dev.serial, +sel.dataset.mfxMod, e.target.value))) return;
-    // the side card follows: select this module unless the selection already lies within it
-    if (![...selLeds].length || [...selLeds].some((id) => +id.split(':')[0] !== mi)) { selLeds.clear(); selLeds.add(`${mi}:0`); }
+  // the effect goes to the modules of the selection, or to all ("–" = they differ, nothing to apply)
+  $('[data-mfx]').addEventListener('change', async (e) => {
+    const fx = e.target.value;
+    if (!fx) return;
+    if (!target) {
+      if (await act(api.setColor(dev.serial, -1, fx))) await after();
+      return;
+    }
+    for (const mi of target) if (!await act(api.setColor(dev.serial, mods[mi].channelId, fx))) return;
     await after();
-  }));
+  });
   $('[data-ovscope]')?.addEventListener('segchange', (e) => { ovScope = e.detail; rerender(); });
   let bt = null;
   brightnessField?.addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => act(api.setBrightness(dev.serial, +e.target.value)), 300); });

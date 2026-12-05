@@ -16,16 +16,28 @@ const row = (label, ctl, sub = '') => ui.set(esc(label), ctl, sub ? esc(sub) : '
 const ro = (v) => `<span class="ro">${esc(v)}</span>`;
 
 /* ------------------------------------------------------------------ system ------------------------------------------------------------------ */
-// input and audio settings: shown on the key assignment page (input: polling, SOCD, touchpad, sleep; audio: read only)
-export function keySettingsHtml(d) {
+// settings of the whole controller (not per profile), on the device page. Every setting is there once: the polling rate
+// row holds the controller's and (behind a receiver) the receiver's rate side by side
+export function keySettingsHtml(dev, d) {
   const sl = d.Sleep || { Enabled: false, Timeout: 600 };
+  const rx = viaReceiver(d);
+  const rxRate = +d.ReceiverPollingRate, rxOpts = Object.entries(RX_RATES);
+  if (!(rxRate >= 0)) rxOpts.unshift(['', '–']);
+  const poll = rx
+    ? `<span class="om-polls"><label>${t('om.g.ctrl')} ${ui.select(Object.entries(POLL), d.PollingRate ?? 3, t('om.poll'), 'data-sys="pollingRate" data-lock="pollingRate"')}</label>
+       <label>${t('om.g.rx')} ${ui.select(rxOpts, rxRate >= 0 ? rxRate : '', t('om.rxPoll'), `data-rxpoll="${esc(dev.serial)}" data-lock="receiverPollingRate"`)}</label></span>`
+    : ui.select(Object.entries(POLL), d.PollingRate ?? 3, t('om.poll'), 'data-sys="pollingRate" data-lock="pollingRate"');
   const input = `<section>
       <h2 class="section-title">${t('om.g.ctrl')}</h2>
-      ${psNote(d, 'pollingRate', 'om.ps.some')}
       <div class="set-list">
-      ${row(t('om.poll'), ui.select(Object.entries(POLL), d.PollingRate ?? 3, t('om.poll'), 'data-sys="pollingRate" data-lock="pollingRate"'), t('om.pollHint'))}
+      ${row(t('om.poll'), poll, rx ? t('om.pollBothHint') : t('om.pollHint'))}
       ${row(t('om.socd'), ui.select([0, 1, 2, 3, 4].map((v) => [v, t(`om.socd.${v}`)]), d.SocdMode ?? 0, t('om.socd'), 'data-sys="socd" data-lock="socd"'), t('om.socdHint'))}
       ${d.TouchpadEnabled !== undefined && d.TouchpadEnabled !== null ? row(t('om.b.29'), ui.toggle(!!d.TouchpadEnabled, t('om.b.29'), 'data-touch data-lock="touchpad"')) : ''}
+      </div>
+    </section>
+    <section>
+      <h2 class="section-title">${t('om.g.power')}</h2>
+      <div class="set-list">
       ${row(t('om.sleep'), `<span class="om-sleep">${ui.toggle(!!sl.Enabled, t('om.sleep'), 'data-sleep-on')}<input type="number" class="om-num" min="1" max="60" step="1" value="${Math.max(1, Math.round((sl.Timeout || 600) / 60))}" aria-label="${esc(t('om.sleepMin'))}" data-sleep-min ${sl.Enabled ? '' : 'disabled'}><span class="om-unit">${t('om.min')}</span></span>`, t('om.sleepHint'))}
       </div>
     </section>`;
@@ -38,7 +50,7 @@ export function keySettingsHtml(d) {
       </div>
       <p class="hint om-ks-hint">${t('om.au.hint')}</p>
     </section>` : '';
-  return `<div class="om-keyset">${input}${audio}</div>`;
+  return input + audio;
 }
 export function bindKeySettings(dev, d, again) {
   $$('[data-sys]').forEach((x) => x.addEventListener('change', async () => { if (!await setting(dev, d, x.dataset.sys, +x.value)) again(); }));
@@ -59,6 +71,13 @@ export const KEYSET_CSS = `
   .om-unit { color: var(--muted); font-size: 12px; }
   .om-sleep { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
   .om-ks-hint { padding: 12px 14px 0; }
+  .om-sys-more > section { margin-top: 24px; }
+  .om-sys-more .set .ctl { gap: 10px; }
+  .om-sys-page { grid-column: 1 / -1; max-width: 640px; width: 100%; margin: 12px auto 0; }
+  .om-sys-page .set-list + .section-title { margin-top: 24px; }
+  .om-polls { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 16px; }
+  .om-polls label { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .om-sys-more + .section-title { margin-top: 24px; }
 `;
 
 /* ----------------------------------------------------------- receiver and pairing ----------------------------------------------------------- */
@@ -126,30 +145,35 @@ export function renderSystem({ dev, d, again, onStop }) {
   const known = typeof d.BatteryLevel === 'number' && d.BatteryLevel >= 0;   // -1: not read yet
   const charge = { 1: 'om.charging', 2: 'om.charged' }[d.Charging];
   const batt = known ? `${d.BatteryLevel} %${charge ? ` · ${t(charge)}` : ''}` : '';
-  const sw = (key, val, sub) => (val >= 0 ? row(t(`om.sw.${key}`), ro(t(`om.sw.${key === 'conn' ? 'mode' : 'os'}.${val}`)), sub) : '');
+  const swText = (key, val) => (val >= 0 ? t(`om.sw.${key === 'conn' ? 'mode' : 'os'}.${val}`) : '');
   // the level coloured like everywhere else (traffic light), the charging note after it
   const battHtml = known ? `<span class="ro">${battText(d.BatteryLevel)}${charge ? ` · ${esc(t(charge))}` : ''}</span>` : '';
-  const rows = [batt ? row(t('om.batt'), battHtml) : '', row(t('om.conn'), ro(d.Wired ? t('om.cable') : t('om.wireless'))),
-    sw('conn', d.ModeSwitch, t('om.sw.hint')), sw('os', d.OsSwitch),
-    ...[[t('dev.firmware'), d.Firmware], [t('om.boot'), d.Bootloader], [t('om.fw2'), d.SecondaryFirmware], [t('om.serial'), d.Serial]].filter(([, v]) => v).map(([k, v]) => row(k, ro(v)))];
+  // the connection as it is, the position of the switch under it (both are set on the controller and only shown here)
+  const rows = [batt ? row(t('om.batt'), battHtml) : '',
+    row(t('om.conn'), ro(d.Wired ? t('om.cable') : t('om.wireless')), d.ModeSwitch >= 0 ? t('om.sw.connSub', { v: swText('conn', d.ModeSwitch) }) : ''),
+    d.OsSwitch >= 0 ? row(t('om.sw.os'), ro(swText('os', d.OsSwitch)), t('om.sw.hint')) : '',
+    d.Serial ? row(t('om.serial'), ro(d.Serial)) : ''];
+  const fw = [[t('dev.firmware'), d.Firmware], [t('om.boot'), d.Bootloader], [t('om.fw2'), d.SecondaryFirmware]].filter(([, v]) => v).map(([k, v]) => row(k, ro(v)));
   // what the controller ignores in PlayStation mode (the driver's list), and what Bluetooth takes away
   const locks = d.PlayStationLocked || [];
   const notes = `${locks.length ? `<p class="set-note warn">${t('om.ps.hint', { list: locks.map((k) => t(`om.ps.k.${k}`)).join(', ') })}</p>` : ''}
     ${d.BleMode ? `<p class="set-note">${t('om.ble.hint')}</p>` : ''}`;
-  const rx = [viaReceiver(d) ? rxRateRow(+d.ReceiverPollingRate, isLocked(d, 'receiverPollingRate'), dev.serial, 'data-lock="receiverPollingRate"') : '', pairRow(d)];
   mount(`om-${dev.serial}-device`, `
     ${header(dev, d, false)}
     ${deviceSymbol(dev)}
-    <section style="grid-column:1/-1;max-width:640px;width:100%;margin:12px auto 0">
+    <section class="om-sys-page">
       <h2 class="section-title">${t('nav.device')}</h2>
       ${notes}
       <div class="set-list">${rows.join('')}</div>
+      <div class="om-sys-more">${keySettingsHtml(dev, d)}</div>
       <h2 class="section-title">${t('om.g.rx')}</h2>
-      <div class="set-list">${rx.join('')}</div>
+      <div class="set-list">${pairRow(d)}</div>
+      ${fw.length ? `<h2 class="section-title">${t('dev.firmware')}</h2><div class="set-list">${fw.join('')}</div>` : ''}
       <p class="hint" style="padding:16px 14px 0">${t(d.FactoryResetExternal ? 'om.resetHint' : 'om.fwHint')}</p>
     </section>
-    <style>${CSS_COMMON}${CSS_PAIR}</style>`, 'wide om-page');
+    <style>${CSS_COMMON}${CSS_PAIR}${KEYSET_CSS}</style>`, 'wide om-page');
   applyLocks(d);
+  bindKeySettings(dev, d, again);
   bindRxRate([dev.serial, receiverOf(d)?.Serial].filter(Boolean), again);
   bindPairing(dev, d, again, onStop);
 }

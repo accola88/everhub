@@ -16,8 +16,7 @@ import { bindDrawingButtons } from './device-buttons.js';
 import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
 import { isEnvision, has, prof, sorted, factoryBody, isChanged, GLY, ENVISION_KEYS, ENVISION_FRONT, keyRows, keyCallouts, loadLists, envisionPad,
   assignText, assignSign, CSS_KEYS, CSS_FOOT, footHtml } from './envision-common.js';
-import { KEYSET_CSS } from './omega-sys.js';
-import { bindEnvisionSettings, envisionKeySettings, renderSystem } from './envision-sys.js';
+import { renderSystem } from './envision-sys.js';
 
 export { isEnvision };
 
@@ -59,7 +58,7 @@ async function renderKeys({ dev, d, again }) {
   const signOf = (r) => GLY[r.id] || esc(r.name);
   const { labels, lines } = keyCallouts(rows, lists, Boolean(svgText));
 
-  const page = mount(`env-${dev.serial}-keys`, `
+  mount(`env-${dev.serial}-keys`, `
     ${head(dev)}
     <div class="hero om-hero">
       <div class="om-stage env-key-stage" data-stage data-art="scuf-envision">
@@ -69,9 +68,7 @@ async function renderKeys({ dev, d, again }) {
       <span class="hint">${t('om.hint')} <span class="om-live" data-live-state>${t('om.live.wait')}</span></span>
     </div>
     <div data-tb class="om-tb"></div>
-    ${envisionKeySettings(dev, d)}
-    <style>${CSS_COMMON}${CSS_KEYS}${KEYSET_CSS}</style>`, 'wide kb-page om-page');
-  bindEnvisionSettings(dev, page);
+    <style>${CSS_COMMON}${CSS_KEYS}</style>`, 'wide kb-page om-page');
 
   const hero = $('.om-hero'), stage = $('[data-stage]'), svg = stage.querySelector('svg');
   const assignable = new Set(rows.map((r) => r.k));

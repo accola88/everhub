@@ -175,16 +175,20 @@ main { min-width: 0; padding: 24px 40px 56px; }
 .light-row:focus-visible { outline: 1.5px solid var(--accent-hi); outline-offset: -1px; }
 div.light-row { cursor: default; }   /* the selected row: its effect is chosen in it, the row itself does nothing */
 .rgb-studio [data-zones] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 6px; }
-.rgb-studio [data-zones] .lrow { grid-template-columns: 22px minmax(0, 1fr); gap: 12px; background: var(--surface); }
+.rgb-studio [data-zones] .lrow { grid-template-columns: 22px minmax(0, 1fr); gap: 12px; background: none; }
 .rgb-studio [data-zones] .end:empty { display: none; }
-.rgb-studio .rgb-controls .set-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+/* studio: the single settings stand side by side as plain rows, name then control, without a box around each */
+.rgb-studio .rgb-controls .set-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 36px; row-gap: 2px; }
 .rgb-studio .rgb-controls .set {
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start; gap: 8px;
-  background: var(--surface);
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center; gap: 16px;
+  padding: 8px 14px; min-height: 40px; border-radius: 0;
+  background: none;
   box-shadow: none;
 }
 .rgb-studio .rgb-controls .set .ctl { justify-content: flex-start; min-width: 0; }
+.rgb-studio .rgb-controls .set-list > .view-picker:not(:last-child) { margin-bottom: 10px; }
+.rgb-studio .rgb-controls .set-list > .set + .view-picker { margin-top: 10px; }
 .rgb-studio .rgb-controls .set :is(select, .slider-wrap) { max-width: 100%; }
 .view-catalog, .rgb-studio .view-picker > .set { display: none; }
 .rgb-studio .view-catalog { display: block; }
@@ -682,6 +686,11 @@ small.u { color: var(--muted); font-size: 11.5px; margin-left: 2px; }
 .fx-dot { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(#ff2a2a, #ffd24a, #3bd16f, #34d3e6, #2f4bff, #9b5cff, #ff2a2a); flex: none; }
 .fx-colors { display: inline-flex; gap: 6px; }
 .fx-hint { border-top: 1px solid var(--hairline); padding-top: 10px; }
+/* mouse lighting: the zone of the colour card is picked in a menu in place of the title; the save button fills the card */
+.ms-paint { display: grid; gap: 12px; }
+.ms-paint .paint-head > div { flex: 1; min-width: 0; }
+.ms-paint .paint-head .select { width: 100%; font-size: 14px; font-weight: 500; }
+.ms-paint ~ .actions .btn { width: 100%; justify-content: center; }
 
 /* colour slots ----------------------------------------------------------- */
 .cslots { display: grid; gap: 10px; }

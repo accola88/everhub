@@ -386,15 +386,17 @@ const dimHex = (hex, level) => {
   return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c * f).toString(16).padStart(2, '0')).join('');
 };
 
-export function paintCard({ title, sub = '', color = '#ffffff', scopes = null, scope = null, applyLabel, applyAll = false, brightness = false }) {
+// headHtml replaces the title (e.g. a menu of the zones); apply: false leaves out the main button, for pages where a pick is taken at
+// once and saved with the page's own button
+export function paintCard({ title, sub = '', headHtml = '', color = '#ffffff', scopes = null, scope = null, applyLabel, apply = true, applyAll = false, applyAllLabel, brightness = false }) {
   return `
     <div class="paint-head"><span class="paint-chip" style="background:${brightness ? dimHex(color, paintLevel) : color}" data-paint-chip></span>
-      <div><h3>${esc(title)}</h3>${sub ? `<span class="small">${esc(sub)}</span>` : ''}</div></div>
+      <div>${headHtml || `<h3>${esc(title)}</h3>`}${sub ? `<span class="small">${esc(sub)}</span>` : ''}</div></div>
     <div data-slots data-current="${color}">${slotsHtml(color)}</div>
     ${brightness ? `<div class="paint-bright" title="${esc(t('paint.brightnessHint'))}"><span class="paint-bright-l">${t('paint.brightness')}</span>${ui.slider(5, 100, paintLevel, t('paint.brightness'), ' %', 5, 'data-paint-bright')}</div>` : ''}
     ${scopes ? `<div class="paint-scope"><span class="group-label">${t('paint.applyTo')}</span>${ui.seg(scopes, scope, t('paint.applyTo'))}</div>` : ''}
-    <button type="button" class="btn primary paint-apply" data-paint-apply>${esc(applyLabel || t('paint.apply'))}</button>
-    ${applyAll ? `<button type="button" class="btn paint-apply" data-paint-apply-all>${t('paint.applyAll')}</button>` : ''}`;
+    ${apply ? `<button type="button" class="btn primary paint-apply" data-paint-apply>${esc(applyLabel || t('paint.apply'))}</button>` : ''}
+    ${applyAll ? `<button type="button" class="btn paint-apply" data-paint-apply-all>${esc(applyAllLabel || t('paint.applyAll'))}</button>` : ''}`;
 }
 
 export function bindPaintCard(root, onApply, onColor) {

@@ -14,7 +14,7 @@ import { store, refreshDevice } from '../app.js';
 import { head, deviceSymbol } from './device.js';
 import { fxIcon } from '../fxicons.js';
 import { captureEffectColor, isSpatialEffect, rainbowEffects } from './capture-effects.js';
-import { viewSwitchHtml, bindRgbViewSwitch, viewDetails } from './view-style.js';
+import { viewSwitchHtml, bindRgbViewSwitch } from './view-style.js';
 
 // The two HDMI ports of the drawing (ids in static/ui/img/gc553g2.svg). Rear panel from left to right: USB-C, HDMI OUT,
 // HDMI IN, headset jack, gamepad jack – so the port next to USB-C is the output.
@@ -410,82 +410,113 @@ function savedLighting(r) {
   return mode.startsWith('native:') ? { mode: 'effect', effect: mode.slice(7) } : { mode };
 }
 
+// where a lighting state runs: EverHub drives the LampArray (static colour, animated effect) or the card plays its own
+// (one of its presets, or whatever it holds: autonomous). Nothing changed yet counts as EverHub (no effect is checked).
+const sourceOf = (l) => (l.mode === 'effect' || l.mode === 'autonomous' ? 'card' : 'everhub');
+// the name over the settings: the chosen effect or preset, the card's own effect, or (nothing changed yet) the one shown
+const lightName = (l, shown) => (l.mode === 'autonomous' ? t('cap.light.autonomous')
+  : effectName(l.mode === 'static' ? 'static' : l.effect || shown || 'static'));
+
 function lightBody(d) {
   const r = d.Rgb || {}, current = savedLighting(r);
   const effect = current.effect || 'static';
   const color = isHex(r.Color) ? r.Color : DEFAULT_COLOR;
   const brightness = isHex(r.Color) ? r.Brightness ?? 100 : 100;
+  // with the LampArray one list serves both sources: EverHub's effects carry the names of the card's presets
   const effects = r.Available ? Object.keys(EFFECT_ICON) : r.NativeAvailable ? r.NativeEffects || [] : [];
+  const native = r.NativeAvailable ? r.NativeEffects || [] : [];
+  const card = r.Available && sourceOf(current) === 'card';
+  const field = (label, ctl) => ui.set(label, ctl).replace('<div class="set">', `<div class="set${card ? ' cap-muted' : ''}" data-cap-field>`);
   const rows = [];
-  if (r.Available || r.NativeAvailable) rows.push(ui.set(esc(t('cap.light.now')), `<span class="ro" data-cap-current>${esc(lightNow(r))}</span>`));
+  if (r.Available || r.NativeAvailable) rows.push(ui.set(esc(t('cap.light.now')), `<span class="ro" data-cap-current>${esc(lightNow(r))}</span>`).replace('<div class="set">', '<div class="set cap-nowrow">'));
   if (r.Available) {
     rows.push(
-      `<div class="cap-compact-choice">${ui.set(esc(t('cap.light.effect')), ui.select(effects.map((id) => [id, effectName(id)]), effect, t('cap.light.effect'), 'data-cap-effect'))}</div>`,
-      ui.set(esc(t('fx.color')), `${ui.color(color, t('fx.color'), '', 'data-cap-color')}<span class="ro" data-cap-hex>${esc(color)}</span>`),
-      ui.set(esc(t('fx.speed')), ui.slider(1, 100, r.Speed || 50, t('fx.speed'), ' %', 1, 'data-cap-speed')),
-      ui.set(esc(t('light.brightness')), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, 'data-cap-bright'))
+      `<div class="cap-compact-choice" data-cap-for="everhub" ${card ? 'hidden' : ''}>${ui.set(esc(t('light.effect')), ui.select(effects.map((id) => [id, effectName(id)]), effect, t('light.effect'), 'data-cap-effect'))}</div>`,
+      `<div class="cap-compact-choice" data-cap-for="card" ${card ? '' : 'hidden'}>${ui.set(esc(t('light.effect')), ui.select([['', t('cap.light.autonomous')], ...native.map((id) => [id, effectName(id)])], current.mode === 'effect' ? current.effect : '', t('light.effect'), 'data-cap-cardfx'))}</div>`,
+      field(esc(t('fx.color')), `${ui.color(color, t('fx.color'), '', `data-cap-color ${card ? 'disabled' : ''}`)}<span class="ro" data-cap-hex>${esc(color)}</span>`),
+      field(esc(t('fx.speed')), ui.slider(1, 100, r.Speed || 50, t('fx.speed'), ' %', 1, `data-cap-speed ${card ? 'disabled' : ''}`)),
+      field(esc(t('light.brightness')), ui.slider(0, 100, brightness, t('light.brightness'), ' %', 1, `data-cap-bright ${card ? 'disabled' : ''}`))
     );
   }
+  // EverHub or the card: the effects below are the same names either way
+  const source = r.Available ? `<div class="set-list cap-src">${ui.set(esc(t('cap.light.runsIn')), ui.seg([['everhub', 'EverHub'], ['card', t('cap.light.runCard')]], card ? 'card' : 'everhub', t('cap.light.runsIn'), 'data-cap-src'))}</div>
+    <p class="set-note cap-cardnote" data-cap-cardnote ${card ? '' : 'hidden'}>${esc(t('cap.light.cardNote'))}${native.length ? '' : `<br>${esc(t('cap.rgb.noPresets'))}`}</p>` : '';
   const presets = effects.length ? `<div ${r.Available ? 'class="cap-studio-presets"' : ''}>
     <h2 class="section-title cap-h">${esc(t(r.Available ? 'light.effects' : 'cap.light.presets'))}</h2>
-    <div class="cap-tiles" role="radiogroup" aria-label="${esc(t(r.Available ? 'light.effects' : 'cap.light.presets'))}">${effects.map((e) => `<button type="button" class="cap-tile" role="radio" aria-checked="${current.mode === 'static' ? e === 'static' : current.effect === e}" data-cap-fx="${esc(e)}" title="${esc(effectName(e))}">
+    <div class="cap-tiles" role="radiogroup" aria-label="${esc(t(r.Available ? 'light.effects' : 'cap.light.presets'))}">${effects.map((e) => `<button type="button" class="cap-tile" role="radio" aria-checked="${current.mode === 'static' ? e === 'static' : current.effect === e}" data-cap-fx="${esc(e)}" title="${esc(effectName(e))}" ${card && !native.includes(e) ? 'disabled' : ''}>
       <span class="cap-ic">${fxIcon(EFFECT_ICON[e] || e)}</span><span class="cap-tl">${esc(effectName(e))}</span></button>`).join('')}</div>
     ${r.Available ? '' : `<p class="set-note">${esc(t('cap.light.presetsHint'))}</p>`}</div>` : '';
   const hints = (r.Available ? (r.Error ? lightHint('cap.light.failed', r.Error) : '') : lightHint('cap.rgb.noStatic', r.Error)) + (r.NativeAvailable || r.Available ? '' : lightHint('cap.rgb.noPresets', r.NativeError));
-  // with the LampArray the effects above run in EverHub; the card's own presets stay a choice (they keep running without EverHub)
-  const native = r.Available && r.NativeAvailable ? r.NativeEffects || [] : [];
-  const nativeBlock = native.length ? viewDetails(t('cap.light.presets'), `<div class="cap-tiles" role="radiogroup" aria-label="${esc(t('cap.light.presets'))}">${native.map((e) => `<button type="button" class="cap-tile" role="radio" aria-checked="${current.mode === 'effect' && current.effect === e}" data-cap-native="${esc(e)}" title="${esc(effectName(e))}">
-      <span class="cap-ic">${fxIcon(EFFECT_ICON[e] || e)}</span><span class="cap-tl">${esc(effectName(e))}</span></button>`).join('')}</div>
-    <p class="set-note">${esc(t('cap.light.presetsHint'))}</p>`, current.mode === 'effect') : '';
-  const autonomous = r.Available ? viewDetails(t('cap.light.autonomous'),
-    `<div class="actions"><button type="button" class="btn" data-cap-auto aria-pressed="${r.Mode === 'autonomous'}">${esc(t('cap.light.cardEffect'))}</button></div>`) : '';
-  return `<fieldset class="cap-body cap-rgb rgb-controls" data-cap-rgb>${presets}${rows.length ? `<div class="set-list">${rows.join('')}</div>` : ''}${nativeBlock}${autonomous}
-    ${r.Available || effects.length ? `<div class="actions"><button type="button" class="btn primary" data-cap-save disabled>${t('light.save')}</button></div>` : ''}
-    ${hints ? `<div class="cap-hints">${hints}</div>` : ''}</fieldset>`;
+  // a div, not a fieldset: Chromium leaves the rows of the studio grid inside a fieldset without a box (nothing shown)
+  // compact: one column; studio: the effects on the left, the settings as the side card on the right (as on the other
+  // lighting pages), the effect's name on top of it
+  const name = r.Available ? `<div class="fx-head cap-fxhead"><span class="fx-dot"></span><h3 data-cap-fxname>${esc(lightName(current, effect))}</h3></div>` : '';
+  const panel = `<div class="cap-panel">${source}${name}${rows.length ? `<div class="set-list">${rows.join('')}</div>` : ''}
+    ${r.Available || effects.length ? `<div class="actions"><button type="button" class="btn primary" data-cap-save disabled>${t('light.save')}</button></div>` : ''}</div>`;
+  return `<div class="cap-body cap-rgb rgb-controls" data-cap-rgb>${presets}${panel}
+    ${hints ? `<div class="cap-hints">${hints}</div>` : ''}</div>`;
 }
 
 function bindLight(dev, again, saved, preview) {
   const panel = $('[data-cap-rgb]');
-  const effect = $('[data-cap-effect]'), color = $('[data-cap-color]'), bright = $('[data-cap-bright]'), speed = $('[data-cap-speed]');
-  const save = $('[data-cap-save]'), auto = $('[data-cap-auto]'), presets = $$('[data-cap-fx]'), natives = $$('[data-cap-native]');
+  const effect = $('[data-cap-effect]'), preset = $('[data-cap-cardfx]'), color = $('[data-cap-color]'), bright = $('[data-cap-bright]'), speed = $('[data-cap-speed]');
+  const save = $('[data-cap-save]'), src = $('[data-cap-src]'), tiles = $$('[data-cap-fx]');
   if (!save) return;
-  let draft = saved;
+  const presetIds = new Set(preset ? [...preset.options].map((o) => o.value).filter(Boolean) : []);
+  let draft = saved, source = sourceOf(saved);
+  // the last state of each source: switching back shows what was there (unchanged: the saved state, nothing to save)
+  const last = { everhub: sourceOf(saved) === 'everhub' ? saved : null, card: sourceOf(saved) === 'card' ? saved : { mode: 'autonomous' } };
   const showFields = () => {
-    if (!effect) return;
-    speed.closest('.set').hidden = effect.value === 'static';
-    color.closest('.set').hidden = rainbowEffects.has(effect.value);
+    if (!effect) return;   // only the card's presets (no LampArray)
+    const card = source === 'card';
+    speed.closest('.set').hidden = !card && effect.value === 'static';
+    color.closest('.set').hidden = !card && rainbowEffects.has(effect.value);
+    // the card's own effects take no colour, speed or brightness: shown, but greyed and locked
+    $$('[data-cap-field]', panel).forEach((row) => row.classList.toggle('cap-muted', card));
+    [color, speed, bright].forEach((input) => { input.disabled = card; });
+    $$('[data-cap-for]', panel).forEach((el) => { el.hidden = el.dataset.capFor !== source; });
+    $('[data-cap-cardnote]', panel).hidden = !card;
+    tiles.forEach((b) => { b.disabled = card && !presetIds.has(b.dataset.capFx); });
   };
   const update = (body) => {
     draft = body;
+    last[source] = body;
     showFields();
-    auto?.setAttribute('aria-pressed', draft.mode === 'autonomous');
-    // with the LampArray the tiles above are EverHub's effects: a card preset (mode effect) checks none of them
-    const selected = draft.mode === 'static' ? 'static' : effect && draft.mode !== 'animated' ? null : draft.effect;
-    presets.forEach((b) => b.setAttribute('aria-checked', selected === b.dataset.capFx));
-    natives.forEach((b) => b.setAttribute('aria-checked', draft.mode === 'effect' && draft.effect === b.dataset.capNative));
+    const selected = draft.mode === 'static' ? 'static' : draft.mode === 'animated' || draft.mode === 'effect' ? draft.effect : null;
+    tiles.forEach((b) => b.setAttribute('aria-checked', selected === b.dataset.capFx));
+    if (preset && source === 'card') preset.value = draft.mode === 'effect' ? draft.effect : '';
+    const name = $('[data-cap-fxname]', panel);
+    if (name) name.textContent = lightName(draft, effect?.value);
     save.disabled = JSON.stringify(draft) === JSON.stringify(saved);
     preview(draft);
   };
-  const edit = () => {
+  const fromFields = () => {
     $('[data-cap-hex]', panel).textContent = color.value;
     color.parentElement.style.background = color.value;
     const fields = { color: color.value, brightness: +bright.value };
-    update(effect.value === 'static' ? { mode: 'static', ...fields } : { mode: 'animated', ...fields, effect: effect.value, speed: +speed.value });
+    return effect.value === 'static' ? { mode: 'static', ...fields } : { mode: 'animated', ...fields, effect: effect.value, speed: +speed.value };
   };
+  const edit = () => update(fromFields());
   if (effect) {
     effect.addEventListener('change', edit);
     [color, bright, speed].forEach((field) => field.addEventListener('input', edit));
   }
-  auto?.addEventListener('click', () => update({ mode: 'autonomous' }));
-  natives.forEach((b) => b.addEventListener('click', () => update({ mode: 'effect', effect: b.dataset.capNative })));
-  presets.forEach((b) => b.addEventListener('click', () => {
-    if (effect) {
+  preset?.addEventListener('change', () => update(preset.value ? { mode: 'effect', effect: preset.value } : { mode: 'autonomous' }));
+  src?.addEventListener('segchange', (e) => {
+    if (e.detail === source) return;
+    source = e.detail;
+    update(last[source] || fromFields());
+  });
+  tiles.forEach((b) => b.addEventListener('click', () => {
+    if (!effect || source === 'card') update({ mode: 'effect', effect: b.dataset.capFx });
+    else {
       effect.value = b.dataset.capFx;
       edit();
-    } else update({ mode: 'effect', effect: b.dataset.capFx });
+    }
   }));
   save.addEventListener('click', async () => {
-    panel.disabled = true;
+    panel.inert = true;   // the whole panel is locked while the card is written
+    panel.setAttribute('aria-busy', 'true');
     try {
       const request = post('/api/ui/capture/rgb', { deviceId: dev.serial, ...draft });
       if (!await act(request)) {
@@ -502,7 +533,8 @@ function bindLight(dev, again, saved, preview) {
       await refreshDevice(dev.serial);
       if (here(dev)) await again();
     } finally {
-      panel.disabled = false;
+      panel.inert = false;
+      panel.removeAttribute('aria-busy');
     }
   });
   showFields();
@@ -716,7 +748,34 @@ const CSS = `
   .cap-body .set .ctl .btn.small + .btn.small { margin-left: 0; }
   .cap-body .set .ctl { flex-wrap: wrap; }
   .cap-warn { color: var(--warm); }
-  [data-cap-auto][aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hi); border-color: transparent; }
+  .cap-src { margin-bottom: 12px; }
+  .cap-cardnote { margin: -4px 2px 12px; }
+  .cap-rgb .set.cap-muted { opacity: .45; }
+  .cap-fxhead { display: none; }
+  /* studio: the effects on the left, the settings as the side card on the right, like the other lighting pages */
+  .cap-page.rgb-studio .cap-rgb { width: 100%; max-width: 1080px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 40px; align-items: start; }
+  .cap-page.rgb-studio .cap-rgb > .cap-hints { grid-column: 1 / -1; }
+  .cap-page.rgb-studio .cap-tiles { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
+  .cap-page.rgb-studio .cap-panel { position: sticky; top: 16px; margin-top: 22px; display: grid; gap: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 10px; }
+  .cap-page.rgb-studio .cap-fxhead { display: flex; }
+  .cap-page.rgb-studio .cap-fxhead h3 { font-size: 14px; font-weight: 500; }
+  .cap-page.rgb-studio .cap-src, .cap-page.rgb-studio .cap-cardnote, .cap-page.rgb-studio .cap-panel .actions { margin: 0; }
+  .cap-page.rgb-studio .cap-cardnote { padding: 0; font-size: 12px; }
+  .cap-page.rgb-studio .cap-panel .set-list { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .cap-page.rgb-studio .cap-panel .set { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 0; padding: 0; border-radius: 0; background: none; font-size: 13px; }
+  .cap-page.rgb-studio .cap-panel .set[hidden] { display: none; }
+  .cap-page.rgb-studio .cap-panel .set .lbl { color: var(--text-2); }
+  .cap-page.rgb-studio .cap-panel .set .ctl { justify-content: flex-end; }
+  .cap-page.rgb-studio .cap-panel .slider-wrap { width: 150px; }
+  .cap-page.rgb-studio .cap-panel output { width: 40px; text-align: right; font-size: 12.5px; }
+  .cap-page.rgb-studio .cap-panel .cap-nowrow { order: 1; align-items: flex-start; padding-top: 12px; border-top: 1px solid var(--hairline); }
+  .cap-page.rgb-studio .cap-panel .cap-nowrow .ro { text-align: right; }
+  @media (max-width: 1080px) {
+    .cap-page.rgb-studio .cap-rgb { grid-template-columns: minmax(0, 1fr); }
+    .cap-page.rgb-studio .cap-panel { position: static; max-width: 460px; }
+  }
+  .cap-tile:disabled { opacity: .4; cursor: default; }
+  .cap-tile:disabled:hover { background: var(--field); color: inherit; }
   .cap-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 5px; padding: 0 14px 12px; }
   .cap-tile { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 58px; padding: 6px 4px; border: 0; border-radius: 5px; background: var(--field);
     color: var(--text-2); font-family: inherit; font-size: 11px; cursor: pointer; transition: background-color .15s, color .15s; }

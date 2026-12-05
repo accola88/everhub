@@ -233,6 +233,7 @@ const HID = Object.fromEntries([
   ...'123456789'.split('').map((c, i) => [`Numpad${c}`, 89 + i]), ['Numpad0', 98], ['NumpadDecimal', 99], ['IntlBackslash', 100], ['ContextMenu', 101],
   ['ControlLeft', 224], ['ShiftLeft', 225], ['AltLeft', 226], ['MetaLeft', 227], ['ControlRight', 228], ['ShiftRight', 229], ['AltRight', 230], ['MetaRight', 231]
 ]);
+export { HID as HID_USAGE };   // browser key code -> USB HID usage (also the SCUF OMEGA's keyboard assignment)
 // other layouts: the key's label in any of the layout languages (upper case)
 const NAMED = {
   Escape: ['ESC', 'ECHAP'], Tab: ['TAB'], CapsLock: ['CAPS', 'CAPSLOCK', 'MAYUS', 'BLOQ MAYUS', 'VERR MAJ', 'FESTSTELL'], Enter: ['ENTER', 'INVIO', 'ENT', 'ENTRÉE', 'INTRO', 'EINGABE'],

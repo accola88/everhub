@@ -30,11 +30,6 @@ function settings(dev, d) {
   return group(t('ct.vibration'), vibration, t('env.vibHint')) + group(t('om.g.power'), sleep);
 }
 
-export function envisionKeySettings(dev, d) {
-  const html = settings(dev, d);
-  return html ? `<div class="om-keyset">${html}</div>` : '';
-}
-
 export function bindEnvisionSettings(dev, root) {
   $$('[data-sleep], [data-vib]', root).forEach((field) => {
     let saved = field.value;

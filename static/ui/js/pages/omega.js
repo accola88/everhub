@@ -9,8 +9,8 @@ import { fxIcon } from '../fxicons.js';
 import { store, refreshDevice, refreshUiDevices, rerenderNav } from '../app.js';
 import { head } from './device.js';
 import { tbSec, DI } from './keyboard.js';
-import { keySettingsHtml, bindKeySettings, KEYSET_CSS } from './omega-sys.js';
-import { viewSwitchHtml, bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
+import { viewSwitchHtml, bindRgbViewSwitch, bindViewSwitch, isStudioView, viewPicker, viewDetails } from './view-style.js';
+import { renderStudio, stopListening, busy as studioBusy, comboText } from './omega-studio.js';
 import { profileOf, at, header, bindHeader, loadDrawing, placeDrawing, GLYPH, btnName, targetName, startLive, stopLive, psNote, applyLocks, CSS_COMMON } from './omega-common.js';
 
 export const isOmega = (dev, d) => (d?.Template || dev?.template) === 'scufomega.html';
@@ -107,12 +107,10 @@ const AUDIO_TARGETS = [129, 130, 131, 132, 133, 134];
 const assignOf = (d, b) => at(d.KeyAssignments, profileOf(d), b);
 // the controller stores its factory layout as "gamepad target = the button itself": that counts as default
 const isChanged = (b, a) => !!a && !!a.Type && !(a.Type === 1 && a.Target === b);
-const HID = (k) => (k >= 4 && k <= 29 ? String.fromCharCode(61 + k) : k >= 30 && k <= 39 ? String((k - 29) % 10) : k >= 58 && k <= 69 ? `F${k - 57}` : k >= 104 && k <= 115 ? `F${k - 91}` : `#${k}`);
-const MODN = { 224: 'Ctrl', 225: 'Shift', 226: 'Alt', 227: 'Win', 228: 'Ctrl', 229: 'Shift', 230: 'AltGr', 231: 'Win' };
 function assignText(a, b) {
   if (!isChanged(b, a)) return t('om.standard');
   if (a.Type === 1) return targetName(a.Target);
-  if (a.Type === 2) return [...(a.Modifiers || []).filter((m) => m).map((m) => MODN[m] || m), HID(a.Key)].join('+');
+  if (a.Type === 2) return comboText(a);
   if (a.Type === 3) return t('om.macro', { n: (a.Macro || []).length });
   return '?';
 }
@@ -148,33 +146,37 @@ async function renderKeys({ dev, d, again }) {
     + (remap.has(1) || ps ? `<polyline class="om-line${ps ? ' fixed' : ''}" points="${DPAD.a.join(',')} ${DPAD.x},${DPAD.a[1]}"/><polyline class="om-line${ps ? ' fixed' : ''}" points="${DPAD.x},${DPAD.rows[2]} ${DPAD.x},${DPAD.rows[4]}"/>
       ${Object.entries(DPAD.rows).map(([b, y]) => `<polyline class="om-line${remap.has(+b) ? '' : ' fixed'}" data-line="${b}" points="${DPAD.x},${y} ${DPAD.x - 14},${y}"/>`).join('')}` : '');
 
+  const studio = isStudioView();
+  stops.push(stopListening);
   mount(`om-${dev.serial}-keys`, `
-    ${header(dev, d)}
+    ${header(dev, d, true, viewSwitchHtml())}
     <div class="hero om-hero">
       <div class="om-stage om-keys" data-stage style="--om-key-ratio:${vb.w} / ${vb.h}">${svgText || ''}<div class="om-key-labels">${labels}</div></div>
       <span class="hint">${t('om.hint')} ${fixed.length ? `${t('om.hintFixed')} ` : ''}<span class="om-live" data-live-state>${t('om.live.wait')}</span></span>
     </div>
     <div data-tb class="om-tb"></div>
-    ${keySettingsHtml(d)}
-    <style>${CSS_COMMON}${CSS_KEYS}${KEYSET_CSS}</style>`, 'wide kb-page om-page');
+    <style>${CSS_COMMON}${CSS_KEYS}</style>`, 'wide kb-page om-page');
 
   bindHeader(dev, d, again);
-  bindKeySettings(dev, d, again);
+  bindViewSwitch(again);
   applyLocks(d);
   const stage = $('[data-stage]'), svg = placeDrawing(stage, vb);
   svg?.removeAttribute('width');
   svg?.removeAttribute('height');
   svg?.insertAdjacentHTML('beforeend', `<g class="om-lines">${lines}</g>`);
-  const send = async (assignment, button = selBtn) => {
+  // onOk runs once the controller has taken the assignment; a reply after another page was opened draws nothing
+  const send = async (assignment, button = selBtn, onOk) => {
     if (!remap.has(button)) return;
     const ok = await act(post('/api/ui/omega/remap', { deviceId: dev.serial, profile: profileOf(d), button, assignment }), assignment.Type ? t('keys.saved') : t('keys.resetDone'));
-    if (ok) await refreshDevice(dev.serial);
-    again();
+    if (ok) { onOk?.(); await refreshDevice(dev.serial); }
+    if (stage.isConnected) again();
   };
 
   // the dock below, in the line of the keyboard pages: button | function (standard / controller button / audio) | reset, save
   const toolbar = () => {
     const box = $('[data-tb]'); if (!box) return;
+    // "Studio": controller buttons, audio, keyboard keys and macros in the categories of the keyboard and mouse studio (omega-studio.js)
+    if (studio) return renderStudio({ box, d, serial: dev.serial, profile: profileOf(d), sel: selBtn, assign: (b) => assignOf(d, b), isChanged, assignText, send, ps, padTargets, audioTargets: AUDIO_TARGETS, redraw: toolbar });
     const a = selBtn !== null ? assignOf(d, selBtn) : null, changed = selBtn !== null && isChanged(selBtn, a);
     const savedTarget = a && a.Type === 1 ? a.Target : selBtn !== null && selBtn <= 16 ? selBtn : 2;
     const target = ps && !padTargets.includes(savedTarget) ? padTargets[0] : savedTarget;
@@ -217,7 +219,8 @@ async function renderKeys({ dev, d, again }) {
   if (svg) svg.querySelectorAll('.btn').forEach((el) => { const b = +el.dataset.btn; if (!remap.has(b)) el.classList.add('fixed'); else el.addEventListener('click', () => select(b)); });
   $$('button[data-box]').forEach((el) => el.addEventListener('click', () => select(+el.dataset.box)));
   select(selBtn, false);
-  startLive({ stage, svg, serial: dev.serial, onPress: (b) => { if (b !== selBtn) select(b, false); } });
+  // a press on the controller chooses its button, not while this computer's keyboard is being captured or recorded
+  startLive({ stage, svg, serial: dev.serial, onPress: (b) => { if (b !== selBtn && !studioBusy()) select(b, false); } });
 }
 
 const CSS_KEYS = `
