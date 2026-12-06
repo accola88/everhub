@@ -4,7 +4,7 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased
+## 0.6.6 – 2026-12-06 (based on OpenLinkHub 0.9.6)
 
 ### New
 - CORSAIR K100 "Static": a brightness slider under the colour. It darkens the colour itself (the K100 applies its
@@ -19,6 +19,8 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 - Lighting of a hub (iCUE LINK and other cooling hubs): no drawing of the chosen channel's device any more (pump heads,
   XD5); the channels are chosen and coloured in the strip. A device on its own keeps its drawing; the XC7 ELITE LCD shows
   only its front, where its LEDs are.
+- CONTRIBUTING.md is EverHub's own guide (where a change belongs, bug reports, pull requests, licence); OpenLinkHub's
+  guide is kept unchanged in [docs/upstream-CONTRIBUTING.md](docs/upstream-CONTRIBUTING.md).
 
 ### Fixed
 - Keyboards, custom colours: the chosen keys show the colour brightness while its slider moves (before, the drawing
