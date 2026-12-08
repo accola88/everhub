@@ -4,7 +4,7 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased
+## 0.7.0 – 2026-12-08 (based on OpenLinkHub 0.9.6)
 
 ### Security
 - Web pages from other sites can no longer use EverHub through the browser. The interface has no sign-in by default,
