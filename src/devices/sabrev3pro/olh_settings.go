@@ -437,7 +437,8 @@ func (d *Device) SetRippleControl(enabled bool) uint8 {
 
 // SetSleep switches the sleep mode on or off and, when it is on, sets the time until the mouse sleeps (1 to 999
 // minutes; ignored when off). Wireless only. While power saving is on (property 11) the mouse keeps the timeout in
-// another property (55), which is the one written then.
+// another property (55), which is the one written then. A mouse that has the timeout but no switch (property 13) still
+// takes the time; it cannot be switched off then.
 func (d *Device) SetSleep(enabled bool, minutes int) uint8 {
 	if d.Wired {
 		return ResultUnsupported
@@ -446,7 +447,7 @@ func (d *Device) SetSleep(enabled bool, minutes int) uint8 {
 		return d.refuse("sleep time", minutes)
 	}
 	return d.change("the sleep mode", logger.Fields{"enabled": enabled, "minutes": minutes}, false, func(w *settingWriter) error {
-		if err := w.set(propertySleepEnabled, boolValue(enabled)); err != nil {
+		if err := w.set(propertySleepEnabled, boolValue(enabled)); err != nil && (!enabled || !errors.Is(err, errUnsupported)) {
 			return err
 		}
 		if !enabled {

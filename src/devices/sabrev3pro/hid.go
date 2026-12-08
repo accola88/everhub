@@ -25,7 +25,7 @@ type hidConnection struct {
 // specific unit, or leave it empty when only one matching device is connected.
 // The returned driver owns the HID handle and reopens it after polling changes.
 func Open(productID uint16, serial string) (*Driver, error) {
-	if productID != MouseID && productID != ReceiverID {
+	if !supported(productID) {
 		return nil, fmt.Errorf("unsupported SABRE v3 product %04x", productID)
 	}
 	connection := &hidConnection{productID: productID, serial: serial}
@@ -105,7 +105,7 @@ func (d *Driver) pollingCodeAfterReconnect() (int, error) {
 	for time.Now().Before(deadline) {
 		err = d.owned.open()
 		if err == nil {
-			if d.productID == MouseID && time.Since(start) < time.Second &&
+			if IsMouse(d.productID) && time.Since(start) < time.Second &&
 				(d.owned.generation == "" || d.owned.generation == oldGeneration) {
 				_ = d.owned.device.Close()
 				d.owned.device = nil

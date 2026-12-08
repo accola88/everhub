@@ -157,6 +157,7 @@ EverHub adds drivers for these devices:
 | Device | USB id | What EverHub controls |
 | --- | --- | --- |
 | CORSAIR SABRE v3 PRO (ergo) | `1b1c:2b3f` (cable), `1b1c:2b42` (receiver) | DPI stages and their colours, polling rate, lift height, angle snapping, surface preset, motion sync, ripple control, sleep, LED brightness, buttons stored in the mouse, battery |
+| CORSAIR SABRE v3 PRO PureVector (symmetrical) | `1b1c:2b43` (cable), `1b1c:2b42` (receiver) | the same driver as the ergo model (same properties and button files); settings the mouse does not report are hidden. Not tested on this model: reports are welcome |
 | SCUF OMEGA | `1b1c:3a28` (cable), `1b1c:3a29` / `1b1c:3a2a` (receiver) | button remapping (controller buttons, audio, keyboard keys, macros) and profiles, sticks and triggers with calibration, lighting, polling rates, SOCD, touchpad, sleep, receiver pairing, battery |
 | AVerMedia Live Gamer Ultra 2.1 (GC553G2) | `07ca:2553` (card), `07ca:d553` (lighting) | HDMI input, capture format, image controls, EDID, HDR to SDR, audio levels, 4K120/144 mode, lighting effects |
 

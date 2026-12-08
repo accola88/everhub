@@ -4,6 +4,14 @@ The Go package at `src/devices/sabrev3pro` provides an independent Bragi 1.5
 driver for wired USB `2b3f` and receiver `2b42`. The integration into the device
 registry and the UI is described under "OpenLinkHub integration".
 
+The symmetrical SABRE v3 PRO PureVector (wired `2b43`, `sabrev3pro.SymmetricMouseID`)
+uses the same properties and button files and is driven by the same code; upstream's
+`sabrev3proWU` / `slipstreamV2` path is replaced for it (`forkOverrides`). The model a
+mouse reports (property 18) is read once per mouse and only logged. Settings a mouse
+does not report stay hidden (`Settings` fields are nil); a mouse with the sleep timeout
+but without the sleep switch (property 13) still takes the time. Tested on hardware:
+the ergonomic model only.
+
 ## Driver API
 
 Import `OpenLinkHub/src/devices/sabrev3pro` and call

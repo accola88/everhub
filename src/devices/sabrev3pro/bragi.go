@@ -15,10 +15,12 @@ import (
 )
 
 const (
-	VendorID   uint16 = 0x1b1c
-	MouseID    uint16 = 0x2b3f
-	ReceiverID uint16 = 0x2b42
-	Interface         = 1
+	VendorID uint16 = 0x1b1c
+	MouseID  uint16 = 0x2b3f // SABRE v3 PRO PureVector Ultralight Ergo on its cable
+	// SymmetricMouseID is the symmetrical SABRE v3 PRO PureVector on its cable: the same properties and button files
+	SymmetricMouseID uint16 = 0x2b43
+	ReceiverID       uint16 = 0x2b42
+	Interface               = 1
 
 	reportSize      = 64
 	responseTimeout = 2 * time.Second
@@ -33,6 +35,7 @@ const (
 	propertyDPIEnabled  = 31
 	propertyRadioSlots  = 54
 	propertyVersion     = 261
+	propertyProductID   = 18 // the model a mouse reports (also behind the receiver)
 )
 
 // Transport is the command interface on a SABRE v3 mouse or receiver.
@@ -49,6 +52,7 @@ type Info struct {
 }
 
 type MouseInfo struct {
+	ProductID       uint16 // the model the mouse reports (MouseID, SymmetricMouseID ...), 0 when it does not tell
 	Firmware        string
 	BatteryPermille *uint32
 	DPI             [6]uint32
@@ -72,7 +76,7 @@ func ReadLive(device Transport, productID uint16) (live Live, err error) {
 	if device == nil {
 		return live, errors.New("missing HID transport")
 	}
-	if productID != MouseID && productID != ReceiverID {
+	if !supported(productID) {
 		return live, fmt.Errorf("unsupported SABRE v3 product %04x", productID)
 	}
 	var address byte
@@ -108,10 +112,10 @@ func ReadLink(device Transport, productID uint16) (linked bool, err error) {
 	if device == nil {
 		return false, errors.New("missing HID transport")
 	}
-	switch productID {
-	case MouseID:
+	switch {
+	case IsMouse(productID):
 		return true, nil
-	case ReceiverID:
+	case productID == ReceiverID:
 		address, err := readRadioAddress(device)
 		return err == nil && address != 0, err
 	}
@@ -142,10 +146,15 @@ func readBattery(device Transport, address, session byte) (uint32, error) {
 // ReadInfo requests the current device information and closes its Bragi session.
 // The caller must own the transport exclusively for the duration of this call.
 func ReadInfo(device Transport, productID uint16) (info Info, err error) {
+	return readInfoWith(device, productID, false)
+}
+
+// readInfoWith is ReadInfo that also asks the mouse for its model (one exchange more; the driver asks once per mouse)
+func readInfoWith(device Transport, productID uint16, model bool) (info Info, err error) {
 	if device == nil {
 		return info, errors.New("missing HID transport")
 	}
-	if productID != MouseID && productID != ReceiverID {
+	if !supported(productID) {
 		return info, fmt.Errorf("unsupported SABRE v3 product %04x", productID)
 	}
 
@@ -159,7 +168,7 @@ func ReadInfo(device Transport, productID uint16) (info Info, err error) {
 			address, err = radioAddress(device, session)
 			return err
 		}
-		info.Mouse, err = readMouseInfo(device, 0, session, info.Firmware, false)
+		info.Mouse, err = readMouseInfo(device, 0, session, info.Firmware, false, model)
 		return err
 	})
 	if err != nil || address == 0 {
@@ -170,7 +179,7 @@ func ReadInfo(device Transport, productID uint16) (info Info, err error) {
 		if err != nil {
 			return err
 		}
-		info.Mouse, err = readMouseInfo(device, address, session, firmwareVersion(firmware), true)
+		info.Mouse, err = readMouseInfo(device, address, session, firmwareVersion(firmware), true, model)
 		return err
 	})
 	return info, err
@@ -203,7 +212,7 @@ func readInfo(device Transport, session byte) (info Info, err error) {
 	return info, nil
 }
 
-func readMouseInfo(device Transport, address, session byte, firmware string, wireless bool) (*MouseInfo, error) {
+func readMouseInfo(device Transport, address, session byte, firmware string, wireless, model bool) (*MouseInfo, error) {
 	mouse := &MouseInfo{Firmware: firmware}
 	if wireless {
 		level, err := readBattery(device, address, session)
@@ -229,7 +238,37 @@ func readMouseInfo(device Transport, address, session byte, firmware string, wir
 		return nil, err
 	}
 	mouse.DPIEnableMask = binary.LittleEndian.Uint32(enabled)
+	if !model {
+		return mouse, nil
+	}
+	// the model is optional: a mouse that does not report it is driven the same way
+	if pid, err := readProperty(device, address, session, propertyProductID); err == nil {
+		mouse.ProductID = uint16(binary.LittleEndian.Uint32(pid))
+	} else if !isReplyStatus(err) {
+		return nil, err
+	}
 	return mouse, nil
+}
+
+// IsMouse tells whether a USB product id is a SABRE v3 PRO this driver takes on the cable
+func IsMouse(productID uint16) bool {
+	return productID == MouseID || productID == SymmetricMouseID
+}
+
+// supported tells whether the driver takes a USB product id: a mouse on its cable or the receiver
+func supported(productID uint16) bool {
+	return IsMouse(productID) || productID == ReceiverID
+}
+
+// modelName is the name of a model for the log (the pages show the product name of the registration)
+func modelName(productID uint16) string {
+	switch productID {
+	case MouseID:
+		return "SABRE v3 PRO PureVector Ultralight Ergo"
+	case SymmetricMouseID:
+		return "SABRE v3 PRO PureVector (symmetrical)"
+	}
+	return fmt.Sprintf("unknown SABRE v3 model %04x", productID)
 }
 
 func withSession(device Transport, address byte, run func(byte) error) (err error) {

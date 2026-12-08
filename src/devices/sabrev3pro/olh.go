@@ -15,6 +15,7 @@ import (
 	"OpenLinkHub/src/logger"
 	"OpenLinkHub/src/stats"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -88,6 +89,7 @@ type Device struct {
 	reads                pollState // which read the next monitor tick does; wired mouse only (guarded by mutex)
 	readErrors           errorLog  // failing reads of the wired mouse: logged once per streak
 	settingsErrors       errorLog  // failing reads of the settings: logged once per streak
+	model                uint16    // the model the mouse reported last (logged when it changes; guarded by mutex)
 }
 
 // Receiver is the wireless receiver
@@ -177,6 +179,10 @@ func (d *Device) apply(m *MouseInfo, pollingHz int, receiverFirmware string) {
 	defer d.reportBattery() // after the lock below is released
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	if m.ProductID != 0 && m.ProductID != d.model {
+		d.model = m.ProductID
+		logEvent("info", logger.Fields{"serial": d.Serial, "model": fmt.Sprintf("%04x", m.ProductID)}, "SABRE v3 PRO: mouse model "+modelName(m.ProductID))
+	}
 	d.Firmware = m.Firmware
 	d.ReceiverFirmware = receiverFirmware
 	d.PollingRate = pollingHz
@@ -261,20 +267,22 @@ func deviceSerial(src serialSource, productId uint16) string {
 	return serial
 }
 
-// InitWired initialises a mouse on the USB cable (2b3f). The key is the hidraw path (see deviceSerial) and not used.
+// InitWired initialises a mouse on the USB cable (2b3f, or the symmetrical 2b43). The key is the hidraw path (see
+// deviceSerial) and not used.
 func InitWired(vendorId, productId uint16, _, path string) *common.Device {
 	dev, err := hid.OpenPath(path)
 	if err != nil {
 		logEvent("error", logger.Fields{"error": err, "vendorId": vendorId, "productId": productId}, "Unable to open HID device")
 		return nil
 	}
-	driver, err := New(retryTransport{dev}, MouseID)
+	driver, err := New(retryTransport{dev}, productId)
 	if err != nil {
 		logEvent("error", logger.Fields{"error": err, "vendorId": vendorId, "productId": productId}, "Unable to start the SABRE v3 PRO driver")
 		_ = dev.Close()
 		return nil
 	}
 	d := newMouse(deviceSerial(dev, productId), true)
+	d.ProductId, d.instance.ProductId = productId, productId
 	d.driver, d.dev = driver, dev
 	d.refresh()
 	d.loadButtons()

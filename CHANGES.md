@@ -21,9 +21,20 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 - A restored backup no longer brings executable files or files writable by other users into the data folder (files keep
   at most `rw-r--r--`).
 
+### Changed
+- CORSAIR SABRE v3 PRO PureVector, the symmetrical model (cable `2b43`, and behind the `2b42` receiver): EverHub's own
+  SABRE driver now drives it as well, as it does the Ergo model (buttons stored in the mouse, device settings, battery),
+  instead of OpenLinkHub's driver on the cable. Both models have the same properties and button files; the driver
+  asks the mouse for its model once and shows only the settings it reports. Not tested on that model.
+- SABRE v3 PRO sleep setting: a mouse that has the sleep time but no on/off switch still takes the time (before, the
+  whole change was refused).
+
 ### Fixed
 - Fan curves with the sensor "external executable": the program is stopped after 2 seconds and the reading counts as
   missing. Before, a program that hung stopped the fan control of its device, and the fans stayed at their last speed.
+- CORSAIR SABRE v3 PRO: Steam and games no longer list the mouse as a game controller. One interface of the receiver
+  declares joystick axes, so udev marked it as a joystick; EverHub's udev rules take that mark away, also for the mouse
+  on its cable (the mouse keeps working as before). Takes effect after the next update and a reconnect of the receiver.
 - iCUE LINK hub: an answer of the hub that is shorter than its header says (a faulty hub, a failed read) no longer ends
   the whole service with all other devices; the device list is read up to the end of the answer.
 

@@ -203,4 +203,8 @@ SUBSYSTEMS=="usb", ATTRS{idVendor}=="07ca", ATTRS{idProduct}=="d553", MODE="0660
 # ... and the command channel of the card, which is reached through the USB device node (usbfs). Only the device node
 # itself: the video and sound nodes of the card below it stay with the desktop user (capture programs).
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="07ca", ATTR{idProduct}=="2553", MODE="0660", OWNER="openlinkhub"
+# CORSAIR SABRE v3 PRO (receiver 2b42, cables 2b3f and 2b43): one HID interface of the mouse declares joystick axes,
+# so udev marks it as a joystick and Steam and SDL games list the mouse as a game controller. It is none: the mark is
+# taken away.
+SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="2b42|2b3f|2b43", ENV{ID_INPUT_JOYSTICK}=""
 KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput", OWNER="openlinkhub"

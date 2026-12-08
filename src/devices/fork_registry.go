@@ -19,8 +19,9 @@ var forkProducts = map[uint16]Product{
 	14889: {0, 0xff42, "SCUF OMEGA WIRELESS RECEIVER", nil, scufomega.InitReceiver}, // receiver, no controller linked
 	14890: {0, 0xff42, "SCUF OMEGA WIRELESS RECEIVER", nil, scufomega.InitReceiver}, // receiver, controller linked (PC mode)
 
-	// SABRE v3 PRO (ergonomic, 2b3f) and its receiver (2b42): Bragi 1.5 command channel on interface 1
+	// SABRE v3 PRO (ergonomic, 2b3f; symmetrical, 2b43) and their receiver (2b42): Bragi 1.5 command channel on interface 1
 	11071: {1, 0, "CORSAIR SABRE v3 PRO", sabrev3pro.InitWired, nil},                          // cable (2b3f)
+	11075: {1, 0, "CORSAIR SABRE v3 PRO", sabrev3pro.InitWired, nil},                          // cable, symmetrical (2b43)
 	11074: {1, 0, "CORSAIR SABRE v3 PRO WIRELESS USB Receiver", nil, sabrev3pro.InitReceiver}, // receiver (2b42)
 
 	// AVerMedia Live Gamer Ultra 2.1 (GC553G2): registered through its lighting function (07ca:d553, HID LampArray,
@@ -33,6 +34,9 @@ var forkOverrides = map[uint16]string{
 	// upstream drives the 2b42 receiver as a generic Slipstream receiver; the fork's driver also configures the
 	// ergonomic SABRE v3 PRO behind it (onboard buttons, DPI stages, settings) and is tested on that hardware
 	11074: "SABRE v3 PRO receiver: fork driver instead of slipstreamV2",
+	// the symmetrical SABRE v3 PRO PureVector has the properties and button files of the ergonomic one: the fork's driver
+	// (stored button assignments, device settings) instead of upstream's sabrev3proWU, as behind the receiver
+	11075: "SABRE v3 PRO symmetrical on its cable: fork driver instead of sabrev3proWU",
 }
 
 // upstreamProducts keeps the ids upstream registers, before the fork's entries are added (for the test)

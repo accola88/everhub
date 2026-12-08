@@ -26,10 +26,11 @@ type Driver struct {
 	transport Transport
 	productID uint16
 	owned     *hidConnection
+	modelRead bool // the model of the current mouse was asked (guarded by mu)
 }
 
 func New(transport Transport, productID uint16) (*Driver, error) {
-	if productID != MouseID && productID != ReceiverID {
+	if !supported(productID) {
 		return nil, fmt.Errorf("unsupported SABRE v3 product %04x", productID)
 	}
 	if transport == nil {
@@ -38,10 +39,16 @@ func New(transport Transport, productID uint16) (*Driver, error) {
 	return &Driver{transport: transport, productID: productID}, nil
 }
 
+// ReadInfo reads the device information. The model of a mouse is asked once, when it appears (again after it was gone
+// from the receiver, another mouse may have been paired).
 func (d *Driver) ReadInfo() (Info, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return ReadInfo(d.transport, d.productID)
+	info, err := readInfoWith(d.transport, d.productID, !d.modelRead)
+	if err == nil {
+		d.modelRead = info.Mouse != nil
+	}
+	return info, err
 }
 
 // ReadLive reads what changes on its own (active DPI stage, battery) and whether the mouse is linked: the monitor's
@@ -98,7 +105,7 @@ func (d *Driver) SetPollingRate(hz int) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	previous, attempted, err := d.setPollingCode(code)
-	if !attempted || d.owned == nil || (err == nil && d.productID != MouseID) {
+	if !attempted || d.owned == nil || (err == nil && !IsMouse(d.productID)) {
 		return err
 	}
 	actual, reconnectErr := d.pollingCodeAfterReconnect()
@@ -115,7 +122,7 @@ func (d *Driver) SetPollingRate(hz int) error {
 	// The wired mouse can disconnect before committing the write. Retry
 	// once, and only after confirming the setting is still the old one.
 	_, attempted, retryErr := d.setPollingCode(code)
-	if !attempted || (retryErr == nil && d.productID != MouseID) {
+	if !attempted || (retryErr == nil && !IsMouse(d.productID)) {
 		return retryErr
 	}
 	actual, reconnectErr = d.pollingCodeAfterReconnect()

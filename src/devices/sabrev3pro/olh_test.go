@@ -32,6 +32,8 @@ type bragiEmu struct {
 	// muted: addresses that do not answer (an asleep mouse behind the receiver): the request is taken, no reply comes
 	muted    map[byte]bool
 	timedOut bool
+	// reads: property reads per address and property (the model is asked once per mouse)
+	reads map[byte]map[uint16]int
 }
 
 // factoryFiles: the files of a SABRE v3 PRO in factory state (see docs/devices/sabrev3pro/factory-files.txt): one byte
@@ -59,7 +61,7 @@ func newEmu(receiver bool) *bragiEmu {
 		propertyVersion: 0x0501, propertyFirmware: 0x00020301, propertyPollingRate: 4, propertyOperatingMode: selfOperated,
 		propertyFirstDPI: 400, propertyFirstDPI + 1: 800, propertyFirstDPI + 2: 1600, propertyFirstDPI + 3: 3200,
 		propertyFirstDPI + 4: 6400, propertyFirstDPI + 5: 200, propertyActiveDPI: 1, propertyDPIEnabled: 0b10111 | 1<<31,
-		propertyBattery: 873,
+		propertyBattery: 873, propertyProductID: uint32(MouseID),
 		// device settings: medium lift, angle snapping off at 45 degrees, calibrated surface, motion sync on, ripple
 		// control off, sleep on after 10 minutes (5 while power saving, which is off), full brightness, stage colours,
 		// PureVector calibration on stage 3
@@ -104,6 +106,13 @@ func (e *bragiEmu) Write(req []byte) (int, error) {
 			resp[9] = e.session
 		}
 	case getProperty:
+		if e.reads == nil {
+			e.reads = map[byte]map[uint16]int{}
+		}
+		if e.reads[address] == nil {
+			e.reads[address] = map[uint16]int{}
+		}
+		e.reads[address][binary.LittleEndian.Uint16(req[5:7])]++
 		value, ok := props[binary.LittleEndian.Uint16(req[5:7])]
 		if !ok {
 			resp[4] = 5 // unknown property
