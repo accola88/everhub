@@ -600,7 +600,7 @@ func unzipFile(src, dest string) error {
 			return fmt.Errorf("unable to create directory for %s: %w", cleanName, err)
 		}
 
-		perm := f.Mode().Perm()
+		perm := f.Mode().Perm() & 0o644 // EverHub: never executable or writable by others (fork_restore_test.go)
 		if perm == 0 {
 			perm = 0o600
 		}

@@ -97,6 +97,14 @@ func TestOtherMethodsReachTheRoutes(t *testing.T) {
 	}
 }
 
+// localRequest is a request as the service gets it from the browser on the same computer (Host 127.0.0.1:27003; httptest's
+// default example.com is a name the request guard refuses, fork_request_guard.go)
+func localRequest(method, target string) *http.Request {
+	req := httptest.NewRequest(method, target, nil)
+	req.Host = "127.0.0.1:27003"
+	return req
+}
+
 // The routes of the server as they are built (setRoutes with the hook): "/" and every classic page lead to the modern UI,
 // the modern UI, the files, the API and the kiosk page are served
 func TestSetRoutesLeadsClassicPagesToModernUi(t *testing.T) {
@@ -114,7 +122,7 @@ func TestSetRoutesLeadsClassicPagesToModernUi(t *testing.T) {
 		"/xeneon":                        http.StatusInternalServerError, // the kiosk handler answers (no XENEON EDGE here), the redirect does not
 	} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		h.ServeHTTP(rec, localRequest(http.MethodGet, target))
 		if rec.Code != want {
 			t.Errorf("GET %s: %d, want %d", target, rec.Code, want)
 		}
@@ -128,14 +136,14 @@ func TestSetRoutesLeadsClassicPagesToModernUi(t *testing.T) {
 
 	// the old address of a device page goes to the device in the modern UI
 	rec0 := httptest.NewRecorder()
-	h.ServeHTTP(rec0, httptest.NewRequest(http.MethodGet, "/device/ABC123", nil))
+	h.ServeHTTP(rec0, localRequest(http.MethodGet, "/device/ABC123"))
 	if rec0.Code != http.StatusFound || rec0.Header().Get("Location") != "/ui/#/d/ABC123" {
 		t.Errorf("GET /device/ABC123: %d, Location %q, want 302 /ui/#/d/ABC123", rec0.Code, rec0.Header().Get("Location"))
 	}
 
 	// a page is not served to other methods either: still "method not allowed", not a redirect
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/settings", nil))
+	h.ServeHTTP(rec, localRequest(http.MethodPost, "/settings"))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST /settings: %d, want 405", rec.Code)
 	}

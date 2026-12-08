@@ -253,6 +253,7 @@ type Device struct {
 	identifyWrite          func(frame []byte)
 	speedCommandLock       sync.Mutex
 	speedWriter            func(buffer []byte) []byte
+	hubReader              func(endpoint []byte) []byte // EverHub: replaces read/readDeviceData in tests (fork_hub_bounds.go)
 	deviceLock             sync.Mutex
 	lcdDevices             map[string]*LCD
 	LinkAdapter            []LinkAdapter
@@ -3964,15 +3965,24 @@ func (d *Device) getDevices() int {
 		logger.Log(logger.Fields{"serial": d.Serial, "data": fmt.Sprintf("% 2x", response)}).Info("getDevices()")
 	}
 
+	if !d.payloadHas(response, 7, "getDevices") { // EverHub: a short answer must not end the service (fork_hub_bounds.go)
+		response = make([]byte, 7)
+	}
 	channels := response[6]
 	data := response[7:]
 	position := 0
 	duoPort := 1
 	for i := 1; i <= int(channels); i++ {
+		if !d.payloadHas(data, position+8, "getDevices") { // EverHub
+			break
+		}
 		deviceIdLen := data[position+7]
 		if deviceIdLen == 0 {
 			position += 8
 			continue
+		}
+		if !d.payloadHas(data, position+8+int(deviceIdLen), "getDevices") { // EverHub
+			break
 		}
 		deviceTypeModel := data[position : position+8]
 		if deviceTypeModel[2] == 6 || deviceTypeModel[2] == 14 {
@@ -5239,6 +5249,9 @@ func (d *Device) setSoftwareMode() {
 // getLedDevices will get all connected LED data
 func (d *Device) getLedDevices() {
 	buf := d.read(modeGetLeds, nil, false, v2)
+	if !d.payloadHas(buf, 7, "getLedDevices") { // EverHub: a short answer must not end the service (fork_hub_bounds.go)
+		return
+	}
 	channels := buf[6]
 	data := buf[7:]
 
@@ -5247,6 +5260,9 @@ func (d *Device) getLedDevices() {
 	}
 
 	for i := 1; i <= int(channels); i++ {
+		if !d.payloadHas(data, i*4+4, "getLedDevices") { // EverHub
+			break
+		}
 		var numLEDs uint16 = 0
 		connected := binary.LittleEndian.Uint16(data[i*4:i*4+2]) == 2
 		if connected {
@@ -5276,6 +5292,9 @@ func (d *Device) getLedDevices() {
 // getLedDeviceTypes will fetch each connected device command code for LED activation
 func (d *Device) getLedDeviceTypes() {
 	buffer := d.readDeviceData(cmdDeviceCommandCodes)
+	if !d.payloadHas(buffer, 7, "getLedDeviceTypes") { // EverHub: a short answer must not end the service (fork_hub_bounds.go)
+		buffer = make([]byte, 7)
+	}
 	d.LedDeviceTypes = buffer[7:]
 	d.LedDeviceTypeLength = buffer[6]
 
@@ -5283,12 +5302,15 @@ func (d *Device) getLedDeviceTypes() {
 	var leds []byte
 
 	// We have data
-	if buffer[2] == 0x08 {
+	if d.payloadHas(buffer, 8, "getLedDeviceTypes") && buffer[2] == 0x08 { // EverHub: length check
 		leds = append(leds, buffer[6:8]...)
 		data := buffer[8:]
 
 		packetLen := (buffer[6] * 2) - 1
 		for i := 0; i < int(packetLen); i++ {
+			if !d.payloadHas(data, i+1, "getLedDeviceTypes") { // EverHub
+				break
+			}
 			leds = append(leds, data[i])
 		}
 	}
@@ -5355,6 +5377,9 @@ func (d *Device) getDeviceFirmware() {
 
 // read will read data from a device and return data as a byte array
 func (d *Device) read(endpoint, bufferType []byte, psu bool, v2 byte) []byte {
+	if d.hubReader != nil {
+		return d.hubReader(endpoint)
+	}
 	d.deviceLock.Lock()
 	defer d.deviceLock.Unlock()
 
@@ -5392,6 +5417,9 @@ func (d *Device) read(endpoint, bufferType []byte, psu bool, v2 byte) []byte {
 
 // readDeviceData will read data from a device and return data as a byte array
 func (d *Device) readDeviceData(endpoint []byte) []byte {
+	if d.hubReader != nil {
+		return d.hubReader(endpoint)
+	}
 	d.deviceLock.Lock()
 	defer d.deviceLock.Unlock()
 

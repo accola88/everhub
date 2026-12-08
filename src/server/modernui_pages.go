@@ -71,11 +71,12 @@ func redirectClassicPages(next http.Handler) http.Handler {
 }
 
 // modernUiPagesOnly is the one hook in setRoutes: the pages exist only with the web frontend enabled (config Frontend),
-// without it there is nothing to redirect to either. It also wraps every route in trackUiActivity (modernui_active.go).
+// without it there is nothing to redirect to either. It also wraps every route in trackUiActivity (modernui_active.go)
+// and, outermost, in refuseForeignRequests (fork_request_guard.go), which applies with and without the frontend.
 func modernUiPagesOnly(next http.Handler) http.Handler {
 	next = trackUiActivity(next) // also without the frontend: the API is served either way
-	if !config.GetConfig().Frontend {
-		return next
+	if config.GetConfig().Frontend {
+		next = redirectClassicPages(next)
 	}
-	return redirectClassicPages(next)
+	return refuseForeignRequests(next)
 }

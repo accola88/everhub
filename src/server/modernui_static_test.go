@@ -22,7 +22,7 @@ func TestModernUiFilesAreNotKeptStale(t *testing.T) {
 		"/static/css/themes/default.css":      "",
 	} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		h.ServeHTTP(rec, localRequest(http.MethodGet, target))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s: %d", target, rec.Code)
 		}
@@ -32,8 +32,8 @@ func TestModernUiFilesAreNotKeptStale(t *testing.T) {
 	}
 	// a second request with the date the file has: 304 without a body
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/ui/app.css", nil))
-	req := httptest.NewRequest(http.MethodGet, "/static/ui/app.css", nil)
+	h.ServeHTTP(rec, localRequest(http.MethodGet, "/static/ui/app.css"))
+	req := localRequest(http.MethodGet, "/static/ui/app.css")
 	req.Header.Set("If-Modified-Since", rec.Header().Get("Last-Modified"))
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req)

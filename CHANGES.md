@@ -4,6 +4,29 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+### Security
+- Web pages from other sites can no longer use EverHub through the browser. The interface has no sign-in by default,
+  and a page open in a browser on the same computer could send it requests a browser lets through without asking
+  (text or form uploads): change fan curves, replace all settings with an uploaded backup, put a file into the data
+  folder and name it as the program of a curve's "external executable" sensor, or press media keys (`/api/media`).
+  Through DNS rebinding (a foreign name that resolves to 127.0.0.1) it could also read the answers. EverHub now refuses
+  a request a browser marks as coming from another site (a link to a page of EverHub still opens it), a
+  change whose `Origin` is not the address it was sent to, and every request with a host name it does not answer to.
+  Allowed names are IP addresses, `localhost`, the computer's name (also with `.local`) and the host of the sign-in
+  address; other names (a reverse proxy, a name in the local network) go into the environment variable
+  `EVERHUB_ALLOWED_HOSTS` (comma separated, `*` turns the name check off). Programs that are not browsers (scripts,
+  the tray, Home Assistant) are not affected.
+- A restored backup no longer brings executable files or files writable by other users into the data folder (files keep
+  at most `rw-r--r--`).
+
+### Fixed
+- Fan curves with the sensor "external executable": the program is stopped after 2 seconds and the reading counts as
+  missing. Before, a program that hung stopped the fan control of its device, and the fans stayed at their last speed.
+- iCUE LINK hub: an answer of the hub that is shorter than its header says (a faulty hub, a failed read) no longer ends
+  the whole service with all other devices; the device list is read up to the end of the answer.
+
 ## 0.6.6 – 2026-12-06 (based on OpenLinkHub 0.9.6)
 
 ### New

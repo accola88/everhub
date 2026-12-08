@@ -212,6 +212,19 @@ Details: [packaging/linux/README.md](packaging/linux/README.md). The scripts `in
 `remote-install.sh` in the root of this repository are OpenLinkHub's, kept unchanged: they install OpenLinkHub, not
 EverHub.
 
+## Opening EverHub under another name
+
+EverHub refuses requests that other web pages make through your browser, and it answers only to IP addresses,
+`localhost` and the name of the computer (also with `.local`). If you open it under another name, for example through a
+reverse proxy or a name in your local network, add that name to the environment variable `EVERHUB_ALLOWED_HOSTS` of the
+service (several names separated by commas): `sudo systemctl edit everhub` (Arch package) or
+`systemctl --user edit everhub` (download), then
+
+    [Service]
+    Environment=EVERHUB_ALLOWED_HOSTS=hub.example.lan
+
+and restart the service. Scripts and other programs that are not browsers are not affected.
+
 ## Build from source
 
 Requirements: Go 1.26 or newer, a C compiler, `pkg-config`, and the development files of `libpipewire-0.3` and

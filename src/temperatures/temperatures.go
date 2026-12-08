@@ -1022,7 +1022,8 @@ func GetHwMonTemperature(hwmonDevice string) float32 {
 
 // GetExternalBinaryTemperature will return temperature of external binary
 func GetExternalBinaryTemperature(filePath string) float32 {
-	cmd := exec.Command(filePath)
+	cmd, cancel := externalSensorCommand(filePath) // EverHub: time limit (fork_external_sensor.go)
+	defer cancel()
 	output, err := cmd.Output()
 	if err != nil {
 		return 0
