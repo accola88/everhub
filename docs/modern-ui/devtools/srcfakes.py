@@ -15,7 +15,7 @@ PHASE5 = {
     'mm700': 'accessory', 'mm800': 'accessory', 'st100': 'accessory',
     'scufenvisionproW': 'controller', 'scufenvisionproWU': 'controller', 'scufenvisionproV2W': 'controller', 'scufenvisionproV2WU': 'controller',
     'nexus': 'display', 'xeneonedge': 'display',
-    'hs80maxW': 'headset', 'hs80rgb': 'headset', 'hs80rgbW': 'headset', 'hs80rgbWU': 'headset', 'virtuosomaxW': 'headset', 'virtuosorgbXTW': 'headset',
+    'hs80maxW': 'headset', 'hs80maxV2W': 'headset', 'hs80rgb': 'headset', 'hs80rgbW': 'headset', 'hs80rgbWU': 'headset', 'virtuosomaxW': 'headset', 'virtuosorgbXTW': 'headset',
     'virtuosorgbXTWU': 'headset', 'virtuosoSEW': 'headset', 'virtuosoSEWU': 'headset', 'virtuosoW': 'headset', 'virtuosoWU': 'headset', 'voideliteW': 'headset', 'voidV2W': 'headset',
 }
 

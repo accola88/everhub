@@ -76,6 +76,7 @@ Checks that exist for this (all of them found something or proved nothing was ne
 | `.github/workflows/docker-publish.yml` | the job runs in upstream's repository only (`if: github.repository == …`): its image is OpenLinkHub's Dockerfile (old interface, no version), which pushed an image for every `everhub-*` tag before |
 | `README.md` | the EverHub README. Upstream's README is kept unchanged as `docs/upstream-README.md` (credit and history); on a merge conflict keep ours and refresh that copy |
 | `CONTRIBUTING.md` | EverHub's contribution guide. Upstream's is kept unchanged as `docs/upstream-CONTRIBUTING.md`; on a merge conflict keep ours and refresh that copy (`git show upstream/main:CONTRIBUTING.md > docs/upstream-CONTRIBUTING.md`) |
+| `database/keyboard/k70rgb-de.json` | label typo: the key between T and U is `Z` (upstream names it `Y`, so the German layout had two Y). When upstream fixes it, the fork's change goes away in the merge |
 | `.gitignore` | development tool output |
 
 `database/language/*.json` are exactly upstream's files (`git diff upstream/main -- database/language` is empty).

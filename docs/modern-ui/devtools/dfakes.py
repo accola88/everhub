@@ -1,5 +1,5 @@
 """Fake wireless receivers (dongles) for the devserver (DEVFAKES=1): one per driver that has `PairedDevices`
-(slipstream, slipstreamV2, headsetdongle, hs80maxdongle, k65plusWdongle, sabrev2prodongle, scufdongle, scufdongleV2,
+(slipstream, slipstreamV2, headsetdongle, hs80maxdongle, hs80maxV2dongle, k65plusWdongle, sabrev2prodongle, scufdongle, scufdongleV2,
 virtuosomaxdongle, voidelitedongle, voidV2dongle, darkcorergbsesongle), serial dg-<driver>.
 
 Same idea as srcfakes.py, everything from the driver's Go source:
@@ -16,7 +16,7 @@ import os, re
 from mfakes import block, scalar, struct_fields
 from srcfakes import build_one
 
-DONGLES = ['slipstream', 'slipstreamV2', 'headsetdongle', 'hs80maxdongle', 'k65plusWdongle', 'sabrev2prodongle',
+DONGLES = ['slipstream', 'slipstreamV2', 'headsetdongle', 'hs80maxdongle', 'hs80maxV2dongle', 'k65plusWdongle', 'sabrev2prodongle',
            'scufdongle', 'scufdongleV2', 'virtuosomaxdongle', 'voidelitedongle', 'voidV2dongle', 'darkcorergbsesongle']
 NO_PAIRED = {'slipstreamV2'}       # empty state
 VENDOR = 6940                      # Corsair
