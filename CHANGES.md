@@ -10,6 +10,11 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 - From OpenLinkHub: K70 RGB (`1b13`) and HS80 MAX V2 WIRELESS (`2a1a`), shown on the K70 LUX drawing (same layout) and
   the HS80 drawing (same shape); macro repeat for the K55 PRO XT; the uhwmon integration (temperatures and fan speeds in
   `sensors` and the KDE system monitor, with upstream's own kernel module; off by default).
+- Battery in the taskbar: wireless mice, headsets and controllers appear with their battery in the battery indicator of
+  the desktop (KDE Plasma, GNOME), through OpenLinkHub's battery integration. EverHub has it on by default, with a
+  switch in the settings (General → Desktop). The package and the download installation give EverHub `/dev/uhid` and
+  load the kernel module `uhid`. The virtual battery devices are not used as an extra mouse, keyboard or controller:
+  Steam and games do not list them.
 
 ### Changed
 - K70 LUX, K70 LUX RGB and K70 RGB RAPIDFIRE: the top edge of the drawing now looks like the keyboard's (no buttons at

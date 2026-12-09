@@ -4,7 +4,7 @@
 #   packaging/linux/build-release.sh
 #
 # Result in packaging/linux/out/ (ignored by git):
-#   everhub-<version>-linux-x86_64.tar.gz   one folder everhub/ with the program, static/, web/, database/, the udev rules,
+#   everhub-<version>-linux-x86_64.tar.gz   one folder everhub/ with the program, static/, web/, database/, the udev rules (99-everhub.rules, 72-everhub-battery.rules),
 #                                           the user units and install.sh / uninstall.sh
 #   SHA256SUMS                              its checksum (the one-line installer checks it)
 #
@@ -86,6 +86,7 @@ sed 's/OWNER="openlinkhub"/GROUP="everhub"/' "$SRC/99-openlinkhub.rules" > "$PKG
 if grep -qi 'openlinkhub' "$PKG/99-everhub.rules" || ! grep -q 'GROUP="everhub"' "$PKG/99-everhub.rules"; then
 	echo "99-openlinkhub.rules has a form the group replacement does not cover" >&2; exit 1
 fi
+install -m644 "$SRC/72-everhub-battery.rules" "$PKG/72-everhub-battery.rules"   # battery in the taskbar (no owner in it)
 # the files a user may have edited: kept on an update (the same list as the backup array of the PKGBUILD)
 sed -n '/^backup=(/,/)/p' "$SRC/packaging/arch/PKGBUILD" | grep -o "'var/lib/everhub/[^']*'" | tr -d "'" | sed 's#^var/lib/everhub/##' > "$PKG/.keep-on-update"
 [ -s "$PKG/.keep-on-update" ] || { echo "no backup list in the PKGBUILD" >&2; exit 1; }

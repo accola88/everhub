@@ -13,19 +13,21 @@
 #   2. a running OpenLinkHub (both drive the same devices and use the same port): after asking, it is stopped and
 #      disabled, its udev rules are set aside, and its data is copied to EverHub once (OpenLinkHub's files stay)
 #   3. with sudo (or run0), in one step: the group everhub with you in it, the udev rules
-#      /etc/udev/rules.d/99-everhub.rules (the devices belong to that group), and lingering, so your systemd user units
-#      and with them EverHub start at boot
+#      /etc/udev/rules.d/99-everhub.rules (the devices belong to that group) and 72-everhub-battery.rules, the kernel
+#      module uhid (loaded now and at every start, /etc/modules-load.d/everhub.conf; the battery in the taskbar needs it),
+#      and lingering, so your systemd user units and with them EverHub start at boot
 #   4. the systemd user units everhub.service and everhub-autostart.service; the start helper is enabled
 # ~/.local/share/everhub/uninstall.sh removes it again.
 #
-# For tests the system paths can be changed: EVERHUB_RULES_DIR (default /etc/udev/rules.d), EVERHUB_PACKAGE_BIN (the
-# program of the Arch package, default /usr/bin/everhub).
+# For tests the system paths can be changed: EVERHUB_RULES_DIR (default /etc/udev/rules.d), EVERHUB_MODULES_DIR (default
+# /etc/modules-load.d), EVERHUB_PACKAGE_BIN (the program of the Arch package, default /usr/bin/everhub).
 set -euo pipefail
 
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DEST="$HOME/.local/share/everhub"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 RULES_DIR=${EVERHUB_RULES_DIR:-/etc/udev/rules.d}
+MODULES_DIR=${EVERHUB_MODULES_DIR:-/etc/modules-load.d}
 PACKAGE_BIN=${EVERHUB_PACKAGE_BIN:-/usr/bin/everhub}
 GROUP=everhub
 PORT=27003
@@ -36,7 +38,7 @@ for arg in "$@"; do
 	case "$arg" in
 		--yes|-y) YES=1 ;;
 		--no-linger) LINGER=0 ;;
-		-h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) echo "unknown option: $arg (see --help)" >&2; exit 2 ;;
 	esac
 done
@@ -65,7 +67,7 @@ priv() {
 # ------------------------------------------------------------------ checks ------------------------------------------------------------------
 [ "$(id -u)" != 0 ] || die "run install.sh as your normal user, not as root (it asks for sudo where it needs it)"
 [ "$(uname -m)" = x86_64 ] || die "this download is for x86_64 (64-bit PC); this system is $(uname -m)"
-for f in everhub static web database 99-everhub.rules everhub.service everhub-autostart.service uninstall.sh migrate-from-openlinkhub.sh .keep-on-update; do
+for f in everhub static web database 99-everhub.rules 72-everhub-battery.rules everhub.service everhub-autostart.service uninstall.sh migrate-from-openlinkhub.sh .keep-on-update; do
 	[ -e "$SRC/$f" ] || die "$SRC is not a complete EverHub download ($f is missing)"
 done
 [ "$SRC" != "$DEST" ] || die "run install.sh from the unpacked download, not from the installed folder"
@@ -140,7 +142,7 @@ while IFS= read -r -d '' f; do
 	cp -- "$SRC/$f" "$target"
 done < <(cd "$SRC" && find database -type f -print0)
 for f in uninstall.sh migrate-from-openlinkhub.sh; do install -m755 "$SRC/$f" "$DEST/$f"; done
-for f in 99-everhub.rules everhub.service everhub-autostart.service .keep-on-update VERSION LICENSE README.md; do
+for f in 99-everhub.rules 72-everhub-battery.rules everhub.service everhub-autostart.service .keep-on-update VERSION LICENSE README.md; do
 	[ -e "$SRC/$f" ] && install -m644 "$SRC/$f" "$DEST/$f"
 done
 for f in "${kept[@]}"; do say "kept your $f; the new version is $f.new"; done
@@ -170,7 +172,7 @@ say "the next step needs administrator rights ($what)"
 # shellcheck disable=SC2016
 priv bash -c '
 	set -e
-	user=$1 group=$2 rules=$3 dir=$4 linger=$5 oldrules=$6
+	user=$1 group=$2 rules=$3 dir=$4 linger=$5 oldrules=$6 battery=$7 modules=$8
 	getent group "$group" >/dev/null 2>&1 || groupadd --system "$group"
 	id -nG "$user" | tr " " "\n" | grep -qx "$group" || usermod -aG "$group" "$user"
 	if [ "$oldrules" = 1 ] && [ -f "$dir/99-openlinkhub.rules" ]; then
@@ -178,10 +180,15 @@ priv bash -c '
 	fi
 	mkdir -p "$dir"
 	install -m644 "$rules" "$dir/99-everhub.rules"
+	install -m644 "$battery" "$dir/72-everhub-battery.rules"
+	mkdir -p "$modules"
+	echo uhid >"$modules/everhub.conf"
+	modprobe uhid || true
 	udevadm control --reload-rules
 	udevadm trigger
 	if [ "$linger" = 1 ]; then loginctl enable-linger "$user"; fi
-' everhub-install "$(id -un)" "$GROUP" "$DEST/99-everhub.rules" "$RULES_DIR" "$LINGER_ON" "$OLH_RULES"
+' everhub-install "$(id -un)" "$GROUP" "$DEST/99-everhub.rules" "$RULES_DIR" "$LINGER_ON" "$OLH_RULES" \
+	"$DEST/72-everhub-battery.rules" "$MODULES_DIR"
 [ "$NEW_GROUP" = 1 ] && : >"$DEST/.group-by-everhub"
 [ "$LINGER_ON" = 1 ] && : >"$DEST/.linger-by-everhub"
 [ "$OLH_RULES" = 1 ] && : >"$DEST/.openlinkhub-rules-by-everhub"

@@ -76,7 +76,7 @@ var (
 		"motherboardBiosOnExit":     false,
 		"memoryRegisterOverride":    make([]byte, 0),
 		"appMonitor":                false,
-		"enableBatteryIntegration":  false,
+		"enableBatteryIntegration":  forkBatteryIntegrationDefault, // EverHub: on (fork_battery.go)
 		"enableHwmon":               false,
 	}
 	systemService = true
@@ -174,7 +174,7 @@ func upgradeFile(cfg string) {
 			MotherboardBiosOnExit:     false,
 			MemoryRegisterOverride:    make([]byte, 0),
 			AppMonitor:                false,
-			EnableBatteryIntegration:  false,
+			EnableBatteryIntegration:  forkBatteryIntegrationDefault, // EverHub: on (fork_battery.go)
 			EnableHwmon:               false,
 		}
 		saveConfigSettings(value)

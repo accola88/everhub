@@ -12,7 +12,7 @@ UPSTREAM = 'http://127.0.0.1:27003'
 LCD_HARNESS = os.environ.get('LCD_HARNESS', 'http://127.0.0.1:27011')   # fork's LCD endpoints on a copy of the images (lcdharness); tests use their own (27016)
 layout = {}
 # test view memory: everything the UI "saves" is kept here and laid over the real (read-only) data
-T = {'lcd': {}, 'prof': {}, 'led': {}, 'kb': [], 'ov': {}, 'tw': {}, 'probe': {}, 'dev': {}, 'chan': {}, 'perf': {}, 'dash': None, 'act': {}, 'mka': {}, 'graph': {}, 'temp': {}, 'steps': {}, 'set': {}, 'kka': {}, 'auto': {}}
+T = {'lcd': {}, 'prof': {}, 'led': {}, 'kb': [], 'ov': {}, 'tw': {}, 'probe': {}, 'dev': {}, 'chan': {}, 'perf': {}, 'dash': None, 'act': {}, 'mka': {}, 'graph': {}, 'temp': {}, 'steps': {}, 'set': {}, 'kka': {}, 'auto': {}, 'bat': {}}
 ch_override = {}   # (device, channel) -> effect, test view only
 fx_override = {}   # test view only: effect chosen in the UI, never sent to OpenLinkHub
 # optional fake devices (DEVFAKES=1): the drivers of phase 2 shaped exactly like their backend JSON (see fakes.py)
@@ -376,6 +376,11 @@ def autostart_state():
     state of everhub-autostart.service. The test view remembers it; /__autostart {helper, enabled} sets it for a test"""
     return {'enabled': T['auto'].get('enabled', True), 'helper': T['auto'].get('helper', 'enabled')}
 
+def battery_state():
+    """GET /api/ui/battery (src/server/modernui_battery.go): the switch "Battery in the taskbar" (on by default) and whether the
+    service may open /dev/uhid. The test view remembers it; /__battery {enabled, available} sets it for a test"""
+    return {'enabled': T['bat'].get('enabled', True), 'available': T['bat'].get('available', True)}
+
 def ui_settings():
     """GET /api/ui/settings of the fork: from the installed service when it is a fork build, else read from the classic /settings
     page of an installed upstream build (GET only; a fork build redirects /settings to the modern UI)"""
@@ -712,7 +717,8 @@ class H(http.server.SimpleHTTPRequestHandler):
         if re.fullmatch(r'/api/macro/\d+', p):
             m = macros().get(int(p.rsplit('/', 1)[1]))
             return self.send_json({'code': 200, 'status': 1, 'data': {**m, 'actions': {str(i): a for i, a in m['actions'].items()}}} if m else {'code': 0, 'status': 0, 'message': 'no such macro'})
-        if p == '/api/ui/autostart': return self.send_json({'code': 200, 'status': 1, 'data': autostart_state()})   # the fork's flag file + start helper; never the real service's
+        if p == '/api/ui/autostart': return self.send_json({'code': 200, 'status': 1, 'data': autostart_state()})
+        if p == '/api/ui/battery': return self.send_json({'code': 200, 'status': 1, 'data': battery_state()})   # the fork's setting; never the real service's   # the fork's flag file + start helper; never the real service's
         if p == '/api/ui/settings':
             try: return self.send_json({'code': 200, 'status': 1, 'data': ui_settings()})
             except Exception as e: return self.send_json({'code': 500, 'status': 0, 'message': str(e)})
@@ -852,6 +858,14 @@ class H(http.server.SimpleHTTPRequestHandler):
             T['auto']['enabled'] = req['enabled']
             with lock: writes.append(f'{method} {p} {b.decode(errors="replace")[:300]}')
             return self.send_json({'code': 200, 'status': 1, 'data': autostart_state()})
+        if p == '/__battery':   # tests: what the next GET /api/ui/battery answers
+            T['bat'].update({k: v for k, v in json.loads(b or b'{}').items() if k in ('enabled', 'available')}); return self.send_json({'status': 1})
+        if p == '/api/ui/battery':
+            req = json.loads(b or b'{}')
+            if not isinstance(req.get('enabled'), bool): return self.send_json({'code': 200, 'status': 0, 'message': 'Unable to validate request'})
+            T['bat']['enabled'] = req['enabled']
+            with lock: writes.append(f'{method} {p} {b.decode(errors="replace")[:300]}')
+            return self.send_json({'code': 200, 'status': 1, 'data': battery_state()})
         if p == '/api/ui/layout/update':
             req = json.loads(b or b'{}'); layout[req['key']] = req.get('value'); return self.send_json({'code': 200, 'status': 1})
         try: req = json.loads(b or b'{}')

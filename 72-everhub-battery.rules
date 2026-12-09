@@ -1,0 +1,5 @@
+# EverHub, battery in the taskbar: the virtual HID devices EverHub makes for the battery list (phys ".../battery/...",
+# see 99-everhub.rules) carry only the battery. udev gives the desktop user access to every controller
+# (70-uaccess.rules); for these devices it is taken away again before it is applied (73-seat-late.rules), so Steam and
+# games do not list a second, empty controller. UPower still reads that it is a controller and shows it as one.
+SUBSYSTEM=="input", ATTRS{phys}=="*hub/battery/*", TAG-="uaccess"

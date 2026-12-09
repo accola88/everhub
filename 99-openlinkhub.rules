@@ -209,4 +209,14 @@ SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="07ca", ATTR{idPro
 # so udev marks it as a joystick and Steam and SDL games list the mouse as a game controller. It is none: the mark is
 # taken away.
 SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="2b42|2b3f|2b43", ENV{ID_INPUT_JOYSTICK}=""
+# Battery in the taskbar (src/battery): one virtual HID device per wireless device with a battery, made through
+# /dev/uhid, so the desktop lists the battery (UPower). The service needs /dev/uhid ...
+SUBSYSTEM=="misc", KERNEL=="uhid", MODE="0660", OPTIONS+="static_node=uhid", OWNER="openlinkhub"
+# ... the input nodes of those devices (phys ".../battery/...") carry only the battery: the desktop does not use them as
+# a mouse, keyboard or controller of its own, and their joystick node is not open to everyone (72-everhub-battery.rules
+# takes away the desktop user's access, so Steam and games do not list a second, empty controller) ...
+SUBSYSTEM=="input", ATTRS{phys}=="*hub/battery/*", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+SUBSYSTEM=="input", KERNEL=="js[0-9]*", ATTRS{phys}=="*hub/battery/*", MODE="0660"
+# ... and the one of a headset is shown as a headset.
+SUBSYSTEM=="input", KERNEL=="input[0-9]*", ATTR{phys}=="*hub/battery/headset/*", ENV{SOUND_INITIALIZED}="1", ENV{SOUND_FORM_FACTOR}="headset"
 KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput", OWNER="openlinkhub"

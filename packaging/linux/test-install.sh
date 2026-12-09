@@ -16,8 +16,8 @@ same() { [ "$(cat "$1" 2>/dev/null)" = "$2" ] && ok || bad "${1#"$TMP"/} is '$(c
 logged() { grep -qF -- "$1" "$LOG" && ok || bad "not called: $1"; }
 notlogged() { ! grep -qF -- "$1" "$LOG" && ok || bad "called but must not be: $1"; }
 
-STATE="$TMP/state"; LOG="$TMP/calls.log"; BIN="$TMP/bin"; RULES="$TMP/rules.d"
-export HOME="$TMP/home" XDG_CONFIG_HOME="" EVERHUB_RULES_DIR="$RULES" EVERHUB_PACKAGE_BIN="$TMP/no-package/everhub"
+STATE="$TMP/state"; LOG="$TMP/calls.log"; BIN="$TMP/bin"; RULES="$TMP/rules.d"; MODULES="$TMP/modules-load.d"
+export HOME="$TMP/home" XDG_CONFIG_HOME="" EVERHUB_RULES_DIR="$RULES" EVERHUB_MODULES_DIR="$MODULES" EVERHUB_PACKAGE_BIN="$TMP/no-package/everhub"
 unset XDG_CONFIG_HOME
 mkdir -p "$STATE" "$BIN" "$RULES" "$HOME"
 REAL_ID=$(command -v id)
@@ -40,6 +40,7 @@ case "$*" in
 esac'
 stub sudo 'echo "sudo $1" >>"'"$LOG"'"; exec "$@"'
 stub udevadm 'echo "udevadm $*" >>"'"$LOG"'"'
+stub modprobe 'echo "modprobe $*" >>"'"$LOG"'"'
 stub loginctl 'echo "loginctl $*" >>"'"$LOG"'"
 S="'"$STATE"'"
 case "$1" in
@@ -73,6 +74,7 @@ mk_download() {
 	echo 'database/rgb.json' >"$d/.keep-on-update"
 	echo "$2" >"$d/VERSION"
 	echo 'KERNEL=="uinput", GROUP="everhub"' >"$d/99-everhub.rules"
+	echo 'SUBSYSTEM=="input", TAG-="uaccess"' >"$d/72-everhub-battery.rules"
 	cp "$HERE/install.sh" "$HERE/uninstall.sh" "$HERE/everhub.service" "$HERE/everhub-autostart.service" "$d/"
 	cp "$REPO/packaging/arch/migrate-from-openlinkhub.sh" "$d/"
 }
@@ -89,6 +91,9 @@ has "$DEST/everhub"; same "$DEST/static/ui/index.html" ui-1.0; same "$DEST/web/l
 same "$DEST/database/rgb.json" rgb-shipped-1.0; has "$DEST/uninstall.sh"; same "$DEST/VERSION" 1.0
 has "$UNITS/everhub.service"; has "$UNITS/everhub-autostart.service"
 same "$RULES/99-everhub.rules" 'KERNEL=="uinput", GROUP="everhub"'
+same "$RULES/72-everhub-battery.rules" 'SUBSYSTEM=="input", TAG-="uaccess"'; same "$MODULES/everhub.conf" uhid; logged "modprobe uhid"
+[ "$(grep -n -e '^modprobe uhid' -e '^udevadm trigger' "$LOG" | head -1 | cut -d: -f2-)" = "modprobe uhid" ] && ok \
+	|| bad "uhid must be loaded before udevadm trigger (so /dev/uhid gets its rights at once)"
 logged "groupadd --system everhub"; logged "usermod -aG everhub"; logged "udevadm control --reload-rules"; logged "udevadm trigger"
 logged "loginctl enable-linger"; logged "systemctl --user enable everhub-autostart.service"
 has "$DEST/.group-by-everhub"; has "$DEST/.linger-by-everhub"; hasnot "$DEST/.openlinkhub-rules-by-everhub"
@@ -118,6 +123,7 @@ has "$DEST/.group-by-everhub"   # still remembered from the first installation
 out=$(bash "$DEST/uninstall.sh" --yes 2>&1); rc=$?
 [ "$rc" = 0 ] && ok || bad "uninstall exited $rc: $out"
 hasnot "$UNITS/everhub.service"; hasnot "$UNITS/everhub-autostart.service"; hasnot "$RULES/99-everhub.rules"
+hasnot "$RULES/72-everhub-battery.rules"; hasnot "$MODULES/everhub.conf"; hasnot "$DEST/72-everhub-battery.rules"
 hasnot "$DEST/everhub"; hasnot "$DEST/static"; hasnot "$DEST/uninstall.sh"
 same "$DEST/config.json" '{"user":true}'; same "$DEST/database/profiles/mine.json" mine
 logged "systemctl --user disable --now everhub-autostart.service"; logged "groupdel everhub"; logged "loginctl disable-linger"

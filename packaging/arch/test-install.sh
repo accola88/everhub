@@ -13,7 +13,7 @@ bad() { n=$((n + 1)); fail=$((fail + 1)); echo "FAIL: $*"; }
 # fake commands in front of PATH: every call is logged; `systemctl disable everhub.service` removes the legacy symlink
 # unless FAKE_DISABLE_REFUSES is set (systemd may refuse a unit without [Install])
 mkdir -p "$TMP/bin"
-for c in udevadm systemd-sysusers systemd-tmpfiles; do printf '#!/bin/bash\necho "%s $*" >> "$LOG"\n' "$c" > "$TMP/bin/$c"; done
+for c in udevadm systemd-sysusers systemd-tmpfiles modprobe; do printf '#!/bin/bash\necho "%s $*" >> "$LOG"\n' "$c" > "$TMP/bin/$c"; done
 cat > "$TMP/bin/systemctl" <<'FAKE'
 #!/bin/bash
 echo "systemctl $*" >> "$LOG"
@@ -100,6 +100,17 @@ grep -qx 'Type=oneshot' "$HERE/everhub-autostart.service" && ok || bad "everhub-
 grep -qx 'ExecStart=/usr/bin/systemctl start --no-block everhub.service' "$HERE/everhub-autostart.service" && ok || bad "everhub-autostart.service: ExecStart"
 grep -qx 'WantedBy=multi-user.target' "$HERE/everhub-autostart.service" && ok || bad "everhub-autostart.service: WantedBy"
 grep -q 'everhub-autostart.service' "$HERE/PKGBUILD" && ok || bad "PKGBUILD does not install everhub-autostart.service"
+
+# 9. battery in the taskbar: uhid is loaded and /dev/uhid gets its rights on install and upgrade, the package ships the
+#    module list and the second rules file
+for step in post_upgrade; do
+	fresh; $step >/dev/null 2>&1
+	logged "modprobe uhid" "$step"
+	logged "udevadm trigger --action=add --subsystem-match=misc --sysname-match=uhid" "$step"
+done
+grep -q '^\s*_uhid$' <(sed -n '/^post_install() {/,/^}/p' "$HERE/everhub.install") && ok || bad "post_install does not load uhid"
+grep -q 'modules-load.d/everhub.conf' "$HERE/PKGBUILD" && ok || bad "PKGBUILD does not ship modules-load.d/everhub.conf"
+grep -q '72-everhub-battery.rules' "$HERE/PKGBUILD" && ok || bad "PKGBUILD does not install 72-everhub-battery.rules"
 
 echo "$n checks, $fail failed"
 [ "$fail" -eq 0 ]

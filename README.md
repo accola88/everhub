@@ -59,6 +59,8 @@ What EverHub sets that the interface of OpenLinkHub does not offer:
 - **AVerMedia Live Gamer Ultra 2.1.** Capture format and frame rate, image controls, EDID, HDR to SDR, audio levels,
   the 4K120/144 mode and 14 lighting effects.
 - **Start with the system.** A switch in the settings turns the start at boot on and off without root rights.
+- **Battery in the taskbar.** Wireless mice, headsets and controllers appear with their battery level in the battery
+  indicator of the desktop (KDE Plasma, GNOME), see [below](#battery-in-the-taskbar).
 
 ## What you can control
 
@@ -225,6 +227,16 @@ service (several names separated by commas): `sudo systemctl edit everhub` (Arch
     Environment=EVERHUB_ALLOWED_HOSTS=hub.example.lan
 
 and restart the service. Scripts and other programs that are not browsers are not affected.
+
+## Battery in the taskbar
+
+EverHub reports the battery of wireless mice, headsets and controllers (SABRE, SCUF OMEGA and the other wireless devices
+it drives) to the desktop, so they appear in its battery indicator next to a laptop battery, and the desktop warns
+when one runs low. It is on by default; the switch is in the settings under General → Desktop. EverHub uses the
+battery integration of OpenLinkHub for this: one virtual device per battery, made through the kernel module `uhid`.
+The Arch package and the download installation (also on an update) give EverHub access to it (`/dev/uhid`) and load
+the module now and at every start. These virtual devices carry only the battery: the desktop does not use them as an
+extra mouse, keyboard or controller, and Steam and games do not list them (`72-everhub-battery.rules`).
 
 ## Build from source
 

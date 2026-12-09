@@ -23,11 +23,19 @@ _legacy_remove() {
 	return 0
 }
 
+# battery in the taskbar: the kernel module uhid now (at every start it comes through /usr/lib/modules-load.d/everhub.conf),
+# then the rule gives /dev/uhid to the user everhub
+_uhid() {
+	modprobe uhid >/dev/null 2>&1 || true
+	udevadm trigger --action=add --subsystem-match=misc --sysname-match=uhid >/dev/null 2>&1 || true
+}
+
 post_install() {
 	# the user and the data directory first (the pacman hooks of systemd do the same later; both are repeatable)
 	systemd-sysusers everhub.conf >/dev/null 2>&1 || true
 	systemd-tmpfiles --create everhub.conf >/dev/null 2>&1 || true
 	udevadm control --reload-rules
+	_uhid
 	systemctl daemon-reload
 
 	# once: take over the settings and profiles of an installed OpenLinkHub (copy; the old directory is only read)
@@ -42,6 +50,7 @@ post_install() {
 
 post_upgrade() {
 	udevadm control --reload-rules
+	_uhid
 	systemctl daemon-reload
 
 	# once: an everhub.service that an earlier version enabled is replaced by the enabled everhub-autostart.service. Only
