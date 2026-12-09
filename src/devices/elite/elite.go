@@ -2091,6 +2091,7 @@ func (d *Device) getDeviceData() {
 				d.Devices[deviceList[device].Index].Label,
 				deviceList[device].Index,
 				float32(d.Devices[deviceList[device].Index].Temperature),
+				int(d.Devices[deviceList[device].Index].Rpm),
 			)
 		}
 	}

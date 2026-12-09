@@ -919,7 +919,7 @@ func (d *Device) setDeviceColor() {
 		logger.Log(logger.Fields{}).Info("Exiting setDeviceColor() due to RGB being set to Off")
 		return
 	}
-	
+
 	go func(lightChannels int) {
 		startTime := time.Now()
 		d.activeRgb = rgb.Exit()
@@ -1633,6 +1633,7 @@ func (d *Device) getDeviceData() {
 				d.Devices[deviceList[device].Index].Label,
 				deviceList[device].Index,
 				float32(d.Devices[deviceList[device].Index].Temperature),
+				int(d.Devices[deviceList[device].Index].Rpm),
 			)
 		}
 	}

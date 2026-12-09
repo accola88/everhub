@@ -23,7 +23,8 @@ Manage RGB lighting, fan speeds, system metrics, as well as keyboards, mice, and
 - [Motherboard PWM](docs/motherboard-pwm.md)
 - [OpenRGB Integration](openrgb/README.md)
 - [XENEON EDGE KDE](docs/xeneon-edge-kde.md)
-
+- [Battery Integration](docs/battery-uhid.md)
+- [uhwmon Integration](docs/uhwmon.md)
 ![Web UI](https://github.com/jurkovic-nikola/OpenLinkHub/blob/main/static/img/ui.png?raw=true)
 
 ## Info
