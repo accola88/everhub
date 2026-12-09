@@ -76,8 +76,9 @@
   "alt": {"src": "Tastatur ISO/k70-core-tkl-1.svg"}
  },
  "k70-lux": {
-  "src": "Tastaturen/k70lux.svg",
-  "layout": "iso", "alt": "derive"
+  "src": "Tastaturen/k70lux-korrigiert.svg",
+  "layout": "iso", "alt": "derive",
+  "named": {"bts": [1352, 226, 48, 48], "lock": [1430, 226, 48, 48], "mute": [1664, 222, 86, 56]}
  },
  "k70-mk2": {
   "src": "Tastaturen/k70mk2.svg",

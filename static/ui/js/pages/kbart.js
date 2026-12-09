@@ -27,7 +27,7 @@ const ART = {
   k65rm: own('k65-rgb-mini'), clipperpromini60: shared('k65-rgb-mini', 'K65 RGB MINI'), k70pmw: own('k70-pro-mini-w'),
   k68rgb: own('k68'),
   k70core: own('k70-core'), k70coretkl: own('k70-core-tkl'), k70coretklw: own('k70-core-tkl-w'),
-  k70lux: own('k70-lux'), k70luxrgb: shared('k70-lux', 'K70 LUX'), k70rgbrf: shared('k70-lux', 'K70 LUX'),
+  k70lux: own('k70-lux'), k70luxrgb: shared('k70-lux', 'K70 LUX'), k70rgbrf: shared('k70-lux', 'K70 LUX'), k70rgb: shared('k70-lux', 'K70 LUX'),
   k70mk2: own('k70-mk2'), k70pro: own('k70-pro'), k70max: shared('k70-pro', 'K70 PRO'), k70protkl: own('k70-pro-tkl'),
   k70rgbtklcs: own('k70-tkl-champion'),
   k95: own('k95'), k95platinum: own('k95-platinum'), k95platinumxt: own('k95-platinum-xt'),

@@ -4,6 +4,15 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+### Changed
+- K70 LUX, K70 LUX RGB and K70 RGB RAPIDFIRE: the top edge of the drawing now looks like the keyboard's (no buttons at
+  the top left, no logo plate in the middle). Brightness and Windows lock are on the two round buttons and mute is next to
+  the volume roller; before, these three keys were shown on the buttons around the roller.
+- Ready for the next OpenLinkHub update: the K70 RGB is shown on the K70 LUX drawing (same layout) and the HS80 v2 MAX
+  on the HS80 drawing (same shape).
+
 ## 0.7.0 – 2026-12-08 (based on OpenLinkHub 0.9.6)
 
 ### Security

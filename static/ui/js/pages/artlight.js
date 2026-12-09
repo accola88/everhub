@@ -14,7 +14,7 @@ const shared = (name, from) => ({ name, from });   // a model of the same shape 
 
 // driver template (without .html, lower case) -> drawing
 const ART = {
-  hs80rgb: own('hs80'), hs80rgbw: own('hs80'), hs80maxw: shared('hs80', 'HS80 RGB WIRELESS'),
+  hs80rgb: own('hs80'), hs80rgbw: own('hs80'), hs80maxw: shared('hs80', 'HS80 RGB WIRELESS'), hs80maxv2w: shared('hs80', 'HS80 RGB WIRELESS'),
   virtuosow: own('virtuoso-rgb'), virtuososew: shared('virtuoso-rgb', 'VIRTUOSO RGB WIRELESS'),
   virtuosorgbxtw: shared('virtuoso-rgb', 'VIRTUOSO RGB WIRELESS'),
   virtuosomaxw: own('virtuoso-max'),
