@@ -238,6 +238,10 @@ The Arch package and the download installation (also on an update) give EverHub 
 the module now and at every start. These virtual devices carry only the battery: the desktop does not use them as an
 extra mouse, keyboard or controller, and Steam and games do not list them (`72-everhub-battery.rules`).
 
+KDE Plasma draws these batteries with the icons of your icon theme. Optional icons in the Breeze style (a mouse, a
+controller, a headset and a keyboard from the drawings of EverHub) can be added for your user:
+[extras/kde-battery-icons](extras/kde-battery-icons/README.md).
+
 ## Build from source
 
 Requirements: Go 1.26 or newer, a C compiler, `pkg-config`, and the development files of `libpipewire-0.3` and

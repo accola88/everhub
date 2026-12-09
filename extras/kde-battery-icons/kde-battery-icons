@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Optional battery icons of EverHub for the KDE Plasma battery list (Energy & Battery): a mouse, a controller, a headset
+and a keyboard in the Breeze style, instead of the theme's own icons. KDE picks these icons by the kind of device, so they
+are used for every device of that kind with a battery (also one EverHub does not drive).
+
+    ./kde-battery-icons install      add them for your user (no root)
+    ./kde-battery-icons uninstall    take them away again
+    ./kde-battery-icons status
+
+Your icon theme stays: if it lives in your home folder (~/.local/share/icons), the icons are added to it in a folder of
+their own (everhub-battery/) with three lines in its index.theme. A theme of the system (Breeze, Breeze Dark ...) is not
+changed: a small theme "<theme>-everhub" is made in ~/.local/share/icons that takes everything else from your theme, and it
+is switched on; uninstall switches your theme back. Plasma shows the new icons after a restart of the panel
+(systemctl --user restart plasma-plasmashell) or the next login.
+For tests: EVERHUB_ICONS_SRC (folder with 16/ 22/ 24/), XDG_DATA_HOME, XDG_DATA_DIRS, XDG_STATE_HOME, XDG_CACHE_HOME.
+License: GPL-3.0 or later
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.environ.get('EVERHUB_ICONS_SRC') or os.path.join(HERE, 'icons')
+HOME = os.path.expanduser('~')
+DATA_HOME = os.environ.get('XDG_DATA_HOME') or os.path.join(HOME, '.local', 'share')
+DATA_DIRS = [d for d in (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':') if d]
+STATE = os.path.join(os.environ.get('XDG_STATE_HOME') or os.path.join(HOME, '.local', 'state'), 'everhub-kde-battery-icons.json')
+CACHE = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.join(HOME, '.cache'), 'icon-cache.kcache')
+FOLDER = 'everhub-battery'
+SIZES = (16, 22, 24)
+BEGIN, END = '# EverHub battery icons: begin', '# EverHub battery icons: end'
+SECTIONS = {16: 'Size=16\nContext=Devices\nType=Fixed', 22: 'Size=22\nContext=Devices\nType=Fixed',
+            24: 'Size=24\nContext=Devices\nType=Scalable\nMinSize=24\nMaxSize=256'}
+
+
+def say(text):
+    print(f'EverHub: {text}')
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def active_theme():
+    for tool in ('kreadconfig6', 'kreadconfig5'):
+        r = run(tool, '--file', 'kdeglobals', '--group', 'Icons', '--key', 'Theme')
+        if r is not None and r.returncode == 0:
+            return r.stdout.strip() or 'breeze'
+    return 'breeze'
+
+
+def theme_dir(name):
+    """(path, in the home folder) of an icon theme, the home folder first as the desktop looks it up"""
+    for base, own in [(os.path.join(DATA_HOME, 'icons'), True), (os.path.join(HOME, '.icons'), True)] + \
+                     [(os.path.join(d, 'icons'), False) for d in DATA_DIRS]:
+        path = os.path.join(base, name)
+        if os.path.isfile(os.path.join(path, 'index.theme')):
+            return path, own
+    return None, False
+
+
+def read(path):
+    with open(path, encoding='utf-8') as f:
+        return f.read()
+
+
+def write(path, text):
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+
+
+def add_folders(index):
+    """our three folders in the Directories line and their sections at the end, between markers"""
+    text = read(index)
+    if BEGIN in text:
+        return
+    ours = [f'{FOLDER}/{n}' for n in SIZES]
+    lines = text.split('\n')
+    for i, line in enumerate(lines):
+        if line.startswith('Directories='):
+            have = [d for d in line[len('Directories='):].split(',') if d]
+            lines[i] = 'Directories=' + ','.join(have + [d for d in ours if d not in have])
+            break
+    else:
+        raise SystemExit(f'{index} has no Directories line; nothing was changed')
+    block = [BEGIN] + [f'[{FOLDER}/{n}]\n{SECTIONS[n]}\n' for n in SIZES] + [END]
+    write(index, '\n'.join(lines).rstrip('\n') + '\n\n' + '\n'.join(block) + '\n')
+
+
+def remove_folders(index):
+    if not os.path.isfile(index):
+        return
+    text = read(index)
+    if BEGIN in text and END in text:
+        a, b = text.index(BEGIN), text.index(END) + len(END)
+        text = text[:a].rstrip('\n') + '\n' + text[b:].lstrip('\n')
+    ours = {f'{FOLDER}/{n}' for n in SIZES}
+    lines = text.split('\n')
+    for i, line in enumerate(lines):
+        if line.startswith('Directories='):
+            lines[i] = 'Directories=' + ','.join(d for d in line[len('Directories='):].split(',') if d and d not in ours)
+    write(index, '\n'.join(lines))
+
+
+def copy_icons(target):
+    for n in SIZES:
+        src, dst = os.path.join(SRC, str(n)), os.path.join(target, FOLDER, str(n))
+        if not os.path.isdir(src):
+            raise SystemExit(f'the icons are missing: {src}')
+        os.makedirs(dst, exist_ok=True)
+        for f in sorted(os.listdir(src)):
+            if f.endswith('.svg'):
+                shutil.copyfile(os.path.join(src, f), os.path.join(dst, f))
+
+
+def apply_theme(name):
+    r = run('plasma-apply-icontheme', name)
+    return r is not None and r.returncode == 0
+
+
+def clear_cache():
+    try:
+        os.remove(CACHE)
+    except OSError:
+        pass
+
+
+def load_state():
+    try:
+        return json.loads(read(STATE))
+    except (OSError, ValueError):
+        return None
+
+
+def install():
+    state = load_state()
+    if state and os.path.isdir(os.path.join(state['target'], FOLDER)):
+        copy_icons(state['target'])          # already there: newer icons, nothing else changes
+        clear_cache()
+        say(f'the battery icons in {state["target"]} are up to date.')
+        return
+    theme = active_theme()
+    path, own = theme_dir(theme)
+    if path is None:
+        raise SystemExit(f'the icon theme "{theme}" was not found; nothing was changed')
+    if own:
+        copy_icons(path)
+        add_folders(os.path.join(path, 'index.theme'))
+        state = {'mode': 'into', 'theme': theme, 'target': path}
+        say(f'added to your icon theme {theme} ({path}).')
+    else:
+        name = f'{theme}-everhub'
+        target = os.path.join(DATA_HOME, 'icons', name)
+        os.makedirs(target, exist_ok=True)
+        title = next((l.split('=', 1)[1] for l in read(os.path.join(path, 'index.theme')).split('\n') if l.startswith('Name=')), theme)
+        write(os.path.join(target, 'index.theme'),
+              f'[Icon Theme]\nName={title} (EverHub battery icons)\nComment={title} with the battery icons of EverHub\n'
+              f'Inherits={theme},hicolor\nDirectories=\n')
+        copy_icons(target)
+        add_folders(os.path.join(target, 'index.theme'))
+        state = {'mode': 'overlay', 'theme': theme, 'target': target, 'name': name}
+        if apply_theme(name):
+            say(f'made the icon theme {name} (your theme {theme} with the battery icons) and switched it on.')
+        else:
+            say(f'made the icon theme {name}; switch it on in the system settings (Colours & Themes → Icons).')
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    write(STATE, json.dumps(state, indent=1) + '\n')
+    clear_cache()
+    say('Plasma shows them after: systemctl --user restart plasma-plasmashell (or the next login).')
+
+
+def uninstall():
+    state = load_state()
+    if not state:
+        say('the battery icons are not installed (nothing to do).')
+        return
+    target = state['target']
+    shutil.rmtree(os.path.join(target, FOLDER), ignore_errors=True)
+    if state['mode'] == 'into':
+        remove_folders(os.path.join(target, 'index.theme'))
+        say(f'removed from your icon theme {state["theme"]}.')
+    else:
+        if active_theme() == state['name']:
+            apply_theme(state['theme'])
+        shutil.rmtree(target, ignore_errors=True)
+        say(f'removed the icon theme {state["name"]}; your theme is {state["theme"]} again.')
+    os.remove(STATE)
+    clear_cache()
+    say('Plasma shows the old icons after: systemctl --user restart plasma-plasmashell (or the next login).')
+
+
+def status():
+    state = load_state()
+    if state:
+        say(f'installed ({state["mode"]}) in {state["target"]}; icon theme now: {active_theme()}')
+    else:
+        say(f'not installed; icon theme: {active_theme()}')
+
+
+if __name__ == '__main__':
+    commands = {'install': install, 'uninstall': uninstall, 'status': status}
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        print(__doc__.strip())
+        sys.exit(2)
+    commands[sys.argv[1]]()

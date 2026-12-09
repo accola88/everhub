@@ -15,6 +15,9 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
   switch in the settings (General → Desktop). The package and the download installation give EverHub `/dev/uhid` and
   load the kernel module `uhid`. The virtual battery devices are not used as an extra mouse, keyboard or controller:
   Steam and games do not list them.
+- Optional battery icons for KDE Plasma (`extras/kde-battery-icons`): a mouse, a controller, a headset and a keyboard in the
+  Breeze style from the drawings of EverHub, added for one user with `./kde-battery-icons install` (no root) and taken
+  away again with `uninstall`.
 
 ### Changed
 - K70 LUX, K70 LUX RGB and K70 RGB RAPIDFIRE: the top edge of the drawing now looks like the keyboard's (no buttons at

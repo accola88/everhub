@@ -9,7 +9,7 @@ with few or no conflicts.
 - `CHANGELOG.md` stays exactly as upstream ships it; EverHub's own changes per version go into `CHANGES.md` (versions and
   tags: `docs/RELEASING.md`). A merged upstream release is named in the heading of the next EverHub version.
 - New code goes into new files: device drivers in their own packages, server endpoints in `src/server/modernui_*.go`,
-  the modern UI in `static/ui/`, development tools in `docs/modern-ui/devtools/`.
+  the modern UI in `static/ui/`, development tools in `docs/modern-ui/devtools/`, optional extras for the desktop in `extras/`.
 - A fork device needs no classic template: its `Template` value (`sabrev3pro.html`, `scufomega.html`, `gc553g2.html`) is only an
   identifier the modern UI routes by; there is no such file in `web/`.
 - Fork devices are registered in `src/devices/fork_registry.go`, never in `devices.go`. A product id upstream also
