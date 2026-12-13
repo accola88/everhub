@@ -12,7 +12,7 @@ UPSTREAM = 'http://127.0.0.1:27003'
 LCD_HARNESS = os.environ.get('LCD_HARNESS', 'http://127.0.0.1:27011')   # fork's LCD endpoints on a copy of the images (lcdharness); tests use their own (27016)
 layout = {}
 # test view memory: everything the UI "saves" is kept here and laid over the real (read-only) data
-T = {'lcd': {}, 'prof': {}, 'led': {}, 'kb': [], 'ov': {}, 'tw': {}, 'probe': {}, 'dev': {}, 'chan': {}, 'perf': {}, 'dash': None, 'act': {}, 'mka': {}, 'graph': {}, 'temp': {}, 'steps': {}, 'set': {}, 'kka': {}, 'auto': {}, 'bat': {}}
+T = {'lcd': {}, 'prof': {}, 'led': {}, 'kb': [], 'ov': {}, 'tw': {}, 'probe': {}, 'dev': {}, 'chan': {}, 'perf': {}, 'dash': None, 'act': {}, 'mka': {}, 'graph': {}, 'temp': {}, 'steps': {}, 'set': {}, 'kka': {}, 'auto': {}, 'bat': {}, 'hwmon': {}}
 ch_override = {}   # (device, channel) -> effect, test view only
 fx_override = {}   # test view only: effect chosen in the UI, never sent to OpenLinkHub
 # optional fake devices (DEVFAKES=1): the drivers of phase 2 shaped exactly like their backend JSON (see fakes.py)
@@ -381,6 +381,13 @@ def battery_state():
     service may open /dev/uhid. The test view remembers it; /__battery {enabled, available} sets it for a test"""
     return {'enabled': T['bat'].get('enabled', True), 'available': T['bat'].get('available', True)}
 
+def hwmon_state():
+    """GET /api/ui/hwmon (src/server/modernui_hwmon.go): the switch "Fans and temperatures in the system monitor" (off by default),
+    whether /dev/uhwmon exists (the kernel module is loaded) and whether the service may open it. The test view remembers it;
+    /__hwmon {enabled, present, available} sets it for a test (default: no module, as on most machines)"""
+    h = T['hwmon']; present = h.get('present', False)
+    return {'enabled': h.get('enabled', False), 'present': present, 'available': present and h.get('available', True)}
+
 def ui_settings():
     """GET /api/ui/settings of the fork: from the installed service when it is a fork build, else read from the classic /settings
     page of an installed upstream build (GET only; a fork build redirects /settings to the modern UI)"""
@@ -727,6 +734,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_json({'code': 200, 'status': 1, 'data': {**m, 'actions': {str(i): a for i, a in m['actions'].items()}}} if m else {'code': 0, 'status': 0, 'message': 'no such macro'})
         if p == '/api/ui/autostart': return self.send_json({'code': 200, 'status': 1, 'data': autostart_state()})   # the fork's flag file + start helper; never the real service's
         if p == '/api/ui/battery': return self.send_json({'code': 200, 'status': 1, 'data': battery_state()})   # the fork's setting; never the real service's
+        if p == '/api/ui/hwmon': return self.send_json({'code': 200, 'status': 1, 'data': hwmon_state()})   # the fork's setting; never the real service's
         if p == '/api/ui/speeds':   # what the driver sent (src/cooling): the real service's for its devices (an older build has none), nothing for fakes
             try:
                 r = json.loads(up(self.path))
@@ -880,6 +888,14 @@ class H(http.server.SimpleHTTPRequestHandler):
             T['bat']['enabled'] = req['enabled']
             with lock: writes.append(f'{method} {p} {b.decode(errors="replace")[:300]}')
             return self.send_json({'code': 200, 'status': 1, 'data': battery_state()})
+        if p == '/__hwmon':   # tests: what the next GET /api/ui/hwmon answers
+            T['hwmon'].update({k: v for k, v in json.loads(b or b'{}').items() if k in ('enabled', 'present', 'available')}); return self.send_json({'status': 1})
+        if p == '/api/ui/hwmon':
+            req = json.loads(b or b'{}')
+            if not isinstance(req.get('enabled'), bool): return self.send_json({'code': 200, 'status': 0, 'message': 'Unable to validate request'})
+            T['hwmon']['enabled'] = req['enabled']
+            with lock: writes.append(f'{method} {p} {b.decode(errors="replace")[:300]}')
+            return self.send_json({'code': 200, 'status': 1, 'data': hwmon_state()})
         if p == '/api/ui/layout/update':
             req = json.loads(b or b'{}'); layout[req['key']] = req.get('value'); return self.send_json({'code': 200, 'status': 1})
         try: req = json.loads(b or b'{}')

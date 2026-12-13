@@ -219,4 +219,8 @@ SUBSYSTEM=="input", ATTRS{phys}=="*hub/battery/*", ENV{LIBINPUT_IGNORE_DEVICE}="
 SUBSYSTEM=="input", KERNEL=="js[0-9]*", ATTRS{phys}=="*hub/battery/*", MODE="0660"
 # ... and the one of a headset is shown as a headset.
 SUBSYSTEM=="input", KERNEL=="input[0-9]*", ATTR{phys}=="*hub/battery/headset/*", ENV{SOUND_INITIALIZED}="1", ENV{SOUND_FORM_FACTOR}="headset"
+# Fans and temperatures in the system monitor (src/uhwmon): the kernel module uhwmon, installed separately (see the
+# README), shows them as hwmon sensors; the service needs its node /dev/uhwmon. The module's own rule
+# (99-uhwmon.rules) comes after this file and gives the node to the group uhwmon; the owner set here stays.
+SUBSYSTEM=="misc", KERNEL=="uhwmon", MODE="0660", OWNER="openlinkhub"
 KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput", OWNER="openlinkhub"

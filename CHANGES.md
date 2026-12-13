@@ -8,8 +8,12 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Added
 - From OpenLinkHub: K70 RGB (`1b13`) and HS80 MAX V2 WIRELESS (`2a1a`), shown on the K70 LUX drawing (same layout) and
-  the HS80 drawing (same shape); macro repeat for the K55 PRO XT; the uhwmon integration (temperatures and fan speeds in
-  `sensors` and the KDE system monitor, with upstream's own kernel module; off by default).
+  the HS80 drawing (same shape); macro repeat for the K55 PRO XT; the K57 RGB WIRELESS on its cable joins the RGB
+  cluster.
+- Fans and temperatures in the system monitor: a switch in the settings (General → Desktop) for OpenLinkHub's uhwmon
+  integration, which hands the temperatures and fan and pump speeds of the devices to `sensors` and the KDE System
+  Monitor. It needs the kernel module uhwmon, installed separately (the README describes how); the setting says when the
+  module is not loaded or EverHub may not open it. Off by default; the package gives EverHub's service `/dev/uhwmon`.
 - Battery in the taskbar: wireless mice, headsets and controllers appear with their battery in the battery indicator of
   the desktop (KDE Plasma, GNOME), through OpenLinkHub's battery integration. EverHub has it on by default, with a
   switch in the settings (General → Desktop). The package and the download installation give EverHub `/dev/uhid` and
@@ -37,6 +41,8 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 - From OpenLinkHub: "Unable to get … temperature" warnings of the fan loops are written only in debug mode.
 
 ### Fixed
+- From OpenLinkHub: SCUF Envision Pro receivers no longer leave a device handle open each time the controller sleeps
+  and wakes (after many wake-ups no device could be opened any more), and the SCUF controllers use less CPU.
 - K70 RGB, German layout: the key between T and U is labelled Z (OpenLinkHub's layout has a second Y there).
 - A device that fails on every start no longer takes the whole service down. Many drivers end the service when a
   device does not answer while it starts; systemd then starts it again, and after 5 starts within a minute it gave up,

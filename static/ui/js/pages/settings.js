@@ -50,6 +50,8 @@ async function uiPage() {
   const d = store.dashboard || {}, x = await loadExtra();
   // GET /api/ui/battery: the battery in the taskbar (src/battery); a build without it shows no switch
   const bat = await get('/api/ui/battery').then((r) => (r.status === 1 && r.data ? r.data : null)).catch(() => null);
+  // GET /api/ui/hwmon: fans and temperatures in the system monitor (src/uhwmon, needs the kernel module uhwmon)
+  const hw = await get('/api/ui/hwmon').then((r) => (r.status === 1 && r.data ? r.data : null)).catch(() => null);
   // backend language that belongs to a UI language (de -> de_DE ...); the UI knows more languages than the backend
   const backendOf = (l) => (x.languages || []).find((b) => langOf(b.code) === l);
   const backendName = (x.languages || []).find((b) => b.code === d.languageCode);
@@ -66,11 +68,13 @@ async function uiPage() {
       ${ui.set(t('set.showLabels'), ui.toggle(d.showLabels !== false, t('set.showLabels'), 'data-labels'), t('set.showLabelsHint'))}
       ${ui.set(t('set.showAdd'), ui.toggle(d.addDeviceToDashboard !== false, t('set.showAdd'), 'data-showadd'), t('set.showAddHint'))}
     </div>
-    ${bat ? `${head(t('set.desktopTitle'))}
+    ${bat || hw ? `${head(t('set.desktopTitle'))}
     <div class="set-list">
-      ${ui.set(t('set.battery'), ui.toggle(!!bat.enabled, t('set.battery'), 'data-battery'), t('set.batteryHint'))}
+      ${bat ? ui.set(t('set.battery'), ui.toggle(!!bat.enabled, t('set.battery'), 'data-battery'), t('set.batteryHint')) : ''}
+      ${hw ? ui.set(t('set.hwmon'), ui.toggle(!!hw.enabled, t('set.hwmon'), 'data-hwmon'), t('set.hwmonHint')) : ''}
     </div>
-    <p class="set-note warn" data-battery-note${bat.enabled && !bat.available ? '' : ' hidden'}>${t('set.batteryMissing')}</p>` : ''}`);
+    ${bat ? `<p class="set-note warn" data-battery-note${bat.enabled && !bat.available ? '' : ' hidden'}>${t('set.batteryMissing')}</p>` : ''}
+    ${hw ? `<p class="set-note warn" data-hwmon-note${hwmonNote(hw) ? '' : ' hidden'}>${hwmonNote(hw)}</p>` : ''}` : ''}`);
   $('[data-lang]').addEventListener('change', async (e) => {
     const l = e.target.value, b = backendOf(l);
     // a language the backend knows is set for both interfaces; the others only here
@@ -92,6 +96,25 @@ async function uiPage() {
       toast(t('common.saved'));
     } else { box.checked = !on; toast(t('set.batteryFailed'), 'warn'); }
   });
+  $('[data-hwmon]')?.addEventListener('change', async (e) => {
+    const box = e.target, on = box.checked;
+    box.disabled = true;
+    const r = await post('/api/ui/hwmon', { enabled: on }).catch(() => null);
+    box.disabled = false;
+    if (r?.status === 1 && r.data) {
+      box.checked = !!r.data.enabled;
+      const note = $('[data-hwmon-note]'), text = hwmonNote(r.data);
+      note.textContent = text; note.hidden = !text;
+      toast(t('common.saved'));
+    } else { box.checked = !on; toast(t('set.hwmonFailed'), 'warn'); }
+  });
+}
+
+// what keeps the switched-on sensors from the system monitor: the kernel module is not loaded, or the service may not open it
+function hwmonNote(hw) {
+  if (!hw.enabled) return '';
+  if (!hw.present) return t('set.hwmonNoModule');
+  return hw.available ? '' : t('set.hwmonNoAccess');
 }
 
 /* ---------- Beleuchtung ---------- */

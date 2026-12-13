@@ -61,6 +61,8 @@ What EverHub sets that the interface of OpenLinkHub does not offer:
 - **Start with the system.** A switch in the settings turns the start at boot on and off without root rights.
 - **Battery in the taskbar.** Wireless mice, headsets and controllers appear with their battery level in the battery
   indicator of the desktop (KDE Plasma, GNOME), see [below](#battery-in-the-taskbar).
+- **Fans and temperatures in the system monitor.** A switch for OpenLinkHub's `uhwmon` integration, with a note when the
+  kernel module is missing, see [below](#fans-and-temperatures-in-the-system-monitor).
 
 ## What you can control
 
@@ -241,6 +243,31 @@ extra mouse, keyboard or controller, and Steam and games do not list them (`72-e
 KDE Plasma draws these batteries with the icons of your icon theme. Optional icons in the Breeze style (a mouse, a
 controller, a headset and a keyboard from the drawings of EverHub) can be added for your user:
 [extras/kde-battery-icons](extras/kde-battery-icons/README.md).
+
+## Fans and temperatures in the system monitor
+
+EverHub can hand the temperatures and the fan and pump speeds of its devices to the hardware monitoring of the kernel
+(hwmon), so `sensors` (lm-sensors) and the KDE System Monitor list them next to the sensors of the mainboard. It uses
+OpenLinkHub's `uhwmon` integration, which needs the kernel module [uhwmon](https://github.com/jurkovic-nikola/uhwmon)
+by the author of OpenLinkHub. The module is not part of EverHub; it is off until you install it and switch it on:
+
+1. Install the module with DKMS as its README describes (it needs the headers of your kernel; with Secure Boot the
+   module has to be signed). Load it now and at every start:
+
+       sudo modprobe uhwmon
+       echo uhwmon | sudo tee /etc/modules-load.d/uhwmon.conf
+
+2. Access to `/dev/uhwmon`: the Arch package gives it to EverHub's service by itself (`99-everhub.rules`, owner
+   `everhub`). The download installation runs EverHub as your user: add yourself to the group `uhwmon` as the module's
+   README describes (`sudo usermod -aG uhwmon "$USER"`, then log out and in again). Then apply the rules to the new
+   device once (or restart the computer):
+
+       sudo udevadm trigger --subsystem-match=misc --sysname-match=uhwmon
+
+3. Switch it on in the settings under General → Desktop → "Fans and temperatures in the system monitor". The setting
+   says so when the module is not loaded or EverHub may not open it. The sensors appear within a few seconds:
+
+       sensors | awk '/^openlinkhub_/{show=1} show; /^$/{show=0}'
 
 ## Build from source
 
