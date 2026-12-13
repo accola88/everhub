@@ -1002,6 +1002,7 @@ func initializeDevice(productId uint16, key, productPath string) {
 			initWG.Add(1)
 			go func(vid, pid uint16, serial, path string, cb deviceRegister) {
 				defer initWG.Done()
+				defer newDeviceStart(pid, serial).finish() // EverHub: a start that fails every time does not end the service (fork_init_guard.go)
 				dev := cb(vid, pid, serial, path)
 				addDevice(dev)
 			}(vendorId, productId, key, productPath, callback.DeviceRegister)
@@ -1011,7 +1012,9 @@ func initializeDevice(productId uint16, key, productPath string) {
 			initWG.Add(1)
 			go func(vid, pid uint16, serial, path string, cb deviceRegisterEx) {
 				defer initWG.Done()
-				dev := cb(vid, pid, serial, path, addDevice)
+				start := newDeviceStart(pid, serial) // EverHub: a start that fails every time does not end the service (fork_init_guard.go)
+				defer start.finish()
+				dev := cb(vid, pid, serial, path, start.addDevice)
 				addDevice(dev)
 			}(vendorId, productId, key, productPath, callback.DeviceRegisterEx)
 		}

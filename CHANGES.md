@@ -27,6 +27,15 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Fixed
 - K70 RGB, German layout: the key between T and U is labelled Z (OpenLinkHub's layout has a second Y there).
+- A device that fails on every start no longer takes the whole service down. Many drivers end the service when a
+  device does not answer while it starts; systemd then starts it again, and after 5 starts within a minute it gave up,
+  leaving every device without control. The first failure still restarts the service, once for all devices that fail
+  at that start (that heals a failure that happens once); when the same device fails again within 2 minutes, only that
+  device is skipped and the error is logged (plug it in again or restart the service to retry).
+- K100: the start no longer waits forever when the keyboard does not answer (seen right after a service restart). The
+  start now waits 1.5 s before it switches the keyboard to software mode, every answer has a 2 s time limit and a
+  failed start is tried once more; a keyboard that still does not answer is switched back to hardware mode and skipped
+  instead of ending the service when it is unplugged.
 
 ## 0.7.0 – 2026-12-08 (based on OpenLinkHub 0.9.6)
 

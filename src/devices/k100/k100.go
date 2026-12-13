@@ -271,13 +271,14 @@ func Init(vendorId, productId uint16, _, path string) *common.Device {
 		MacroTracker: make(map[int]macro.Tracker),
 	}
 
-	d.getDebugMode()           // Debug mode
-	d.getManufacturer()        // Manufacturer
-	d.getSerial()              // Serial
-	d.loadRgb()                // Load RGB
-	d.setSoftwareMode()        // Activate software mode
-	d.initLeds()               // Init LED ports
-	d.getDeviceFirmware()      // Firmware
+	d.getDebugMode()    // Debug mode
+	d.getManufacturer() // Manufacturer
+	d.getSerial()       // Serial
+	d.loadRgb()         // Load RGB
+	// EverHub: software mode, LED ports and firmware with time limits and a retry, no Fatal (fork_start.go)
+	if !d.forkStart(dev) {
+		return nil
+	}
 	d.loadDeviceProfiles()     // Load all device profiles
 	d.saveDeviceProfile()      // Save profile
 	d.setAutoRefresh()         // Set auto device refresh

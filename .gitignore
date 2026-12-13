@@ -12,6 +12,7 @@ OpenLinkHub
 Buildfile
 config.json
 stdout.log
+start-failures.json
 dashboard.json
 display.json
 database/temperatures/*.json
