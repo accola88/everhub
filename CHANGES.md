@@ -4,7 +4,7 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased (based on OpenLinkHub 0.9.6 and its main branch of 2026-12-08)
+## 0.8.0 – 2026-12-13 (based on OpenLinkHub 0.9.7)
 
 ### Added
 - From OpenLinkHub: K70 RGB (`1b13`) and HS80 MAX V2 WIRELESS (`2a1a`), shown on the K70 LUX drawing (same layout) and

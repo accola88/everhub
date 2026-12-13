@@ -274,7 +274,7 @@ by the author of OpenLinkHub. The module is not part of EverHub; it is off until
 Requirements: Go 1.26 or newer, a C compiler, `pkg-config`, and the development files of `libpipewire-0.3` and
 `libudev` (`libpipewire` and `systemd-libs` on Arch).
 
-    CGO_CFLAGS_ALLOW='-fno-strict-overflow' go build -ldflags "-X OpenLinkHub/src/version.Version=1.2.3 -X OpenLinkHub/src/version.UpstreamVersion=0.9.6" -o everhub .
+    CGO_CFLAGS_ALLOW='-fno-strict-overflow' go build -ldflags "-X OpenLinkHub/src/version.Version=1.2.3 -X OpenLinkHub/src/version.UpstreamVersion=0.9.7" -o everhub .
 
 The Go module is still called `OpenLinkHub`, so the paths in the `-X` flags keep that name. Without the flags the
 version shows as a development build. The program reads `static/`, `web/` and `database/` from its working directory
@@ -291,7 +291,7 @@ What changed in each version: [CHANGES.md](CHANGES.md). Versions follow semantic
 
 EverHub is a modified version of [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub), copyright Nikola
 Jurković and its contributors. The device drivers, the REST API and the upstream device support come from OpenLinkHub;
-without that work EverHub would not exist. The current version is based on OpenLinkHub 0.9.6, and the version each
+without that work EverHub would not exist. The current version is based on OpenLinkHub 0.9.7, and the version each
 EverHub release is based on is named in [CHANGES.md](CHANGES.md) and under "About EverHub" in the settings.
 
 EverHub follows OpenLinkHub: every upstream release is merged into this repository, and EverHub's own work lives in its
