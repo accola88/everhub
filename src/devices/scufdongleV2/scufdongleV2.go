@@ -204,12 +204,19 @@ func (d *Device) StopDirty() uint8 {
 
 	for _, value := range d.PairedDevices {
 		if dev, found := value.(*scufenvisionproV2W.Device); found {
-			if dev.Connected {
-				dev.StopDirty()
-				stats.UpdateDeviceConnectionStatus(dev.Serial, false)
-			}
+			dev.StopDirty()
+			stats.UpdateDeviceConnectionStatus(dev.Serial, false)
 		}
 	}
+
+	// Close the handle, otherwise every dongle re-enumeration leaks a hidraw handle
+	d.mutex.Lock()
+	if d.dev != nil {
+		if err := d.dev.Close(); err != nil {
+			logger.Log(logger.Fields{"error": err}).Error("Unable to close HID device")
+		}
+	}
+	d.mutex.Unlock()
 
 	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Device stopped")
 	return 2
