@@ -806,6 +806,8 @@
   "prof.quiet": "Tichý",
   "prof.normal": "Normální",
   "prof.performance": "Výkonný",
+  "prof.balancedaio": "AIO vyvážený",
+  "prof.balancedfans": "Ventilátory vyvážené",
   "curve.modeFixed": "Pevné %",
   "curve.fixed": "Pevné otáčky",
   "curve.fanSpeed": "Otáčky ventilátoru",

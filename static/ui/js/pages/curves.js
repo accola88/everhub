@@ -13,10 +13,15 @@ import { get, post, put, del, putForm, api } from '../api.js';
 import { store, refreshDevice, go } from '../app.js';
 import { channelsOf, chName, isPump } from './shared.js';
 
-const BUILTIN = ['Quiet', 'Normal', 'Performance'];
+// upstream's presets and EverHub's balanced ones (src/temperatures/fork_presets.go: balancedAio follows the coolant of the
+// AIO on the same device, balancedFans the higher of CPU and GPU)
+const BUILTIN = ['Quiet', 'Normal', 'Performance', 'balancedAio', 'balancedFans'];
 // "Internal" profiles (upstream 0.9.5 refuses to change or delete them): the presets, and whatever else the backend flags
 const isBuiltin = (name) => BUILTIN.includes(name) || profs?.[name]?.Internal === true;
-const builtinNames = () => [...BUILTIN.filter((k) => profs?.[k]), ...Object.entries(profs || {}).filter(([k, p]) => p.Internal && !p.Hidden && !BUILTIN.includes(k)).map(([k]) => k)];
+// a curve on the coolant needs an AIO pump on the same device (the driver reads its own AIO): offered only there
+const hasAio = (dev) => channelsOf(store.data[dev?.serial]).some((c) => isPump(c));
+const builtinNames = (dev) => [...BUILTIN.filter((k) => profs?.[k] && (k !== 'balancedAio' || !dev || hasAio(dev))),
+  ...Object.entries(profs || {}).filter(([k, p]) => p.Internal && !p.Hidden && !BUILTIN.includes(k)).map(([k]) => k)];
 const FIXED = /^Fixed(\d+)$/;
 const SENSORS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 let profs = null;
@@ -39,9 +44,9 @@ export function profLabel(name) {
 }
 const userCurves = () => Object.entries(profs || {}).filter(([k, p]) => !p.Hidden && !p.Internal && !BUILTIN.includes(k) && !isFixed(k)).map(([k]) => k).sort((a, b) => a.localeCompare(b));
 // select options of a fan row: presets, fixed values in use, own curves (+ the current one if hidden, e.g. AIO protection)
-export function profileOptions(current) {
+export function profileOptions(current, dev) {
   const fixed = Object.keys(profs || {}).filter(isFixed).sort((a, b) => fixedValue(a) - fixedValue(b));
-  const list = [...builtinNames(), ...fixed, ...userCurves()];
+  const list = [...builtinNames(dev), ...fixed, ...userCurves()];
   if (current && !list.includes(current)) list.unshift(current);
   return list.map((k) => [k, profLabel(k)]);
 }
@@ -247,6 +252,24 @@ export function miniCurve(name, pump) {
   return `<svg class="cv-mini" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d} L${w} ${h} L0 ${h} Z" fill="rgba(79,102,232,.18)"/><path d="${d}" fill="none" stroke="var(--accent-hi)" stroke-width="1.2"/></svg>`;
 }
 
+/* ================================================================ what the driver really did */
+// GET /api/ui/speeds (src/cooling): per channel the duty the driver last sent and what the curve read at its last
+// evaluation. Only drivers with these hooks report (the LINK hub); for the others the values below are estimated.
+const driver = {};   // serial -> { now (server ms), channels }
+export async function refreshDriver(serial) {
+  const r = await get(`/api/ui/speeds?serial=${encodeURIComponent(serial)}`).catch(() => null);
+  driver[serial] = r?.status === 1 && r.data ? { now: r.data.now, channels: r.data.channels || {} } : null;
+}
+// the driver's values of a channel: the duty it sent, and while its last evaluation is recent and ran the profile the
+// channel has now, the temperature the curve read (none when the sensor failed and the driver used its fallback)
+function driverNow(serial, s) {
+  const d = driver[serial], c = d?.channels?.[s.channelId];
+  if (!c || c.duty == null) return null;
+  const current = !!c.tempAt && d.now - c.tempAt < 15000 && c.profile === s.profile;
+  return { duty: c.duty, current, temp: current && !c.failed ? c.temp : null };
+}
+const curveTemp = (dev, s, sd) => { const real = driverNow(dev.serial, s); return real?.current && real.temp != null ? real.temp : sensorNow(sd, dev); };
+
 /* ================================================================ overview side card */
 const coolingProtected = (serial) => !sources?.manual && store.data[serial]?.IsCritical;
 // Coolant protection point of the editor's chart: only a LINK hub with an AIO channel is protected (the driver
@@ -257,7 +280,7 @@ const protectPoint = (dev, fixed) => !sources?.manual && !fixed && ed.sensor?.se
 export function summaryCard(dev, s) {
   const p = profs?.[s.profile], pump = isPump(s);
   const sd = sensorOfProfile(p);
-  const tc = isFixed(s.profile) ? null : sensorNow(sd, dev);
+  const tc = isFixed(s.profile) ? null : curveTemp(dev, s, sd);
   let chart;
   if (graphMode() || isFixed(s.profile)) {
     const pts = ptsOf(s.profile, pump ? 0 : 1);
@@ -282,8 +305,11 @@ const metric = (label, value, unit = '', title = '') => `<div class="cv-m" ${tit
 // what drives the curve: the sensor's temperature and the resulting duty (fixed profiles: "fixed" and the %)
 function liveText(dev, s, p, tc, pump) {
   if (coolingProtected(dev.serial)) return metric(t('sum.control'), esc(t('curve.protectActive'))) + metric(t('sum.duty'), 100, '%');
-  if (isFixed(s.profile)) return metric(t('sum.control'), esc(t('sum.fixed'))) + metric(t('sum.duty'), fixedValue(s.profile), '%');
+  const real = driverNow(dev.serial, s);
+  if (isFixed(s.profile)) return metric(t('sum.control'), esc(t('sum.fixed'))) + metric(t('sum.duty'), real?.current ? real.duty : fixedValue(s.profile), '%');
   const sens = t(`sens.${p?.sensor ?? 0}`);
+  // the driver's duty when it evaluated this profile recently; otherwise the estimate from the curve below
+  if (real?.current) return metric(sens, tc != null ? r1(toU(tc)) : '–', tc != null ? tUnit() : '', tc == null ? t('curve.nowUnknown') : '') + metric(t('sum.duty'), real.duty, '%');
   if (tc == null) return metric(sens, '–', '', t('curve.nowUnknown')) + metric(t('sum.duty'), '–');
   const pct = graphMode() ? interp(ptsOf(s.profile, pump ? 0 : 1), tc) : stepAt((p?.profiles || []).map((x) => ({ min: x.min, max: x.max, v: x[pump ? 'pump' : 'fans'] })), tc)?.v;
   return metric(sens, r1(toU(tc)), tUnit()) + metric(t('sum.duty'), Math.round(effective(pct, pump, p?.zeroRpm, dev, s, !graphMode())), '%');
@@ -291,7 +317,7 @@ function liveText(dev, s, p, tc, pump) {
 export function updateSummaryLive(root, dev, s) {
   if (!root) return;
   const p = profs?.[s.profile], pump = isPump(s);
-  const tc = isFixed(s.profile) ? null : sensorNow(sensorOfProfile(p), dev);
+  const tc = isFixed(s.profile) ? null : curveTemp(dev, s, sensorOfProfile(p));
   const info = $('[data-cv-now]', root); if (info) info.innerHTML = liveText(dev, s, p, tc, pump);
   const svg = $('svg[data-cv-svg]', root); if (!svg || tc == null) return;
   const V = SIZES[svg.dataset.size], { H, X, Y } = geom(V, +svg.dataset.lo, +svg.dataset.hi);
@@ -430,7 +456,7 @@ function drawEditor(dev, s, fans, assign) {
   const val = tc == null ? null : step ? stepAt(stepsV, tc)?.v : interp(ed.pts, tc);
   const chart = step ? chartSvg({ size: 'big', steps: stepsV, sensor: ed.sensor, cur: tc, val: coolingProtected(dev.serial) ? 100 : val, protect })
     : chartSvg({ size: 'big', pts: ed.pts, sensor: fixed ? 0 : ed.sensor, cur: tc, val: coolingProtected(dev.serial) ? 100 : val, sel: ed.sel, editable: true, flat: fixed, protect });
-  const chips = [...builtinNames().map((k) => [k, profLabel(k)]), ['fixed', t('curve.modeFixed')], ...own.map((k) => [k, k])];
+  const chips = [...builtinNames(store.devices?.find((d) => d.serial === ed.serial)).map((k) => [k, profLabel(k)]), ['fixed', t('curve.modeFixed')], ...own.map((k) => [k, k])];
   const used = isOwn() ? usersOf(ed.base) : [];
   const primary = ed.base === 'new' ? t('curve.createAssign') : isOwn() ? (dirtyPts() || dirtySensor() ? t('curve.saveAssign') : t('curve.apply')) : t('curve.apply');
   const title = all ? t('curve.allFans') : chName(s);

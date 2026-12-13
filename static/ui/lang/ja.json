@@ -806,6 +806,8 @@
   "prof.quiet": "静音",
   "prof.normal": "標準",
   "prof.performance": "パフォーマンス",
+  "prof.balancedaio": "AIO バランス",
+  "prof.balancedfans": "ファン バランス",
   "curve.modeFixed": "固定 %",
   "curve.fixed": "固定回転数",
   "curve.fanSpeed": "ファン回転数",

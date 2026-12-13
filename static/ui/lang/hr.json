@@ -806,6 +806,8 @@
   "prof.quiet": "Tiho",
   "prof.normal": "Normalno",
   "prof.performance": "Performanse",
+  "prof.balancedaio": "AIO uravnoteženo",
+  "prof.balancedfans": "Ventilatori uravnoteženo",
   "curve.modeFixed": "Fiksni %",
   "curve.fixed": "Fiksna brzina",
   "curve.fanSpeed": "Brzina ventilatora",

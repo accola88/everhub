@@ -806,6 +806,8 @@
   "prof.quiet": "Silencieux",
   "prof.normal": "Normal",
   "prof.performance": "Performances",
+  "prof.balancedaio": "AIO équilibré",
+  "prof.balancedfans": "Ventilateurs équilibrés",
   "curve.modeFixed": "Fixe %",
   "curve.fixed": "Vitesse fixe",
   "curve.fanSpeed": "Vitesse du ventilateur",

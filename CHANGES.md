@@ -15,11 +15,22 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
   switch in the settings (General → Desktop). The package and the download installation give EverHub `/dev/uhid` and
   load the kernel module `uhid`. The virtual battery devices are not used as an extra mouse, keyboard or controller:
   Steam and games do not list them.
+- Two balanced presets for fans and pumps, next to Quiet / Normal / Performance, with values from published fan-curve
+  guides: **AIO balanced** follows the coolant of the AIO on the same device and is offered only on devices with an AIO
+  (radiator fans 30 % up to 30 °C, 40 % at 35, 55 % at 39, 77 % at 43, 100 % from 46 °C; the pump steady at 70 % up to
+  38 °C, then up to 100 % at 46 °C); **Fans balanced** follows the higher of CPU and GPU (case fans and air coolers:
+  30 % up to 40 °C, 52 % at 65, 74 % at 75, 100 % from 84 °C; a pump on it steady at 70 % up to 75 °C). Each fan curve
+  gets steeper with every point; unlike the older presets, both reach full speed (those reach 100 % only at 200 °C in
+  the curve view).
 - Optional battery icons for KDE Plasma (`extras/kde-battery-icons`): a mouse, a controller, a headset and a keyboard in the
   Breeze style from the drawings of EverHub, added for one user with `./kde-battery-icons install` (no root) and taken
   away again with `uninstall`.
 
 ### Changed
+- iCUE LINK hub: the fan page shows what the driver really sent to each fan and pump (duty) and the temperature its curve
+  read, instead of a value worked out in the browser. Both were the same so far; they differ when a sensor fails (the
+  driver then uses a fallback temperature), while the coolant protection runs, and for sensors only the driver reads
+  (power supply, external program). Other devices keep the estimate.
 - K70 LUX, K70 LUX RGB and K70 RGB RAPIDFIRE: the top edge of the drawing now looks like the keyboard's (no buttons at
   the top left, no logo plate in the middle). Brightness and Windows lock are on the two round buttons and mute is next to
   the volume roller; before, these three keys were shown on the buttons around the roller.

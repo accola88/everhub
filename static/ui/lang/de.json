@@ -806,6 +806,8 @@
   "prof.quiet": "Leise",
   "prof.normal": "Normal",
   "prof.performance": "Leistung",
+  "prof.balancedaio": "AIO ausgewogen",
+  "prof.balancedfans": "Lüfter ausgewogen",
   "curve.modeFixed": "Fest %",
   "curve.fixed": "Feste Drehzahl",
   "curve.fanSpeed": "Lüfterdrehzahl",

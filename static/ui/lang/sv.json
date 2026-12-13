@@ -806,6 +806,8 @@
   "prof.quiet": "Tyst",
   "prof.normal": "Normal",
   "prof.performance": "Prestanda",
+  "prof.balancedaio": "AIO balanserad",
+  "prof.balancedfans": "Fläktar balanserade",
   "curve.modeFixed": "Fast %",
   "curve.fixed": "Fast varvtal",
   "curve.fanSpeed": "Fläkthastighet",

@@ -806,6 +806,8 @@
   "prof.quiet": "Sessiz",
   "prof.normal": "Normal",
   "prof.performance": "Performans",
+  "prof.balancedaio": "AIO dengeli",
+  "prof.balancedfans": "Fanlar dengeli",
   "curve.modeFixed": "Sabit %",
   "curve.fixed": "Sabit hız",
   "curve.fanSpeed": "Fan hızı",

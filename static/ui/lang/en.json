@@ -806,6 +806,8 @@
   "prof.quiet": "Quiet",
   "prof.normal": "Normal",
   "prof.performance": "Performance",
+  "prof.balancedaio": "AIO balanced",
+  "prof.balancedfans": "Fans balanced",
   "curve.modeFixed": "Fixed %",
   "curve.fixed": "Fixed speed",
   "curve.fanSpeed": "Fan speed",

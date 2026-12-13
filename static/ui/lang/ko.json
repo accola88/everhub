@@ -806,6 +806,8 @@
   "prof.quiet": "저소음",
   "prof.normal": "보통",
   "prof.performance": "성능",
+  "prof.balancedaio": "AIO 균형",
+  "prof.balancedfans": "팬 균형",
   "curve.modeFixed": "고정 %",
   "curve.fixed": "고정 속도",
   "curve.fanSpeed": "팬 속도",

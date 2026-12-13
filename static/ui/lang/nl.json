@@ -806,6 +806,8 @@
   "prof.quiet": "Stil",
   "prof.normal": "Normaal",
   "prof.performance": "Prestaties",
+  "prof.balancedaio": "AIO gebalanceerd",
+  "prof.balancedfans": "Ventilatoren gebalanceerd",
   "curve.modeFixed": "Vast %",
   "curve.fixed": "Vast toerental",
   "curve.fanSpeed": "Ventilatortoerental",

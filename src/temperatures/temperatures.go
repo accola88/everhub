@@ -328,6 +328,7 @@ func Init() {
 			continue
 		}
 	}
+	addForkPresets(profiles) // EverHub: balanced presets (fork_presets.go)
 }
 
 // upgradeGraphProfiles will perform initial graph calculation

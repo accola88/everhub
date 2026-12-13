@@ -8,7 +8,7 @@ import { head } from './device.js';
 import { identifyAttrs, identifySwitch, bindIdentify } from './identify.js';
 import { runEffect, effectCard, bindEffectCard, paintCard, bindPaintCard, live, shownRgb } from '../effects.js';
 import { tabsFor, overridePanel, timewarpPanel, probePanel, tabsHtml, bindTabs, advState } from './rgbextra.js';
-import { loadCurves, profileOptions, profLabel, summaryCard, updateSummaryLive, miniCurve, renderCurveEditor, refreshLive, curveSensors, liveMissing } from './curves.js';
+import { loadCurves, profileOptions, profLabel, summaryCard, updateSummaryLive, miniCurve, renderCurveEditor, refreshLive, refreshDriver, curveSensors, liveMissing } from './curves.js';
 import { drawingName } from './device-art.js';
 import { coolingLightArt, towerLightArt } from './lighting-art.js';
 import { bindRgbViewSwitch, viewPicker, viewDetails } from './view-style.js';
@@ -26,7 +26,7 @@ export async function render({ dev, sec, sub = [] }) {
   if (sec === 'light') return renderLight(dev);
   // fan curve editor of one fan or of all fans: #/d/<serial>/fans/edit/<channel|all>
   if (sub[0] === 'edit') return renderCurveEditor(dev, sub[1], assignFor(dev));
-  await refreshLive(selectedSensors(dev));
+  await Promise.all([refreshLive(selectedSensors(dev)), refreshDriver(dev.serial)]);
   return renderFans(dev);
 }
 
@@ -157,7 +157,7 @@ function renderFans(dev) {
   const groups = ordered(dev, data, (c) => c.HasSpeed && !c.IsVrmCooler);
   const canLabel = (dev.methods || []).includes('UpdateDeviceLabel');
   // options of the speed select: the pump modes of an AIO pump, otherwise the speed profiles (presets, fixed %, own curves)
-  const speedOpts = (c) => (pumpModes(c).length ? pumpModes(c).map((m) => [m, tName('pump', m)]) : profileOptions(c.profile));
+  const speedOpts = (c) => (pumpModes(c).length ? pumpModes(c).map((m) => [m, tName('pump', m)]) : profileOptions(c.profile, dev));
   const curveFans = fans.filter((c) => !pumpModes(c).length);
   const sPump = pumpModes(s).length > 0;
   const opModes = s.operatingModes && typeof s.operatingModes === 'object' ? Object.entries(s.operatingModes).sort((a, b) => a[0] - b[0]) : [];
@@ -170,7 +170,7 @@ function renderFans(dev) {
           <span class="name">${esc(chName(c))}<small>${esc(c.name && c.name !== chName(c) ? c.name : t('fans.vrm'))}</small></span>
           <span class="rpm" data-rpm>${c.rpm ?? 0}<small class="u">${t('unit.rpm')}</small></span>
           <span class="temp" style="color:var(--muted)">${fmtT(0)}<small class="u">${tUnit()}</small></span>
-          <span class="fan-prof">${miniCurve(c.profile, false)}${ui.select(profileOptions(c.profile), c.profile, t('fans.vrmCurve'), `data-prof="${c.channelId}"`)}</span>
+          <span class="fan-prof">${miniCurve(c.profile, false)}${ui.select(profileOptions(c.profile, dev), c.profile, t('fans.vrmCurve'), `data-prof="${c.channelId}"`)}</span>
         </div>`;
   const vrmAfter = (pump) => {
     const v = pump.HasVrmCooler ? vrms.find((x) => x.channelId === pump.VrmCoolerChannelId) : null;
@@ -187,7 +187,7 @@ function renderFans(dev) {
     </div>
     <section>
       ${curveFans.length > 1 ? `<h2 class="section-title">${t('fans.all')}</h2>
-      <div class="set-list">${ui.set(t('fans.allTo'), `${ui.select([['', '–'], ...profileOptions()], curveFans.every((c) => c.profile === curveFans[0].profile) ? curveFans[0].profile : '', t('fans.allTo'), 'data-all-prof')}
+      <div class="set-list">${ui.set(t('fans.allTo'), `${ui.select([['', '–'], ...profileOptions(undefined, dev)], curveFans.every((c) => c.profile === curveFans[0].profile) ? curveFans[0].profile : '', t('fans.allTo'), 'data-all-prof')}
         <button type="button" class="btn small" data-edit-all>${t('curve.editAll')}</button>`,
         curveFans.every((c) => c.profile === curveFans[0].profile) ? '' : t('fans.mixed'))}</div>
       <h2 class="section-title">${t('fans.single')}</h2>` : `<h2 class="section-title">${t('nav.fans')}</h2>`}
@@ -252,7 +252,7 @@ function renderFans(dev) {
   $('[data-arrange-open]').addEventListener('click', () => { setArranging(dev.serial, true); renderArrange(dev); });
   stopPoll = poll(async () => {
     if (!document.body.contains($('#main .fan-row'))) return stopPoll?.();
-    const [read, d] = await Promise.all([refreshLive(selectedSensors(dev)), refreshDevice(dev.serial)]);
+    const [read, d] = await Promise.all([refreshLive(selectedSensors(dev)), refreshDevice(dev.serial), refreshDriver(dev.serial)]);
     live.cpu = read.cpu || live.cpu; live.gpu = read.gpu || live.gpu;   // what the temperature effect previews use
     const cur = channelsOf(d).find((c) => c.channelId === sel[dev.serial]);
     if (cur) updateSummaryLive($('#main [data-cv-sum]'), dev, cur);

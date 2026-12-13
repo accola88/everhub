@@ -8,6 +8,7 @@ import (
 	"OpenLinkHub/src/cluster"
 	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/config"
+	"OpenLinkHub/src/cooling"
 	"OpenLinkHub/src/dashboard"
 	"OpenLinkHub/src/devices/lcd"
 	"OpenLinkHub/src/led"
@@ -3535,6 +3536,8 @@ func (d *Device) updateDeviceSpeed() {
 						}
 					}
 
+					cooling.Read(d.Serial, d.Devices[k].ChannelId, d.Devices[k].Profile, profiles.Sensor, temp) // EverHub: what the curve read (src/cooling)
+
 					// All temps failed, default to 50
 					if temp == 0 {
 						temp = 50
@@ -3668,6 +3671,7 @@ func (d *Device) setSpeed(data map[int]byte, mode uint8) {
 	if len(data) == 0 {
 		return
 	}
+	defer cooling.Sent(d.Serial, data, mode) // EverHub: the duty really sent (src/cooling)
 
 	buffer := make([]byte, len(data)*4+1)
 	buffer[0] = byte(len(data))

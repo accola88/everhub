@@ -4,7 +4,7 @@
 - NEVER forwards writes: other POST/PUT/DELETE are answered locally and logged
 - emulates the new /api/ui/* endpoints that the installed OpenLinkHub does not have yet
 """
-import json, sys, os, re, urllib.request, urllib.parse, http.server, socketserver, threading
+import json, sys, os, re, time, urllib.request, urllib.parse, http.server, socketserver, threading
 
 REPO = sys.argv[1]
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 27010
@@ -239,7 +239,7 @@ def harness(handler, method, body=None, path=None):
 # ---- fan curves (test view only): /api/temperatures/* writes are kept in T['temp'] and laid over the real list
 LIQUID_STEPS = [(0, 30, 30, 50), (30, 32, 30, 50), (32, 34, 40, 50), (34, 36, 40, 50), (36, 38, 40, 60), (38, 40, 40, 60), (40, 42, 50, 60),
                 (42, 44, 60, 70), (44, 46, 70, 80), (46, 48, 80, 90), (48, 50, 90, 90), (50, 60, 100, 100)]
-INTERNAL_PROFILES = ('Quiet', 'Normal', 'Performance', 'aioCriticalTemperature')
+INTERNAL_PROFILES = ('Quiet', 'Normal', 'Performance', 'aioCriticalTemperature', 'balancedAio', 'balancedFans')
 SENSOR_NAMES = {0: 'CPU', 1: 'GPU', 2: 'Liquid Temperature (AIO)', 3: 'Storage Temperature', 4: 'Temperature Probe', 5: 'CPU + GPU', 6: 'External HWMON',
                 7: 'External binary', 8: 'Multi GPU', 9: 'Global Temperature Probe', 10: 'PSU', 11: 'Multi GPUs'}
 def macros():
@@ -420,9 +420,17 @@ def ui_settings():
         if r: d.update({'width': r.get('displayWidth'), 'height': r.get('displayHeight'), 'left': r.get('displayLeft'), 'top': r.get('displayTop')})
     return data
 
+# EverHub's balanced presets (src/temperatures/fork_presets.go, mirrored in fork_presets.json by TestForkPresetsMirror): always the
+# repository's version, also when the installed service is an older build (without them, or with older values)
+FORK_PRESETS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fork_presets.json'), encoding='utf-8'))
+
 def temp_profiles():
     try: data = json.loads(up('/api/temperatures/')).get('data') or {}
     except Exception: data = {}
+    for k, v in FORK_PRESETS.items():
+        data[k] = {'sensor': v['sensor'], 'zeroRpm': False, 'profiles': copy.deepcopy(v['profiles']), 'points': copy.deepcopy(v['points']),
+                   'device': '', 'hwmonDevice': '', 'temperatureInputId': '', 'channelId': 0, 'linear': False, 'gpuIndex': 0,
+                   'Hidden': False, 'Internal': True}
     for k, v in T['temp'].items():
         if v is None: data.pop(k, None)
         else: data[k] = copy.deepcopy(v)
@@ -717,8 +725,14 @@ class H(http.server.SimpleHTTPRequestHandler):
         if re.fullmatch(r'/api/macro/\d+', p):
             m = macros().get(int(p.rsplit('/', 1)[1]))
             return self.send_json({'code': 200, 'status': 1, 'data': {**m, 'actions': {str(i): a for i, a in m['actions'].items()}}} if m else {'code': 0, 'status': 0, 'message': 'no such macro'})
-        if p == '/api/ui/autostart': return self.send_json({'code': 200, 'status': 1, 'data': autostart_state()})
-        if p == '/api/ui/battery': return self.send_json({'code': 200, 'status': 1, 'data': battery_state()})   # the fork's setting; never the real service's   # the fork's flag file + start helper; never the real service's
+        if p == '/api/ui/autostart': return self.send_json({'code': 200, 'status': 1, 'data': autostart_state()})   # the fork's flag file + start helper; never the real service's
+        if p == '/api/ui/battery': return self.send_json({'code': 200, 'status': 1, 'data': battery_state()})   # the fork's setting; never the real service's
+        if p == '/api/ui/speeds':   # what the driver sent (src/cooling): the real service's for its devices (an older build has none), nothing for fakes
+            try:
+                r = json.loads(up(self.path))
+                if r.get('status') == 1 and isinstance((r.get('data') or {}).get('channels'), dict): return self.send_json(r)
+            except Exception: pass
+            return self.send_json({'code': 200, 'status': 1, 'data': {'now': int(time.time() * 1000), 'channels': {}}})
         if p == '/api/ui/settings':
             try: return self.send_json({'code': 200, 'status': 1, 'data': ui_settings()})
             except Exception as e: return self.send_json({'code': 500, 'status': 0, 'message': str(e)})

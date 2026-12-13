@@ -806,6 +806,8 @@
   "prof.quiet": "静音",
   "prof.normal": "标准",
   "prof.performance": "性能",
+  "prof.balancedaio": "AIO 均衡",
+  "prof.balancedfans": "风扇均衡",
   "curve.modeFixed": "固定 %",
   "curve.fixed": "固定转速",
   "curve.fanSpeed": "风扇转速",

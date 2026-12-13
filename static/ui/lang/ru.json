@@ -806,6 +806,8 @@
   "prof.quiet": "Тихий",
   "prof.normal": "Обычный",
   "prof.performance": "Производительный",
+  "prof.balancedaio": "AIO: сбалансированный",
+  "prof.balancedfans": "Вентиляторы: сбалансированный",
   "curve.modeFixed": "Фикс. %",
   "curve.fixed": "Постоянные обороты",
   "curve.fanSpeed": "Обороты вентилятора",
