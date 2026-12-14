@@ -1,0 +1,11 @@
+# EverHub, SCUF OMEGA as a PS5 controller for games (src/devices/scufomega/padbridge.go). While EverHub runs, games see
+# a virtual DualSense it makes from the OMEGA. The OMEGA's own Xbox pad (the kernel's xpad driver) must not be listed
+# next to it: while EverHub runs (systemd keeps /run/everhub for the service) its nodes are not given to the desktop
+# user and not marked as a game controller, so Steam, SDL and Wine do not see it; EverHub, their owner, still reads
+# them. This file comes before 73-seat-late.rules, which gives the desktop user its access. With EverHub stopped, or
+# with the Xbox output chosen (/var/lib/everhub/omega-xbox-output), nothing is changed and the OMEGA is the Xbox
+# controller it is. The rules apply when the controller is turned on (the receiver then announces its nodes).
+SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="3a2a|3a28", TEST=="/run/everhub", TEST!="/var/lib/everhub/omega-xbox-output", TAG-="uaccess", ENV{ID_INPUT_JOYSTICK}=""
+# The virtual DualSense's raw HID node belongs to the desktop user, as Steam's rules give it for a real one (games read
+# the touchpad and the PS5 features there), also where Steam's rules are not installed.
+SUBSYSTEM=="hidraw", KERNELS=="0003:054C:0CE6.*", DEVPATH=="/devices/virtual/misc/uhid/*", TAG+="uaccess"

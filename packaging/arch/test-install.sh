@@ -111,6 +111,8 @@ done
 grep -q '^\s*_uhid$' <(sed -n '/^post_install() {/,/^}/p' "$HERE/everhub.install") && ok || bad "post_install does not load uhid"
 grep -q 'modules-load.d/everhub.conf' "$HERE/PKGBUILD" && ok || bad "PKGBUILD does not ship modules-load.d/everhub.conf"
 grep -q '72-everhub-battery.rules' "$HERE/PKGBUILD" && ok || bad "PKGBUILD does not install 72-everhub-battery.rules"
+grep -q '72-everhub-omega.rules' "$HERE/PKGBUILD" && ok || bad "PKGBUILD does not install 72-everhub-omega.rules"
+grep -q '^RuntimeDirectory=everhub$' "$HERE/everhub.service" && ok || bad "everhub.service has no /run/everhub (72-everhub-omega.rules tests it)"
 
 echo "$n checks, $fail failed"
 [ "$fail" -eq 0 ]

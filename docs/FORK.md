@@ -146,6 +146,17 @@ the devices belong to the group `everhub` (udev rules with `GROUP=` instead of `
 it runs as a login user (uid 1000 or above). `get-everhub.sh` is the one-line installer (newest release, checked against
 `SHA256SUMS`). `test-install.sh` tests install, update, OpenLinkHub takeover and removal against a fake home with stub commands.
 
+SCUF OMEGA as a DualSense (`src/devices/scufomega/padbridge*.go`, `src/dualsense/`):
+
+- `72-everhub-omega.rules` takes the desktop user's access to the OMEGA's own Xbox pad away. This applies while
+  `/run/everhub` exists (`RuntimeDirectory=everhub` in the package's `everhub.service`) and
+  `/var/lib/everhub/omega-xbox-output` does not.
+- The same rule gives the desktop user the hidraw node of the virtual DualSense.
+- Only the Arch package ships the rule. In the download EverHub runs as the desktop user, so there the OMEGA stays an
+  Xbox controller; the bridge starts only when the pad is hidden.
+- While bridged, the OMEGA's battery entry uses device type 4, which upstream's `src/battery` leaves out of its list
+  (`data.DeviceType > 3`). `TestBatteryListSkipsBridgedType` fails when upstream changes that.
+
 What the package ships from `web/`: `login.html`, `xeneon.html`, `404.html`, the `xeneon-*.html` widgets and every template they use
 (computed by the PKGBUILD). `TestWebTemplatesStandAlone` (`src/templates/fork_web_test.go`) checks that such a set parses and is
 complete; the PKGBUILD runs it on the files it is about to ship. After an upstream update that adds a template the login or kiosk page

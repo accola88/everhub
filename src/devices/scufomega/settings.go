@@ -350,6 +350,13 @@ func (d *Device) SetSetting(kind string, profile, side int, value []byte) uint8 
 		}
 		return d.SetTouchpad(v)
 	}
+	if kind == "xboxOutput" { // EverHub's own: how games see the OMEGA (padbridge.go); nothing is written to the controller
+		var v bool
+		if json.Unmarshal(value, &v) != nil {
+			return 0
+		}
+		return SetXboxOutput(v)
+	}
 	perSide := kind != "pollingRate" && kind != "sleep" && kind != "socd"
 	if perSide && (profile < 0 || profile >= count || side < 0 || side > 1) {
 		return 0

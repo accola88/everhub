@@ -131,6 +131,9 @@ package() {
 	# battery in the taskbar: the virtual battery devices keep no controller access for the desktop user (has no owner), and
 	# the kernel module uhid they are made with is loaded at every start (now: everhub.install)
 	install -Dm644 72-everhub-battery.rules "$pkgdir/usr/lib/udev/rules.d/72-everhub-battery.rules"
+	# SCUF OMEGA as a PS5 controller: its Xbox pad is not the desktop user's while EverHub runs, the virtual DualSense
+	# is (padbridge.go)
+	install -Dm644 72-everhub-omega.rules "$pkgdir/usr/lib/udev/rules.d/72-everhub-omega.rules"
 	install -d "$pkgdir/usr/lib/modules-load.d"
 	echo uhid > "$pkgdir/usr/lib/modules-load.d/everhub.conf"
 	chmod 644 "$pkgdir/usr/lib/modules-load.d/everhub.conf"

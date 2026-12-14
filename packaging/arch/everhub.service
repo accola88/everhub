@@ -8,6 +8,8 @@ StartLimitBurst=5
 User=everhub
 Group=everhub
 WorkingDirectory=/var/lib/everhub
+# /run/everhub exists while the service runs; 72-everhub-omega.rules hides the SCUF OMEGA's Xbox pad only then
+RuntimeDirectory=everhub
 # apply the udev rules to the devices that are already plugged in (the rules set the owner to everhub)
 ExecStartPre=+/usr/bin/udevadm control --reload-rules
 ExecStartPre=+/usr/bin/udevadm trigger --subsystem-match=usb --attr-match=idVendor=1b1c

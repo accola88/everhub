@@ -143,7 +143,9 @@ type Device struct {
 	DeviceProfile        *DeviceProfile
 	ProductId            uint16
 	t                    *transport
-	rx                   *Receiver // the receiver this controller is reached through (nil on the cable)
+	rx                   *Receiver   // the receiver this controller is reached through (nil on the cable)
+	bridge               *padBridge  // DualSense for games of a controller on the cable (padbridge.go)
+	padOn                atomic.Bool // a DualSense session of the cable runs
 	switchBusy           atomic.Bool
 	dev                  hidHandle // nil behind the receiver (the receiver owns the handle)
 	handle               handleOwner
@@ -198,6 +200,8 @@ type Receiver struct {
 	stopChan         chan struct{}
 	stopOnce         sync.Once
 	exit             atomic.Bool
+	bridge           *padBridge  // DualSense for games (padbridge.go)
+	padOn            atomic.Bool // a DualSense session runs
 }
 
 // hidHandle is what an owner needs from its HID handle to free it (*hid.Device; a stand-in in tests)
@@ -361,6 +365,9 @@ func InitReceiver(vendorId, productId uint16, key, path string, callback func(de
 	receiversMutex.Unlock()
 	r.connectController()
 	go r.monitor()
+	if productId == productIdLinkedReceiver { // without a linked controller there is nothing for games
+		r.bridge = startPadBridge(path, r.Serial, r.padBattery, padOutputWanted, r.padActive)
+	}
 	logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Device successfully initialized")
 	return r.instance
 }
@@ -632,6 +639,7 @@ func (r *Receiver) onNotification(f *frame) {
 // Stop releases the sessions and closes the receiver
 func (r *Receiver) Stop() {
 	r.forget()
+	r.bridge.close() // the virtual controller goes and the nodes are given back before the handle is closed
 	r.exit.Store(true)
 	logger.Log(logger.Fields{"serial": r.Serial, "product": r.Product}).Info("Stopping device...")
 	r.stopOnce.Do(func() { close(r.stopChan) })
@@ -653,6 +661,7 @@ func (r *Receiver) Stop() {
 // StopDirty stops the receiver after it was unplugged (no more writes)
 func (r *Receiver) StopDirty() uint8 {
 	r.forget()
+	go r.bridge.close() // its nodes are gone with the receiver; the session ends by itself
 	r.exit.Store(true)
 	r.stopOnce.Do(func() { close(r.stopChan) })
 	r.t.close()
@@ -767,6 +776,7 @@ func InitWired(vendorId, productId uint16, key, path string) *common.Device {
 	d.readBattery()
 	d.readState()
 	go d.monitor()
+	d.bridge = startPadBridge(path, d.Serial, d.padBattery, padOutputWanted, d.padActive)
 	logger.Log(logger.Fields{"serial": d.Serial, "reportedSerial": d.ReportedSerial, "product": d.Product}).Info("Device successfully initialized")
 	return d.instance
 }
@@ -910,6 +920,7 @@ func (d *Device) setBattery(b *battery) {
 type batteryReport struct {
 	level, charging int
 	connected, sent bool
+	bridged         bool // games see the controller as a DualSense (batteryDeviceTypeBridged)
 }
 
 // batteryOwners: whether each running instance of a controller reaches it, by its entry in the battery list. The cable
@@ -963,6 +974,7 @@ func (d *Device) reportBattery() {
 	d.mutex.Lock()
 	now := batteryReport{level: d.BatteryLevel, charging: d.Charging, connected: d.Connected, sent: true}
 	d.mutex.Unlock()
+	now.bridged = d.padBridged()
 	if !claimBatteryEntry(d, now.connected) {
 		d.batteryReported = now // the other instance's report stands; reportBatteryAgain sends this one when it is wanted
 		return
@@ -971,7 +983,11 @@ func (d *Device) reportBattery() {
 		return
 	}
 	d.batteryReported = now
-	stats.UpdateBatteryStats(d.Serial, d.Product, uint16(now.level), batteryDeviceType)
+	kind := uint8(batteryDeviceType)
+	if now.bridged {
+		kind = batteryDeviceTypeBridged
+	}
+	stats.UpdateBatteryStats(d.Serial, d.Product, uint16(now.level), kind)
 	stats.UpdateBatteryChargeStatus(d.Serial, chargeStatus(now.charging))
 	stats.UpdateDeviceConnectionStatus(d.Serial, now.connected)
 }
@@ -1392,6 +1408,7 @@ func (d *Device) Stop() {
 		return // the receiver owns the transport
 	}
 	logger.Log(logger.Fields{"serial": d.Serial, "product": d.Product}).Info("Stopping device...")
+	d.bridge.close() // the virtual controller goes and the nodes are given back before the handle is closed
 	d.setConnected(false)
 	forgetBatteryEntry(d)
 	d.t.release(addrGamepad)
@@ -1408,6 +1425,7 @@ func (d *Device) StopDirty() uint8 {
 	d.setConnected(false)
 	forgetBatteryEntry(d)
 	if d.Wired {
+		go d.bridge.close() // its nodes are gone with the cable; the session ends by itself
 		d.t.close()
 		if d.dev != nil {
 			// the handle is freed as soon as the reader and the running command are out of it; StopDirty itself does not

@@ -4,6 +4,23 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased (based on OpenLinkHub 0.9.7)
+
+### Added
+- SCUF OMEGA: games see it as a PS5 controller (DualSense), with its touchpad; it keeps its name SCUF OMEGA. In PC mode the OMEGA speaks the Xbox
+  protocol, and its touchpad is a separate touchpad whose press is a mouse click, so games could not see the touchpad.
+  EverHub now takes the controller's gamepad and touchpad and shows games a virtual DualSense instead: buttons, sticks,
+  triggers, D-pad, both touchpad fingers and the touchpad press, and its battery in the desktop's battery indicator;
+  rumble from a game goes back to the OMEGA. The fingers are read from the touchpad's own reports: the OMEGA leaves a
+  lifted finger out of its next report instead of reporting its release, so Linux kept lifted fingers on the pad, and
+  once both places were taken new touches were not recognised. While EverHub runs, the OMEGA's own Xbox controller is not shown to games
+  (new udev rule `72-everhub-omega.rules`), so they see one controller. Games that know PlayStation controllers show
+  PlayStation prompts and the touchpad works; for games that only know Xbox controllers, Steam Input (Steam games) and
+  GE-Proton 11-8 or newer (other games) give them an Xbox controller by themselves. Where EverHub cannot hide the Xbox
+  controller (EverHub was started after the controller was turned on: turn it off and on once; the download for other
+  distributions, where EverHub runs as the desktop user) or cannot make the virtual controller, the OMEGA stays the Xbox
+  controller it was.
+
 ## 0.8.0 – 2026-12-13 (based on OpenLinkHub 0.9.7)
 
 ### Added

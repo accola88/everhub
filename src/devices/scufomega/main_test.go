@@ -2,7 +2,9 @@ package scufomega
 
 import (
 	"OpenLinkHub/src/config"
+	"OpenLinkHub/src/dualsense"
 	"OpenLinkHub/src/logger"
+	"errors"
 	"os"
 	"testing"
 )
@@ -29,6 +31,10 @@ func TestMain(m *testing.M) {
 	if err = os.Chdir(wd); err != nil {
 		panic(err)
 	}
+	// the DualSense bridge (padbridge.go) never sees the machine's devices in tests: no sysfs, no input nodes, no uhid
+	sysRoot, devRoot = dir+"/sys", dir+"/dev"
+	openEvdev = func(string, bool) (evdevNode, error) { return nil, errors.New("no real input nodes in tests") }
+	createPad = func(dualsense.Config) (virtualPad, error) { return nil, errors.New("no virtual controller in tests") }
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
