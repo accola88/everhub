@@ -4,7 +4,7 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased (based on OpenLinkHub 0.9.7)
+## Unreleased (based on OpenLinkHub 0.9.7 and its later changes up to 2026-12-24)
 
 ### Added
 - SCUF OMEGA: games see it as a PS5 controller (DualSense), with its touchpad; it keeps its name SCUF OMEGA. In PC mode the OMEGA speaks the Xbox
@@ -20,6 +20,20 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
   controller (EverHub was started after the controller was turned on: turn it off and on once; the download for other
   distributions, where EverHub runs as the desktop user) or cannot make the virtual controller, the OMEGA stays the Xbox
   controller it was.
+- From OpenLinkHub: HS55 WIRELESS (`0a8f`) with sidetone, equalizer, button and sleep timer; it has no drawing in
+  EverHub yet.
+
+### Changed
+- From OpenLinkHub: a fan speed below 20 % sent to `/api/speed/manual` (manual mode, own scripts) is refused. EverHub's
+  pages do not use that route.
+
+### Fixed
+- From OpenLinkHub: changes to temperature profiles are saved one after the other, so two at the same time no longer
+  overwrite each other; the temperature of DDR5 modules is read from the sensor of the right slot; the COMMANDER DUO
+  no longer crashes on a missing temperature probe and applies an edited curve at once; Slipstream receivers ask again
+  before they put a device to sleep and connect a device only once at a time; more reliable battery level of the SCUF
+  Envision Pro; the CPU sensor of a Raspberry Pi is found by itself.
+- Changing the temperature source of a fan curve keeps a curve edit saved at the same moment.
 
 ## 0.8.0 – 2026-12-13 (based on OpenLinkHub 0.9.7)
 

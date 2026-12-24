@@ -99,7 +99,7 @@ def build():
     d['devices'] = devmap(*[led(i, 'LL RGB Series Fan', ExternalLed=True, ContainsPump=False, CellSize=2) for i in range(3)])
     for c in d['devices'].values():
         for k in ('rpm', 'temperature', 'temperatureString', 'HasSpeed', 'HasTemps', 'IsTemperatureProbe'): c.pop(k)
-    F['test-lncore'] = ('cooling', m('ChangeDeviceBrightness ChangeDeviceBrightnessValue ChangeDeviceProfile ControlDeviceRgb DeleteDeviceProfile GetDeviceTemplate GetRgbProfile GetRgbProfiles ProcessDeleteGradientColor ProcessNewGradientColor ProcessSetRgbCluster ResetRgb SaveUserProfile SchedulerBrightness ShutdownLed Stop StopDirty UpdateDeviceLabel UpdateExternalHubDeviceAmount UpdateExternalHubDeviceType UpdateHardwareRgbProfile UpdateRgbProfile UpdateRgbProfileData'),
+    F['test-lncore'] = ('cooling', m('ChangeDeviceBrightness ChangeDeviceBrightnessValue ChangeDeviceProfile ControlDeviceRgb DeleteDeviceProfile GetDeviceTemplate GetRgbProfile GetRgbProfiles ProcessDeleteGradientColor ProcessNewGradientColor ProcessSetRgbCluster ResetRgb SaveUserProfile SchedulerBrightness ShutdownLed Stop StopDirty UpdateDeviceLabel UpdateExternalHubDeviceAmount UpdateExternalHubDeviceType UpdateHardwareRgbProfile UpdateRgbProfile UpdateRgbProfileBulk UpdateRgbProfileData'),
                         d, {0: {'LedChannels': 16}, 1: {'LedChannels': 16}, 2: {'LedChannels': 16}})
 
     # COMMANDER PRO (cpro): 4 fans, 2 probes, 2 external LED hubs, rail voltages

@@ -2493,9 +2493,7 @@ func (d *Device) updateDeviceSpeed() {
 							if strings.HasPrefix(profiles.Device, i2cPrefix) {
 								temp = temperatures.GetMemoryTemperature(profiles.ChannelId)
 							} else {
-								if d.Devices[profiles.ChannelId].IsTemperatureProbe {
-									temp = d.Devices[profiles.ChannelId].Temperature
-								}
+								temp = d.getTemperatureProbeTemperature(profiles.ChannelId)
 							}
 
 							if temp == 0 {
@@ -2619,7 +2617,7 @@ func (d *Device) updateDeviceSpeed() {
 							fans = 100
 						}
 
-						cp := fmt.Sprintf("%s-%d-%f", device.Profile, device.ChannelId, temp)
+						cp := fmt.Sprintf("%s-%d-%f-%d-%d", device.Profile, device.ChannelId, temp, pump, fans)
 						if ok := tmp[device.ChannelId]; ok != cp {
 							tmp[device.ChannelId] = cp
 							if device.ContainsPump {

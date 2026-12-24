@@ -212,7 +212,7 @@ func setUiTemperatureSensor(w http.ResponseWriter, r *http.Request) {
 		fail(msg)
 		return
 	}
-	if temperatures.UpdateTemperatureProfileGraph(req.Profile, pf) != 1 {
+	if temperatures.SetTemperatureSource(req.Profile, pf) != 1 {
 		fail(language.GetValue("txtSpeedProfileNotUpdated"))
 		return
 	}
