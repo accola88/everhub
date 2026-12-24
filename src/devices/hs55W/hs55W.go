@@ -573,11 +573,7 @@ func (d *Device) saveDeviceProfile() {
 			deviceProfile.Equalizers = d.DeviceProfile.Equalizers
 		}
 
-		if d.DeviceProfile.SleepMode == 0 {
-			deviceProfile.SleepMode = 15
-		} else {
-			deviceProfile.SleepMode = d.DeviceProfile.SleepMode
-		}
+		deviceProfile.SleepMode = d.DeviceProfile.SleepMode // EverHub: 0 = "Off", kept
 
 		deviceProfile.Active = d.DeviceProfile.Active
 		deviceProfile.Label = d.DeviceProfile.Label
