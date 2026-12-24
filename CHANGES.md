@@ -36,6 +36,8 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
   before they put a device to sleep and connect a device only once at a time; more reliable battery level of the SCUF
   Envision Pro; the CPU sensor of a Raspberry Pi is found by itself.
 - Changing the temperature source of a fan curve keeps a curve edit saved at the same moment.
+- CPU load: two readings within the same instant no longer give an invalid number, which left a single answer to the
+  pages empty.
 
 ## 0.8.0 – 2026-12-13 (based on OpenLinkHub 0.9.7)
 

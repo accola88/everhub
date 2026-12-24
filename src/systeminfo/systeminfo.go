@@ -481,14 +481,7 @@ func GetCpuUtilization() float64 {
 			total := user + nice + system + idle + iowait + irq + softirq
 			idleTime := idle + iowait
 
-			totalDiff := total - prevTotal
-			idleDiff := idleTime - prevIdle
-
-			prevTotal = total
-			prevIdle = idleTime
-
-			cpuUsage := float64(totalDiff-idleDiff) / float64(totalDiff) * 100
-			return cpuUsage
+			return cpuShare(total, idleTime)
 		}
 	}
 	return 0
