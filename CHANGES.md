@@ -20,10 +20,12 @@ How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
   controller (EverHub was started after the controller was turned on: turn it off and on once; the download for other
   distributions, where EverHub runs as the desktop user) or cannot make the virtual controller, the OMEGA stays the Xbox
   controller it was.
-- From OpenLinkHub: HS55 WIRELESS (`0a8f`) with sidetone, equalizer, button and sleep timer; it has no drawing in
-  EverHub yet.
+- From OpenLinkHub: HS55 WIRELESS (`0a8f`) with sidetone, equalizer, button and sleep timer, on a drawing of its
+  own.
 
 ### Changed
+- Buttons page of the HS80 headsets (and the HS55): the settings of the one button stand next to the drawing; the list
+  with a single entry is gone.
 - From OpenLinkHub: a fan speed below 20 % sent to `/api/speed/manual` (manual mode, own scripts) is refused. EverHub's
   pages do not use that route.
 

@@ -1,4 +1,5 @@
 {
+ "hs55": {"src": "Headsets/HS55.svg", "views": [[1474, 520, 375, 112], [373, 50, 951, 1052]], "parts": {"wheel": {"poly": [[578.4, 898.1], [598.3, 890.7], [616.5, 940.4], [596.6, 947.7]]}}},
  "hs80": {
   "src": "Headsets/HS80 RGB USB ⁄ RGB Wireless.svg",
   "lights": {

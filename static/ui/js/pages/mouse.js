@@ -176,14 +176,16 @@ export async function renderAssign(dev, d, opts) {
   }));
   if (location.hash !== route) return;
   const holdLabel = t(sabre ? 'sb.macroHold' : 'keys.hold');
+  // one button on a drawing (headsets): the panel stands next to the drawing, a list of one entry would only repeat it
+  const single = !!opts.hero && keys.length === 1;
   mount(`assign-${dev.serial}`, `
     ${head(dev, opts.viewSwitch ? viewSwitchHtml() : '')}
-    ${opts.hero?.html || ''}
+    ${single ? `<section class="assign-single">${opts.hero.html}</section>` : `${opts.hero?.html || ''}
     <section>
       <h2 class="section-title">${t('mouse.buttons')}</h2>
       <div class="rows">${keys.map(([id, x], i) => `<div class="lrow ${id === keySel ? 'sel' : ''}" data-mk="${id}">
         <span class="hint">${i + 1}</span><span class="name">${esc(btn(x.name || id))}<small>${esc(summaries[i])}</small></span><span class="end">${id === keySel ? '' : t('keys.edit')}</span></div>`).join('')}</div>
-    </section>
+    </section>`}
     ${ui.side(keySel === null ? `<p class="small">${t('keys.none')}</p>` : `
       <h3>${esc(btn(k.name || keySel))}</h3>
       <div class="field-row">${t('keys.default')} ${ui.toggle(!!k.default, t('keys.default'), 'data-m-default')}</div>

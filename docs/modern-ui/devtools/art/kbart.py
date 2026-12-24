@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def render(svg_path, png_path):
     """Render without the background rectangle on black; the drawing is grey/white on top of it."""
     text = open(svg_path, encoding='utf-8').read()
-    text = re.sub(r'<rect width="\d+" height="\d+" fill="#[0-9a-fA-F]{6}"\s*/>', '', text, count=1)
+    text = re.sub(r'<rect (?:id="[^"]*" )?width="\d+" height="\d+" fill="(?:#[0-9a-fA-F]{6}|url\(#[^)]*\))"\s*/>', '', text, count=1)
     with tempfile.NamedTemporaryFile('w', suffix='.svg', delete=False) as f:
         f.write(text)
     try:

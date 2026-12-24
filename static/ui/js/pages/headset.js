@@ -53,7 +53,7 @@ export async function render({ dev, sec }) {
 async function wheelDrawing(dev, d) {
   const wheel = sorted(d.KeyAssignment).find(([, a]) => /^scroll press$/i.test(a.name));
   const art = deviceArtOf(dev);
-  if (art?.name !== 'hs80' || !wheel) return null;
+  if (!['hs80', 'hs55'].includes(art?.name) || !wheel) return null;
   const [id, assignment] = wheel, label = tName('cbtn', assignment.name);
   const drawn = await artButtonsDrawing(dev, art, [{ id, label, part: 'wheel', selected: Boolean($(`[data-mk="${id}"].sel`)) }]);
   return drawn && { html: drawn.html, bind: (onPick) => drawn.bind(onPick) };

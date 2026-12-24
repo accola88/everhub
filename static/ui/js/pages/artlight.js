@@ -14,6 +14,7 @@ const shared = (name, from) => ({ name, from });   // a model of the same shape 
 
 // driver template (without .html, lower case) -> drawing
 const ART = {
+  hs55w: { name: 'hs55', labels: 'left' },   // no lighting; its wheel is on the left ear cup
   hs80rgb: own('hs80'), hs80rgbw: own('hs80'), hs80maxw: shared('hs80', 'HS80 RGB WIRELESS'), hs80maxv2w: shared('hs80', 'HS80 RGB WIRELESS'),
   virtuosow: own('virtuoso-rgb'), virtuososew: shared('virtuoso-rgb', 'VIRTUOSO RGB WIRELESS'),
   virtuosorgbxtw: shared('virtuoso-rgb', 'VIRTUOSO RGB WIRELESS'),
@@ -159,19 +160,19 @@ export async function artTowerDrawing(dev, art, towers) {
 }
 
 // buttons on the drawing (the HS80 wheel): the side view, each button outlined, named at the right and clickable.
-// buttons = [{ id, label, part, selected }] (part: the key in the .json "parts"); bind(onPick) wires the clicks
+// (art.labels 'left': at the left). buttons = [{ id, label, part, selected }] (part: the key in the .json "parts"); bind(onPick) wires the clicks
 export async function artButtonsDrawing(dev, art, buttons) {
   const data = art && await loadArt(art.name);
   const list = data ? buttons.filter((b) => data.parts?.[b.part]) : [];
   if (!list.length) return null;
   const uid = `al${++seq}`;
-  const [sx, sy, sw, sh] = data.views.side, labelX = sx + sw + 40;
-  const vb = { x: sx - MARGIN, y: sy - MARGIN, w: sw + 2 * MARGIN + 420, h: sh + 2 * MARGIN };
+  const [sx, sy, sw, sh] = data.views.side, left = art.labels === 'left', labelX = left ? sx - 40 : sx + sw + 40;
+  const vb = { x: sx - MARGIN - (left ? 420 : 0), y: sy - MARGIN, w: sw + 2 * MARGIN + 420, h: sh + 2 * MARGIN };
   const L = lines(uid, art.name, data);
   const callouts = list.map((b, i) => {
     const [x, y, w, h] = data.parts[b.part].box, cy = y + h / 2, ty = cy + i * 60;
-    return `<path d="M${x + w + 6} ${cy}L${labelX - 30} ${ty}H${labelX - 8}" fill="none" stroke="currentColor" opacity=".6" vector-effect="non-scaling-stroke"/>
-      <text x="${labelX}" y="${ty}" font-size="46" fill="currentColor" dominant-baseline="central">${esc(b.label)}</text>`;
+    return `<path d="${left ? `M${x - 6} ${cy}L${labelX + 30} ${ty}H${labelX + 8}` : `M${x + w + 6} ${cy}L${labelX - 30} ${ty}H${labelX - 8}`}" fill="none" stroke="currentColor" opacity=".6" vector-effect="non-scaling-stroke"/>
+      <text x="${labelX}" y="${ty}" font-size="46" fill="currentColor"${left ? ' text-anchor="end"' : ''} dominant-baseline="central">${esc(b.label)}</text>`;
   }).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" role="group" aria-label="${esc(dev.product)}">
     <defs>${L.defs}</defs>${L.rect('side')}<g class="om-lines" aria-hidden="true">${callouts}</g></svg>`;

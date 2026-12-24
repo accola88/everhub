@@ -1800,3 +1800,7 @@ a.item { text-decoration: none; }
 .al-zone.sel .al-hit { stroke: var(--accent-hi); }
 .al-zone.click:hover .al-text, .al-zone:focus-visible .al-text, .al-zone.sel .al-text { stroke: var(--accent-hi); stroke-width: 1px; }
 .al-zone:focus-visible { outline: none; }
+
+/* key page of a headset with one button on its drawing: the drawing fills the first column, never wider than it */
+.assign-single { min-width: 0; }
+.assign-single > .hero { grid-template-columns: minmax(0, 1fr); padding-top: 0; }
