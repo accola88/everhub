@@ -22,6 +22,9 @@ download with an install script (a user service); both take over the settings of
 
 - **Three more devices.** Own drivers for the CORSAIR SABRE v3 PRO (ergo), the SCUF OMEGA (cable and wireless
   receiver) and the AVerMedia Live Gamer Ultra 2.1 ([Supported hardware](#supported-hardware)).
+- **SCUF OMEGA as a PS5 controller.** With the Arch Linux package, games see the OMEGA as a DualSense with a working
+  touchpad, and rumble goes back to the controller. Games that only know Xbox controllers get one through Steam Input or
+  GE-Proton 11-8 or newer. With the download for other distributions the OMEGA stays an Xbox controller.
 - **AIO coolant protection** on the iCUE LINK hub. Above 57 °C coolant every fan and pump runs at 100 % until every AIO
   is below 52 °C again. It replaces OpenLinkHub's protection, which a second, cool AIO could clear.
 - **Fan identification.** Press and hold a fan or an RGB port and its LEDs blink (iCUE LINK hub, iCUE COMMANDER CORE /
@@ -274,7 +277,7 @@ by the author of OpenLinkHub. The module is not part of EverHub; it is off until
 Requirements: Go 1.26 or newer, a C compiler, `pkg-config`, and the development files of `libpipewire-0.3` and
 `libudev` (`libpipewire` and `systemd-libs` on Arch).
 
-    CGO_CFLAGS_ALLOW='-fno-strict-overflow' go build -ldflags "-X OpenLinkHub/src/version.Version=1.2.3 -X OpenLinkHub/src/version.UpstreamVersion=0.9.7" -o everhub .
+    CGO_CFLAGS_ALLOW='-fno-strict-overflow' go build -ldflags "-X OpenLinkHub/src/version.Version=1.2.3 -X OpenLinkHub/src/version.UpstreamVersion=0.9.8" -o everhub .
 
 The Go module is still called `OpenLinkHub`, so the paths in the `-X` flags keep that name. Without the flags the
 version shows as a development build. The program reads `static/`, `web/` and `database/` from its working directory
@@ -291,7 +294,7 @@ What changed in each version: [CHANGES.md](CHANGES.md). Versions follow semantic
 
 EverHub is a modified version of [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub), copyright Nikola
 Jurković and its contributors. The device drivers, the REST API and the upstream device support come from OpenLinkHub;
-without that work EverHub would not exist. The current version is based on OpenLinkHub 0.9.7, and the version each
+without that work EverHub would not exist. The current version is based on OpenLinkHub 0.9.8, and the version each
 EverHub release is based on is named in [CHANGES.md](CHANGES.md) and under "About EverHub" in the settings.
 
 EverHub follows OpenLinkHub: every upstream release is merged into this repository, and EverHub's own work lives in its

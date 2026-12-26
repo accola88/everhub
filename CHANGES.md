@@ -4,7 +4,7 @@ What changed in each EverHub version. The changes of OpenLinkHub itself are in [
 upstream ships it); the OpenLinkHub release an EverHub version is based on is named in its heading.
 How versions are numbered and released: [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased (based on OpenLinkHub 0.9.7 and its later changes up to 2026-12-24)
+## 0.9.0 – 2026-12-26 (based on OpenLinkHub 0.9.8)
 
 ### Added
 - SCUF OMEGA: games see it as a PS5 controller (DualSense), with its touchpad; it keeps its name SCUF OMEGA. In PC mode the OMEGA speaks the Xbox
